@@ -23,6 +23,8 @@ interface Props {
   requests: ProcurementRequest[];
   vendors: Vendor[];
   orders: PurchaseOrder[];
+  onRequestChange?: (id: string) => void;
+  onEvaluated?: () => void;
 }
 
 function PipelineNode({ icon, label, sub, state }: { icon: ReactNode; label: string; sub: string; state: NodeState }) {
@@ -87,7 +89,7 @@ function Metric({ label, value, color }: { label: string; value: number | null; 
   );
 }
 
-export default function VendorEvaluationWorkspace({ requests, vendors, orders }: Props) {
+export default function VendorEvaluationWorkspace({ requests, vendors, orders, onRequestChange, onEvaluated }: Props) {
   const [selectedId, setSelectedId] = useState<string>('');
   const [scores, setScores] = useState<VendorAIScore[]>([]);
   const [loading, setLoading] = useState(false);
@@ -118,6 +120,7 @@ export default function VendorEvaluationWorkspace({ requests, vendors, orders }:
   useEffect(() => {
     setError(null);
     loadScores(requestId);
+    onRequestChange?.(requestId);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [requestId]);
 
@@ -129,6 +132,7 @@ export default function VendorEvaluationWorkspace({ requests, vendors, orders }:
       const result = await runVendorEvaluation(requestId);
       if (!result.success) setError(result.error || 'Evaluation could not run');
       await loadScores(requestId);
+      onEvaluated?.();
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Evaluation failed');
     }

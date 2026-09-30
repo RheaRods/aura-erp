@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import type { ReactNode } from 'react';
 import { Sparkles, FileText, ClipboardList, Users, Truck, Package } from 'lucide-react';
 import type { ProcurementRequest, Vendor, PurchaseOrder, InventoryItem } from '@/lib/procurement/types';
@@ -7,6 +8,7 @@ import ErrorBoundary from './ErrorBoundary';
 import LowStockPanel from './LowStockPanel';
 import DemandSummary from './DemandSummary';
 import VendorEvaluationWorkspace from './VendorEvaluationWorkspace';
+import DecisionTimeline from './DecisionTimeline';
 
 interface Props {
   requests: ProcurementRequest[];
@@ -42,6 +44,8 @@ function KPI({
 }
 
 export default function CommandCenter({ requests, vendors, orders, inventory, onChanged }: Props) {
+  const [activeRequestId, setActiveRequestId] = useState('');
+  const [timelineKey, setTimelineKey] = useState(0);
   const now = Date.now();
   const todayStr = new Date().toDateString();
   const todayISO = new Date().toISOString().split('T')[0];
@@ -148,7 +152,16 @@ export default function CommandCenter({ requests, vendors, orders, inventory, on
         </div>
         <div style={{ flex: '3 1 440px', display: 'flex', flexDirection: 'column', gap: 18, minWidth: 0 }}>
           <ErrorBoundary name="Vendor evaluation">
-            <VendorEvaluationWorkspace requests={requests} vendors={vendors} orders={orders} />
+            <VendorEvaluationWorkspace
+              requests={requests}
+              vendors={vendors}
+              orders={orders}
+              onRequestChange={setActiveRequestId}
+              onEvaluated={() => setTimelineKey(k => k + 1)}
+            />
+          </ErrorBoundary>
+          <ErrorBoundary name="Decision timeline">
+            <DecisionTimeline requestId={activeRequestId} refreshKey={timelineKey} />
           </ErrorBoundary>
         </div>
       </div>
