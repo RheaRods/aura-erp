@@ -51,7 +51,7 @@ final class FlagRules
         if ($m['orders'] >= $c['reliable_min_orders'] && $m['on_time_pct'] >= $c['reliable_on_time_pct'] && $m['issue_pct'] <= $c['reliable_max_issue_pct']) {
             $add('green', 'reliable', 'Reliable', "{$m['on_time_pct']}% on time over {$m['orders']} orders, {$m['issue_pct']}% quality issues.");
         }
-        if ($m['trend_gain_pct'] !== null && $m['trend_gain_pct'] >= $c['improving_min_gain_pct']) {
+        if ($m['trend_gain_pct'] !== null && $m['trend_gain_pct'] >= $c['improving_min_gain_pct'] && $m['trend_later_pct'] >= $c['improving_min_later_pct']) {
             $add('green', 'improving', 'Improving', "Good deliveries rose from {$m['trend_earlier_pct']}% to {$m['trend_later_pct']}% (earlier vs recent orders).");
         }
 

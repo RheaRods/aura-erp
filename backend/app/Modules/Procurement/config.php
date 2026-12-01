@@ -92,7 +92,14 @@ return [
             'reliable_on_time_pct' => 90,      //   >= 90% on time,
             'reliable_max_issue_pct' => 5,     //   <= 5% quality issues
             'improving_min_orders' => 4,       // green "improving": later half beats earlier half
-            'improving_min_gain_pct' => 25,
+            'improving_min_gain_pct' => 25,    //   by >= 25 points
+            'improving_min_later_pct' => 75,   //   and the recent half is >= 75% good
+        ],
+        // Thin histories are pulled toward a neutral prior, so 1 lucky order
+        // can't outrank 8 good ones: rate = (hits + prior * k) / (orders + k).
+        'smoothing' => [
+            'on_time' => ['prior' => 0.70, 'weight' => 3],
+            'quality' => ['prior' => 0.85, 'weight' => 3],
         ],
         'confidence' => [
             'weights' => ['depth' => 0.35, 'consistency' => 0.20, 'coverage' => 0.25, 'gap' => 0.20],

@@ -48,8 +48,8 @@ final class SupplierScorer
             $sub = [
                 'price' => ($f->quotedPrice !== null && $f->quotedPrice > 0 && $cheapest !== null) ? $cheapest / $f->quotedPrice : null,
                 'lead_time' => $m['lead_days'] !== null ? $this->scale($m['lead_days'], $this->cfg['lead_time']['worst_days'], $this->cfg['lead_time']['best_days']) : null,
-                'on_time' => $m['on_time_pct'] !== null ? $m['on_time_pct'] / 100 : null,
-                'quality' => $m['quality_rate'] !== null ? 1 - $m['quality_rate'] : null,
+                'on_time' => $m['on_time_smoothed'],
+                'quality' => $m['quality_smoothed'],
                 'rating' => $m['avg_rating'] !== null ? $m['avg_rating'] / 5 : null,
                 'distance' => $m['distance_km'] !== null ? $this->scale($m['distance_km'], $this->cfg['distance']['max_km'], 0) : null,
                 'match' => $requestType === 'new_item' && $f->productMatch !== null ? ($this->cfg['match_scores'][$f->productMatch] ?? null) : null,
@@ -160,6 +160,13 @@ final class SupplierScorer
         // max(), not sum: P2 writes one history row per receipt, so adding both would double count.
         $qualityRate = ($historyIssueRate === null && $receiptIssueRate === null) ? null : max($historyIssueRate ?? 0, $receiptIssueRate ?? 0);
 
+        // Smoothed rates (see config scoring.smoothing): evidence keeps the raw values too.
+        $sm = $this->cfg['smoothing'];
+        $smooth = fn (float $good, int $n, array $p) => ($good + $p['prior'] * $p['weight']) / ($n + $p['weight']);
+        $onTimeSmoothed = $orders ? $smooth($onTime, $orders, $sm['on_time']) : null;
+        $qualityN = max($orders, count($receipts)); // same "max, not sum" rule as the rate
+        $qualitySmoothed = $qualityRate === null ? null : $smooth((1 - $qualityRate) * $qualityN, $qualityN, $sm['quality']);
+
         $store = $this->cfg['store'];
         $distance = Geo::haversineKm($store['lat'], $store['lng'], $f->latitude, $f->longitude);
 
@@ -197,6 +204,8 @@ final class SupplierScorer
             'product_orders' => count($productRows),
             'on_time_orders' => $onTime,
             'on_time_pct' => $orders ? (int) round($onTime / $orders * 100) : null,
+            'on_time_smoothed' => $onTimeSmoothed === null ? null : round($onTimeSmoothed, 3),
+            'quality_smoothed' => $qualitySmoothed === null ? null : round($qualitySmoothed, 3),
             'quality_issues' => $issues,
             'issue_pct' => $orders ? (int) round($issues / $orders * 100) : 0,
             'receipts' => count($receipts),
