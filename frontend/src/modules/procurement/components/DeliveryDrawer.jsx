@@ -3,7 +3,7 @@ import { Star, Check } from 'lucide-react';
 import procurementApi from '../api/procurementApi';
 import { useApi, useMutation } from '../hooks/useApi';
 import { Drawer, DetailList, Section, StatusBadge, Button, ErrorNote, Notice, Field, inputClass } from './ui';
-import { date, dateTime, inr, num } from '../utils/format';
+import { date, dateTime, inr, num, receiptProgress } from '../utils/format';
 
 const STEPS = ['confirmed', 'dispatched', 'out_for_delivery', 'delivered'];
 const NEXT = { confirmed: ['dispatched', 'out_for_delivery', 'delivered'], dispatched: ['out_for_delivery', 'delivered'], out_for_delivery: ['delivered'] };
@@ -22,7 +22,12 @@ export default function DeliveryDrawer({ poId, onClose, onChanged }) {
       onClose={onClose}
       width="max-w-2xl"
       title={po ? `${po.po_number} · ${po.supplier?.name || ''}` : 'Delivery'}
-      subtitle={po && <StatusBadge status={po.status} />}
+      subtitle={po && (
+        <span className="inline-flex gap-1.5">
+          <StatusBadge status={po.status} />
+          {receiptProgress(po) === 'partial' && <StatusBadge tone="amber" label="partially received" />}
+        </span>
+      )}
     >
       {detail.error && <ErrorNote>{detail.error}</ErrorNote>}
       {detail.loading && !po && <p className="text-sm text-slate-400">Loading…</p>}
@@ -30,6 +35,14 @@ export default function DeliveryDrawer({ poId, onClose, onChanged }) {
         <>
           <Section title="Delivery">
             <Stepper status={po.status} />
+            {receiptProgress(po) === 'partial' && (
+              <div className="mt-3">
+                <Notice>
+                  Partially received: {po.lines.map(l => `${num(l.received_quantity)} of ${num(l.quantity)} ${l.item_description}`).join('; ')}.
+                  The PO stays out for delivery until every line is fully received.
+                </Notice>
+              </div>
+            )}
             <div className="mt-3">
               <DetailList items={[['Expected', date(po.expected_delivery)], ['Product', po.request?.product_name], ['Total', inr(po.total_amount)]]} />
             </div>

@@ -23,6 +23,15 @@ export function countdown(deadline, now = Date.now()) {
   return { overdue: diff < 0, text: diff < 0 ? `overdue by ${text}` : `${text} left` };
 }
 
+/** 'none' | 'partial' | 'full': how much of a PO's lines has been received. */
+export function receiptProgress(po) {
+  const lines = po?.lines || [];
+  if (!lines.length) return 'none';
+  const received = lines.reduce((s, l) => s + Number(l.received_quantity || 0), 0);
+  if (received <= 0) return 'none';
+  return lines.every(l => Number(l.received_quantity || 0) >= Number(l.quantity)) ? 'full' : 'partial';
+}
+
 /**
  * Supplier reply window per request priority, in business hours.
  * Display only: the backend (config procurement.reply_timeout_hours) decides.

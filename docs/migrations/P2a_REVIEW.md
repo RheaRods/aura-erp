@@ -40,7 +40,7 @@ Plus indexes on `request_type` and the two source columns.
 - A `reorder` request needs a `product_id`, and a `new_item` needs a `product_name`. That's enforced by the request form validation, not by a CHECK, because the legacy rows (pharmacy and IT demo data) have no `product_id` and would fail a CHECK.
 - "Each forecast row becomes at most one *open* request" is checked by the service, not by a unique index, so a rejected request can be re-created from the same forecast.
 
-## Questions for you / Tanvi
+## Decisions (2026-12-01)
 
-1. OK to add these two foreign keys **into** Tanvi's tables (with `ON DELETE SET NULL`)?
-2. Should procurement mark a forecast row as used (e.g. `ai_recommendations.status`)? **Currently it doesn't write to Tanvi's tables at all.** "Not yet turned into a request" is worked out from `procurement_requests.source_*_id`.
+1. **Foreign keys into Tanvi's tables** (`ON DELETE SET NULL`): **OK, pending Tanvi's confirmation.**
+2. **Procurement never writes to Tanvi's tables.** A forecast row counts as "used" when a procurement request points at it through `source_recommendation_id` / `source_opportunity_id`. Nothing in `ai_recommendations` or `inventory_opportunities` is updated.

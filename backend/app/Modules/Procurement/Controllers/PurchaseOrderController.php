@@ -35,7 +35,7 @@ class PurchaseOrderController extends Controller
         ]);
 
         $page = PurchaseOrder::query()
-            ->with(['supplier:supplier_id,name,city', 'request:id,request_number,priority,product_name', 'dispatchAttempts'])
+            ->with(['supplier:supplier_id,name,city', 'request:id,request_number,priority,product_name', 'dispatchAttempts', 'lines:id,po_id,quantity,received_quantity'])
             ->withCount(['vendorResponses as pending_decisions_count' => fn ($q) => $q->whereIn('intent', ['counter', 'partial'])->whereNull('handled_at')])
             ->when($v['status'] ?? null, fn ($q, $s) => $q->where('status', $s))
             ->when($v['stage'] ?? null, fn ($q, $st) => $q->whereIn('status', self::STAGES[$st]))

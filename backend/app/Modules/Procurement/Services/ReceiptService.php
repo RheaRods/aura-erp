@@ -64,11 +64,18 @@ class ReceiptService
 
             $line->update(['received_quantity' => (float) $line->received_quantity + $received]);
 
-            // Goods physically arrived: the PO is delivered.
-            if ($po->status !== S::DELIVERED) {
+            // Delivered only when EVERY line is fully received. A partial
+            // receipt keeps (or moves) the PO to out_for_delivery; the UI
+            // shows it as "partially received".
+            $po->load('lines');
+            $fullyReceived = $po->lines->every(fn ($l) => (float) $l->received_quantity >= (float) $l->quantity);
+            $target = $fullyReceived ? S::DELIVERED : S::OUT_FOR_DELIVERY;
+            if ($po->status !== $target && S::canTransition($po->status, $target)) {
                 $old = $po->status;
-                $po->fill(['status' => S::DELIVERED])->save();
-                $this->audit->log('DELIVERY_STATUS', 'purchase_order', $po->id, ['status' => $old], ['status' => S::DELIVERED, 'via' => 'goods_receipt']);
+                $po->fill(['status' => $target])->save();
+                $this->audit->log('DELIVERY_STATUS', 'purchase_order', $po->id, ['status' => $old], [
+                    'status' => $target, 'via' => 'goods_receipt', 'fully_received' => $fullyReceived,
+                ]);
             }
 
             $this->audit->log('GOODS_RECEIVED', 'goods_receipt', $receipt->id, null, [
@@ -81,8 +88,7 @@ class ReceiptService
             $historyId = $this->history->recordReceipt($po, $line->fresh(), $receipt);
 
             // Every line fully received -> the request is fulfilled.
-            $po->load('lines');
-            if ($po->procurement_request_id && $po->lines->every(fn ($l) => (float) $l->received_quantity >= (float) $l->quantity)) {
+            if ($po->procurement_request_id && $fullyReceived) {
                 $request = ProcurementRequest::query()->lockForUpdate()->find($po->procurement_request_id);
                 if ($request && $request->status !== 'fulfilled') {
                     $request->update(['status' => 'fulfilled']);
