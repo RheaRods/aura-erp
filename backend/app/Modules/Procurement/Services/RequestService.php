@@ -1,0 +1,122 @@
+<?php
+
+namespace App\Modules\Procurement\Services;
+
+use App\Modules\Procurement\Models\ItemMaster;
+use App\Modules\Procurement\Models\ProcurementRequest;
+use App\Modules\Procurement\Support\ActingUser;
+use App\Modules\Procurement\Support\ApprovalRules;
+use App\Modules\Procurement\Support\NumberGenerator;
+use App\Modules\Procurement\Support\ProcurementException;
+use Illuminate\Contracts\Pagination\LengthAwarePaginator;
+use Illuminate\Support\Facades\DB;
+
+/** Procurement requests: the reorder signal (flow step 1), created by hand in P2. */
+class RequestService
+{
+    public function __construct(
+        private readonly ActingUser $actingUser,
+        private readonly ApprovalRules $rules,
+        private readonly NumberGenerator $numbers,
+        private readonly AuditLogger $audit,
+    ) {}
+
+    public function list(?string $status, ?string $search, int $perPage = 25): LengthAwarePaginator
+    {
+        return ProcurementRequest::query()
+            ->with(['product:product_id,sku,product_name,unit_of_measure', 'supplier:supplier_id,name'])
+            ->when($status, fn ($q) => $q->where('status', $status))
+            ->when($search, function ($q) use ($search) {
+                $term = '%'.addcslashes($search, '%_\\').'%';
+                $q->where(fn ($w) => $w->where('request_number', 'ilike', $term)
+                    ->orWhere('title', 'ilike', $term)
+                    ->orWhere('product_name', 'ilike', $term));
+            })
+            ->orderByDesc('created_at')
+            ->paginate($perPage);
+    }
+
+    /** Everything the detail drawer and Vendor Ranking need for one request. */
+    public function detail(ProcurementRequest $request): array
+    {
+        $request->load([
+            'product:product_id,sku,product_name,category,unit_of_measure,reorder_level',
+            'supplier:supplier_id,name,city',
+            'shortlist.supplier:supplier_id,name,city,rating',
+            'purchaseOrders' => fn ($q) => $q->orderBy('created_at'),
+            'purchaseOrders.supplier:supplier_id,name',
+            'purchaseOrders.lines',
+            'purchaseOrders.dispatchAttempts',
+            'purchaseOrders.vendorResponses',
+        ]);
+
+        $excluded = $this->excludedSupplierIds($request);
+
+        return [
+            'request' => $request,
+            'requested_by_name' => $this->userName($request->requested_by),
+            'approved_by_name' => $this->userName($request->approved_by),
+            'excluded_supplier_ids' => $excluded,
+            // All approved suppliers declined / timed out: a new top 3 is needed.
+            'needs_rediscovery' => $request->status === 'pending' && $excluded !== [],
+        ];
+    }
+
+    public function create(array $data): ProcurementRequest
+    {
+        $this->rules->requireRole('buyer', 'manager', 'admin');
+
+        /** @var ItemMaster $product */
+        $product = ItemMaster::query()->findOrFail($data['product_id']);
+        if ($product->status !== null && $product->status !== 'active') {
+            throw new ProcurementException("{$product->product_name} is not an active product.");
+        }
+
+        return DB::transaction(function () use ($data, $product) {
+            $request = ProcurementRequest::create([
+                'request_number' => $this->numbers->requestNumber(),
+                'title' => $data['title'] ?? "Restock {$product->product_name}",
+                'description' => $data['description'] ?? null,
+                'product_id' => $product->product_id,
+                'product_name' => $product->product_name,
+                'quantity' => $data['quantity'],
+                'priority' => $data['priority'],
+                'required_date' => $data['required_date'],
+                'reason' => $data['reason'],
+                'location' => $data['location'] ?? null,
+                'status' => 'pending',          // waiting for a top 3
+                'total_estimate' => 0,          // set when the shortlist is approved
+                'requested_by' => $this->actingUser->id(),
+            ]);
+
+            $this->audit->log('REQUEST_CREATED', 'procurement_request', $request->id, null, [
+                'request_number' => $request->request_number,
+                'product_id' => $request->product_id,
+                'quantity' => $request->quantity,
+                'priority' => $request->priority,
+                'source' => 'manual',
+            ]);
+
+            return $request;
+        });
+    }
+
+    /** Suppliers that declined or timed out for this request: excluded from the next top 3. */
+    public function excludedSupplierIds(ProcurementRequest $request): array
+    {
+        return DB::table('po_dispatch_attempts as a')
+            ->join('purchase_orders as po', 'po.id', '=', 'a.po_id')
+            ->where('po.procurement_request_id', $request->id)
+            ->whereIn('a.outcome', ['declined', 'timeout'])
+            ->distinct()
+            ->pluck('a.supplier_id')
+            ->map(fn ($id) => (int) $id)
+            ->values()
+            ->all();
+    }
+
+    private function userName(?string $id): ?string
+    {
+        return $id ? DB::table('user_profiles')->where('id', $id)->value('full_name') : null;
+    }
+}

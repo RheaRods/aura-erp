@@ -19,6 +19,8 @@ class AuditLog extends Model
 
     public const ENTITY_TYPES = [
         'procurement_request', 'purchase_order', 'vendor', 'goods_receipt', 'vendor_evaluation',
+        // added by P1 (audit_log_entity_type_check widened)
+        'procurement_shortlist', 'po_dispatch_attempt', 'vendor_response',
     ];
 
     protected $table = 'audit_log';

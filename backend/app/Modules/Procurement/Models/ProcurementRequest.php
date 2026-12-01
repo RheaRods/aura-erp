@@ -4,6 +4,7 @@ namespace App\Modules\Procurement\Models;
 
 use Illuminate\Database\Eloquent\Concerns\HasUuids;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 
 /**
@@ -27,15 +28,33 @@ class ProcurementRequest extends Model
     protected $fillable = [
         'request_number', 'title', 'description', 'requested_by', 'vendor_id', 'status',
         'total_estimate', 'required_date', 'product_name', 'quantity', 'priority',
-        'location', 'reason', 'approved_by', 'approved_at',
+        'location', 'reason', 'approved_by', 'approved_at', 'product_id', 'supplier_id',
     ];
 
     protected $casts = [
         'total_estimate' => 'decimal:2',
         'quantity' => 'float',
-        'required_date' => 'date',
+        'required_date' => 'date:Y-m-d',
         'approved_at' => 'datetime',
+        'product_id' => 'integer',
+        'supplier_id' => 'integer',
     ];
+
+    public function product(): BelongsTo
+    {
+        return $this->belongsTo(ItemMaster::class, 'product_id', 'product_id');
+    }
+
+    /** Rank-1 supplier once the shortlist is approved. */
+    public function supplier(): BelongsTo
+    {
+        return $this->belongsTo(Supplier::class, 'supplier_id', 'supplier_id');
+    }
+
+    public function shortlist(): HasMany
+    {
+        return $this->hasMany(ProcurementShortlist::class, 'request_id')->orderBy('rank');
+    }
 
     public function purchaseOrders(): HasMany
     {

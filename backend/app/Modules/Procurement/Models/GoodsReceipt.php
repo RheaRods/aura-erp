@@ -23,13 +23,18 @@ class GoodsReceipt extends Model
     protected $fillable = [
         'po_id', 'po_line_id', 'quantity_received', 'received_by', 'received_date',
         'notes', 'quantity_accepted', 'is_over_receipt',
+        // P1 delivery review
+        'condition', 'damaged_qty', 'wrong_brand', 'rating', 'review_comments',
     ];
 
     protected $casts = [
         'quantity_received' => 'float',
         'quantity_accepted' => 'float',
-        'received_date' => 'date',
+        'received_date' => 'date:Y-m-d',
         'is_over_receipt' => 'boolean',
+        'damaged_qty' => 'float',
+        'wrong_brand' => 'boolean',
+        'rating' => 'integer',
     ];
 
     public function purchaseOrder(): BelongsTo

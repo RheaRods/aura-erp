@@ -31,6 +31,36 @@ return [
     */
     'allow_db_schema_commands' => (bool) env('PROCUREMENT_ALLOW_DB_SCHEMA_COMMANDS', false),
 
+    /*
+    | Business hours used for vendor reply deadlines (PO "mark as sent").
+    | days: ISO weekdays (1 = Monday ... 7 = Sunday).
+    */
+    'business_hours' => [
+        'timezone' => env('PROCUREMENT_TIMEZONE', 'Asia/Kolkata'),
+        'start' => env('PROCUREMENT_BUSINESS_START', '09:00'),
+        'end' => env('PROCUREMENT_BUSINESS_END', '20:00'),
+        'days' => array_map('intval', explode(',', env('PROCUREMENT_BUSINESS_DAYS', '1,2,3,4,5,6'))),
+    ],
+
+    /*
+    | Vendor reply window per procurement_requests.priority, in business hours.
+    | Brief: Urgent 1h, Normal 3h, Low 6h (high and medium count as Normal).
+    */
+    'reply_timeout_hours' => [
+        'urgent' => 1,
+        'high' => 3,
+        'medium' => 3,
+        'low' => 6,
+    ],
+
+    // Fallback POs auto-approve only if their total is within the approver's
+    // approval_thresholds limit AND at most this % above the approved amount.
+    'fallback_max_increase_pct' => 10,
+
+    // Can the same user request and approve? Off by default. While there is
+    // a single .env acting user, set PROCUREMENT_ALLOW_SELF_APPROVAL=true to test.
+    'allow_self_approval' => (bool) env('PROCUREMENT_ALLOW_SELF_APPROVAL', false),
+
     'agents' => [
         'url' => env('AGENTS_URL', 'http://127.0.0.1:8001'),
         'token' => env('AGENTS_API_TOKEN'),

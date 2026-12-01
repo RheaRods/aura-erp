@@ -21,7 +21,7 @@ class PoLine extends Model
     public $incrementing = false;
 
     protected $fillable = [
-        'po_id', 'line_number', 'item_description', 'quantity', 'unit_price',
+        'po_id', 'line_number', 'item_description', 'quantity', 'unit_price', 'product_id',
         'received_quantity', // line_total is GENERATED ALWAYS AS (quantity * unit_price): never write it
     ];
 
@@ -31,7 +31,13 @@ class PoLine extends Model
         'unit_price' => 'decimal:2',
         'line_total' => 'decimal:2',
         'received_quantity' => 'float',
+        'product_id' => 'integer',
     ];
+
+    public function product(): BelongsTo
+    {
+        return $this->belongsTo(ItemMaster::class, 'product_id', 'product_id');
+    }
 
     public function purchaseOrder(): BelongsTo
     {

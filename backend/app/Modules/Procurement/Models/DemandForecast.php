@@ -20,7 +20,7 @@ class DemandForecast extends Model
     protected $casts = [
         'forecast_id' => 'integer',
         'product_id' => 'integer',
-        'forecast_date' => 'date',
+        'forecast_date' => 'date:Y-m-d',
         'predicted_demand' => 'integer',
         'predicted_stockout_days' => 'integer',
         'recommend_reorder_qty' => 'integer',

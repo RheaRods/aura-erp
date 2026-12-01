@@ -31,15 +31,16 @@ class PurchaseOrder extends Model
     protected $fillable = [
         'po_number', 'procurement_request_id', 'vendor_id', 'status', 'total_amount',
         'order_date', 'expected_delivery', 'created_by', 'approved_by', 'approved_at',
-        'vendor_confirmed_at', 'vendor_confirmation_status', 'cancellation_reason', 'created_via',
+        'vendor_confirmed_at', 'vendor_confirmation_status', 'cancellation_reason', 'created_via', 'supplier_id',
     ];
 
     protected $casts = [
         'total_amount' => 'decimal:2',
-        'order_date' => 'date',
-        'expected_delivery' => 'date',
+        'order_date' => 'date:Y-m-d',
+        'expected_delivery' => 'date:Y-m-d',
         'approved_at' => 'datetime',
         'vendor_confirmed_at' => 'datetime',
+        'supplier_id' => 'integer',
     ];
 
     protected static function booted(): void
@@ -71,5 +72,20 @@ class PurchaseOrder extends Model
     public function goodsReceipts(): HasMany
     {
         return $this->hasMany(GoodsReceipt::class, 'po_id');
+    }
+
+    public function supplier(): BelongsTo
+    {
+        return $this->belongsTo(Supplier::class, 'supplier_id', 'supplier_id');
+    }
+
+    public function dispatchAttempts(): HasMany
+    {
+        return $this->hasMany(PoDispatchAttempt::class, 'po_id')->orderBy('created_at');
+    }
+
+    public function vendorResponses(): HasMany
+    {
+        return $this->hasMany(VendorResponse::class, 'po_id')->orderBy('received_at');
     }
 }

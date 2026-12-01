@@ -1,7 +1,6 @@
 // Procurement calls to Laravel, built on lib/api.js. Every function maps to
-// a route under /api/procurement in backend/app/Modules/Procurement/routes.php.
-// The backend routes are added phase by phase (see PHASE_PLAN.md); until a
-// route exists its call fails with a 404 ApiError, which the UI shows as-is.
+// a route in backend/app/Modules/Procurement/routes.php (/api/procurement).
+// Each takes an optional last `opts` ({ signal }) for cancellation.
 import api from '@/lib/api';
 
 const BASE = '/api/procurement';
@@ -10,39 +9,40 @@ export const procurementApi = {
   // Status: DB reachable + agents (AI) available
   health: opts => api.get(`${BASE}/health`, opts),
 
-  // Requests (Phase 2)
-  listRequests: query => api.get(`${BASE}/requests`, { query }),
-  getRequest: id => api.get(`${BASE}/requests/${id}`),
+  // Lookups (read-only)
+  listProducts: (query, opts) => api.get(`${BASE}/products`, { ...opts, query }),
+  listSuppliers: (query, opts) => api.get(`${BASE}/suppliers`, { ...opts, query }), // { page, per_page, search }
+  getSupplier: (id, opts) => api.get(`${BASE}/suppliers/${id}`, opts),
+
+  // Requests
+  listRequests: (query, opts) => api.get(`${BASE}/requests`, { ...opts, query }), // { status, search }
+  getRequest: (id, opts) => api.get(`${BASE}/requests/${id}`, opts),
   createRequest: data => api.post(`${BASE}/requests`, data),
-  decideRequest: (id, data) => api.post(`${BASE}/requests/${id}/decision`, data),
 
-  // Vendor ranking (Phase 3)
-  getRanking: requestId => api.get(`${BASE}/requests/${requestId}/ranking`),
-  runRanking: requestId => api.post(`${BASE}/requests/${requestId}/ranking`),
-  saveShortlist: (requestId, data) => api.put(`${BASE}/requests/${requestId}/shortlist`, data),
-  decideShortlist: (requestId, data) => api.post(`${BASE}/requests/${requestId}/shortlist/decision`, data),
+  // Vendor ranking (manual top 3)
+  getCandidates: (requestId, opts) => api.get(`${BASE}/requests/${requestId}/candidates`, opts),
+  saveShortlist: (requestId, data) => api.put(`${BASE}/requests/${requestId}/shortlist`, data), // { items: [{supplier_id, rank, notes}] }
+  approveShortlist: (requestId, data) => api.post(`${BASE}/requests/${requestId}/shortlist/approve`, data), // { comment }
+  rejectShortlist: (requestId, data) => api.post(`${BASE}/requests/${requestId}/shortlist/reject`, data), // { comment }
 
-  // Purchase orders (Phase 4)
-  listPurchaseOrders: query => api.get(`${BASE}/purchase-orders`, { query }),
-  getPurchaseOrder: id => api.get(`${BASE}/purchase-orders/${id}`),
-  createPurchaseOrder: data => api.post(`${BASE}/purchase-orders`, data),
-  updatePurchaseOrder: (id, data) => api.patch(`${BASE}/purchase-orders/${id}`, data),
-  sendPurchaseOrder: (id, data) => api.post(`${BASE}/purchase-orders/${id}/send`, data),
-  recordVendorResponse: (id, data) => api.post(`${BASE}/purchase-orders/${id}/vendor-response`, data),
+  // Purchase orders
+  listPurchaseOrders: (query, opts) => api.get(`${BASE}/purchase-orders`, { ...opts, query }), // { status, stage }
+  getPurchaseOrder: (id, opts) => api.get(`${BASE}/purchase-orders/${id}`, opts),
+  updatePurchaseOrder: (id, data) => api.patch(`${BASE}/purchase-orders/${id}`, data), // { expected_delivery, lines: [{id, quantity, unit_price}] }
+  approvePurchaseOrder: (id, data) => api.post(`${BASE}/purchase-orders/${id}/approve`, data),
+  rejectPurchaseOrder: (id, data) => api.post(`${BASE}/purchase-orders/${id}/reject`, data), // { comment }
+  markSent: id => api.post(`${BASE}/purchase-orders/${id}/send`, {}),
+  recordResponse: (id, data) => api.post(`${BASE}/purchase-orders/${id}/responses`, data),
+  markTimedOut: id => api.post(`${BASE}/purchase-orders/${id}/timeout`, {}),
+  decideResponse: (responseId, data) => api.post(`${BASE}/responses/${responseId}/decision`, data), // { decision: accept|reject, comment }
 
-  // Deliveries & receipts (Phase 5)
-  updateDeliveryStatus: (poId, data) => api.post(`${BASE}/purchase-orders/${poId}/delivery-status`, data),
-  listReceipts: query => api.get(`${BASE}/receipts`, { query }),
-  createReceipt: data => api.post(`${BASE}/receipts`, data),
+  // Deliveries & receipts
+  updateDeliveryStatus: (id, data) => api.post(`${BASE}/purchase-orders/${id}/delivery-status`, data), // { status }
+  recordReceipt: (id, data) => api.post(`${BASE}/purchase-orders/${id}/receipts`, data),
 
-  // Suppliers & products (read-only lookups; Phase 1)
-  // query: { page, per_page (max 100), search }
-  listSuppliers: (query, opts) => api.get(`${BASE}/suppliers`, { ...opts, query }),
-  listProducts: query => api.get(`${BASE}/products`, { query }),
-
-  // Approvals & audit (Phase 6)
-  listApprovals: query => api.get(`${BASE}/approvals`, { query }),
-  listAudit: query => api.get(`${BASE}/audit`, { query }),
+  // Approvals & audit
+  listApprovals: opts => api.get(`${BASE}/approvals`, opts),
+  listAudit: (query, opts) => api.get(`${BASE}/audit`, { ...opts, query }), // { entity_type, entity_id, page }
 };
 
 export default procurementApi;
