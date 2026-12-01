@@ -3,7 +3,7 @@ import { ClipboardList, Check, X, Loader2 } from 'lucide-react';
 import type { PurchaseOrder, ApprovalThreshold } from '@/lib/procurement/types';
 import { approvePO, rejectPO } from '@/lib/procurement/poApproval';
 import { formatCurrency, formatDate } from '@/lib/procurement/format';
-import { useAuth } from '@/lib/procurement/AuthContext';
+import { useCurrentUser } from '@/lib/auth/CurrentUserContext';
 import { CC, glass } from './ccTheme';
 
 interface Props {
@@ -16,7 +16,7 @@ const errMsg = (err: unknown, fallback: string) =>
   (err as { message?: string } | null)?.message || fallback;
 
 export default function DraftPOCard({ orders, thresholds, onChanged }: Props) {
-  const { session, profile } = useAuth();
+  const { session, profile } = useCurrentUser();
   const [pickedId, setPickedId] = useState('');
   const [busy, setBusy] = useState(false);
   const [rejecting, setRejecting] = useState(false);

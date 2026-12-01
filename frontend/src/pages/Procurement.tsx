@@ -1,6 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
 import {
-  LogOut,
   FileText,
   Users,
   ClipboardList,
@@ -12,7 +11,7 @@ import {
   TrendingUp,
   LayoutGrid,
 } from 'lucide-react';
-import { AuthProvider, useAuth } from '@/lib/procurement/AuthContext';
+import { useCurrentUser, DEV_ROLE_SWITCHER } from '@/lib/auth/CurrentUserContext';
 import {
   fetchVendors,
   fetchRequests,
@@ -29,7 +28,6 @@ import type {
   InventoryItem,
   ApprovalThreshold,
 } from '@/lib/procurement/types';
-import Login from '@/components/procurement/Login';
 import RequestsTab from '@/components/procurement/RequestsTab';
 import VendorsTab from '@/components/procurement/VendorsTab';
 import OrdersTab from '@/components/procurement/OrdersTab';
@@ -50,8 +48,10 @@ const SECTIONS: { id: Section; label: string; icon: typeof FileText }[] = [
   { id: 'receipts', label: 'Goods Receipts', icon: Package },
 ];
 
-function ProcurementContent() {
-  const { session, profile, loading, signOut } = useAuth();
+// Named export matches how the ERP's App.jsx imports it: { Procurement }.
+// The current user comes from the app-level CurrentUserProvider (main.jsx).
+export function Procurement() {
+  const { session, profile, loading } = useCurrentUser();
   const [section, setSection] = useState<Section>('overview');
 
   const [vendors, setVendors] = useState<Vendor[]>([]);
@@ -95,8 +95,19 @@ function ProcurementContent() {
     return <div className="py-12 text-center text-slate-400 text-sm">Loading...</div>;
   }
 
+  // No sign-in form here: the user comes from the app. Until the app has a
+  // real login, there may be no backend session to load data with.
   if (!session) {
-    return <Login />;
+    return (
+      <div className="max-w-md mx-auto mt-12 bg-white border border-slate-200 rounded-lg p-6 text-center">
+        <p className="text-sm font-medium text-slate-900">No active user session</p>
+        <p className="text-sm text-slate-500 mt-1">
+          {DEV_ROLE_SWITCHER
+            ? 'Pick a role under "Acting as" in the user menu (top right) to load procurement data.'
+            : 'Procurement needs a signed-in user. The app does not have a login yet.'}
+        </p>
+      </div>
+    );
   }
 
   // ---- Derived numbers ----
@@ -155,13 +166,6 @@ function ProcurementContent() {
             {profile?.full_name || 'User'} · <span className="capitalize">{profile?.role || 'buyer'}</span>
           </p>
         </div>
-        <button
-          onClick={() => signOut()}
-          className="flex items-center gap-1.5 text-sm text-slate-500 hover:text-slate-700 transition"
-        >
-          <LogOut className="w-4 h-4" />
-          Sign out
-        </button>
       </div>
 
       {/* Compact stat strip: one bordered row, no nested cards */}
@@ -386,16 +390,6 @@ function AttentionRow({
       </div>
       <ChevronRight className="w-3.5 h-3.5 text-slate-300 flex-shrink-0" />
     </button>
-  );
-}
-
-// Named export matches how the ERP's App.jsx imports it: { Procurement }.
-// AuthProvider lives here so App.jsx and the other pages stay untouched.
-export function Procurement() {
-  return (
-    <AuthProvider>
-      <ProcurementContent />
-    </AuthProvider>
   );
 }
 

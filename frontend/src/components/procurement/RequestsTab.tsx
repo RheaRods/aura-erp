@@ -4,7 +4,7 @@ import type { ProcurementRequest, Vendor, ApprovalThreshold, UserProfile } from 
 import type { Role } from '@/lib/procurement/types';
 import { createRequest, approveRequest } from '@/lib/procurement/queries';
 import { formatCurrency, formatDate } from '@/lib/procurement/format';
-import { useAuth } from '@/lib/procurement/AuthContext';
+import { useCurrentUser } from '@/lib/auth/CurrentUserContext';
 
 const STATUS_STYLES: Record<string, string> = {
   draft: 'bg-slate-100 text-slate-600',
@@ -30,7 +30,7 @@ interface Props {
 }
 
 export default function RequestsTab({ requests, vendors, thresholds, onChanged }: Props) {
-  const { profile, session } = useAuth();
+  const { profile, session } = useCurrentUser();
   const [showForm, setShowForm] = useState(false);
   const [expandedId, setExpandedId] = useState<string | null>(null);
   const [rejectionId, setRejectionId] = useState<string | null>(null);

@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { Plus, Loader2, Check, X, Scale } from 'lucide-react';
 import type { Vendor } from '@/lib/procurement/types';
 import { createVendor } from '@/lib/procurement/queries';
-import { useAuth } from '@/lib/procurement/AuthContext';
+import { useCurrentUser } from '@/lib/auth/CurrentUserContext';
 
 const STATUS_STYLES: Record<string, string> = {
   active: 'bg-emerald-100 text-emerald-700',
@@ -16,7 +16,7 @@ interface Props {
 }
 
 export default function VendorsTab({ vendors, onChanged }: Props) {
-  const { profile } = useAuth();
+  const { profile } = useCurrentUser();
   const [showForm, setShowForm] = useState(false);
   const [showCompare, setShowCompare] = useState(false);
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
