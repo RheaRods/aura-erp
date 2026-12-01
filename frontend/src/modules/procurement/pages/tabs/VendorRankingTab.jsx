@@ -4,6 +4,7 @@ import procurementApi from '../../api/procurementApi';
 import { useApi, useMutation } from '../../hooks/useApi';
 import { Card, Button, StatusBadge, LoadState, EmptyBlock, ErrorNote, Notice, Field, inputClass } from '../../components/ui';
 import { inr, num, date } from '../../utils/format';
+import CandidateEvidence, { FlagChips, ScorePill, ConfidenceBar } from '../../components/CandidateEvidence';
 
 /**
  * Vendor Ranking (manual, P2): pick a request → choose and order up to 3
@@ -55,6 +56,10 @@ function RankingWorkspace({ request, onDone }) {
   const candidates = data.data?.candidates ?? [];
   const shortlist = data.data?.shortlist ?? [];
   const proposed = shortlist.filter(s => s.status === 'proposed');
+  const suggested = data.data?.suggested_top3 ?? [];
+  const suggestedIds = suggested.map(s => s.supplier_id);
+  const requestType = data.data?.request_type;
+  const [openWhy, setOpenWhy] = useState(null);
 
   // Working pick: [{supplier_id, notes, unit_price}] in rank order
   const [picks, setPicks] = useState([]);
@@ -77,6 +82,15 @@ function RankingWorkspace({ request, onDone }) {
     proposed.every((s, i) => s.supplier_id === picks[i]?.supplier_id && String(s.notes || '') === String(picks[i].notes || '') &&
       String(s.scores?.unit_price ?? '') === String(picks[i].unit_price ?? ''));
 
+  // Pre-fill the manual pick with the scored top 3. Still editable, still needs saving + approval.
+  const applySuggested = () =>
+    setPicks(
+      suggested.map(s => ({
+        supplier_id: s.supplier_id,
+        unit_price: s.unit_price ?? '',
+        notes: `Suggested: score ${s.composite}, confidence ${Math.round(s.confidence * 100)}%`,
+      })),
+    );
   const add = c => picks.length < 3 && setPicks(p => [...p, { supplier_id: c.supplier_id, notes: '', unit_price: c.quoted_price ?? '' }]);
   const remove = i => setPicks(p => p.filter((_, j) => j !== i));
   const move = (i, d) => setPicks(p => {
@@ -128,45 +142,65 @@ function RankingWorkspace({ request, onDone }) {
       <div className="grid lg:grid-cols-5 gap-4">
         {/* Candidates */}
         <div className="lg:col-span-3 border border-slate-200 rounded-lg overflow-hidden">
-          <div className="px-3 py-2 text-xs font-semibold text-slate-500 bg-slate-50 border-b border-slate-200">
-            Candidates: suppliers that sell this product first
+          <div className="px-3 py-2 text-xs font-semibold text-slate-500 bg-slate-50 border-b border-slate-200 flex flex-wrap items-center justify-between gap-2">
+            <span>Candidates, best score first (scored in code from delivery history, price and distance; no AI)</span>
+            {requestType === 'new_item' && <StatusBadge tone="amber" label="New item · low confidence · manager review" />}
           </div>
           {data.loading && !candidates.length ? (
             <p className="p-4 text-sm text-slate-400">Loading…</p>
           ) : candidates.length === 0 ? (
-            <EmptyBlock title="No suppliers yet" text="The shared suppliers list is empty. Suppliers are added in the Vendor Discovery module." />
+            data.data?.needs_discovery
+              ? <EmptyBlock title="No suppliers found – needs discovery" text="No supplier lists this item yet. Find distributors in the Vendor Discovery module, then come back." />
+              : <EmptyBlock title="No suppliers yet" text="The shared suppliers list is empty. Suppliers are added in the Vendor Discovery module." />
           ) : (
-            <div className="max-h-[28rem] overflow-y-auto">
+            <div className="max-h-[32rem] overflow-y-auto">
               <table className="w-full text-sm">
-                <thead className="sticky top-0 bg-white">
+                <thead className="sticky top-0 bg-white z-10">
                   <tr className="text-left text-xs text-slate-500 border-b border-slate-200">
                     <th className="px-3 py-2 font-medium">Supplier</th>
                     <th className="px-3 py-2 font-medium text-right">Price</th>
-                    <th className="px-3 py-2 font-medium text-right">On time</th>
-                    <th className="px-3 py-2 font-medium text-right">Issues</th>
+                    <th className="px-3 py-2 font-medium text-right">Score</th>
+                    <th className="px-3 py-2 font-medium">Confidence</th>
+                    <th className="px-3 py-2 font-medium">Flags</th>
                     <th className="px-3 py-2" />
                   </tr>
                 </thead>
                 <tbody>
                   {candidates.map(c => {
                     const picked = picks.some(p => p.supplier_id === c.supplier_id);
+                    const open = openWhy === c.supplier_id;
+                    const isSuggested = suggestedIds.includes(c.supplier_id);
                     return (
-                      <tr key={c.supplier_id} className={`border-b border-slate-100 ${c.excluded ? 'opacity-40' : ''}`}>
-                        <td className="px-3 py-2">
-                          <div className="font-medium text-slate-900">{c.name}</div>
-                          <div className="text-xs text-slate-500">
-                            {c.city || '—'}{c.sells_product ? '' : ' · no quote for this product'}{c.excluded ? ' · excluded' : ''}
-                          </div>
-                        </td>
-                        <td className="px-3 py-2 text-right tabular-nums">{c.quoted_price != null ? inr(c.quoted_price) : '—'}</td>
-                        <td className="px-3 py-2 text-right tabular-nums">{c.on_time_pct != null ? `${c.on_time_pct}%` : '—'}<div className="text-xs text-slate-400">{c.deliveries} deliveries</div></td>
-                        <td className="px-3 py-2 text-right tabular-nums">{c.quality_issue_pct != null ? `${c.quality_issue_pct}%` : '—'}</td>
-                        <td className="px-3 py-2 text-right">
-                          <Button disabled={picked || c.excluded || picks.length >= 3} onClick={() => add(c)} aria-label={`Add ${c.name}`}>
-                            <Plus className="w-4 h-4" />
-                          </Button>
-                        </td>
-                      </tr>
+                      <React.Fragment key={c.supplier_id}>
+                        <tr className={`border-b border-slate-100 align-top ${c.excluded ? 'opacity-40' : ''}`}>
+                          <td className="px-3 py-2">
+                            <div className="font-medium text-slate-900">
+                              <span className="text-slate-400 mr-1">#{c.rank}</span>{c.name}
+                              {isSuggested && <span className="ml-1.5 text-[11px] font-medium text-blue-700 bg-blue-50 px-1.5 py-0.5 rounded">suggested</span>}
+                            </div>
+                            <div className="text-xs text-slate-500">
+                              {c.city || '—'}{c.distance_km != null ? ` · ${c.distance_km} km` : ''} · {c.deliveries} orders{c.on_time_pct != null ? `, ${c.on_time_pct}% on time` : ''}
+                            </div>
+                            <button type="button" onClick={() => setOpenWhy(open ? null : c.supplier_id)} className="text-xs text-blue-700 hover:underline mt-0.5" aria-expanded={open}>
+                              {open ? 'Hide why' : 'Why?'}
+                            </button>
+                          </td>
+                          <td className="px-3 py-2 text-right tabular-nums">{c.quoted_price != null ? inr(c.quoted_price) : '—'}</td>
+                          <td className="px-3 py-2 text-right"><ScorePill value={c.composite} /></td>
+                          <td className="px-3 py-2"><ConfidenceBar value={c.confidence} /></td>
+                          <td className="px-3 py-2"><FlagChips flags={c.flags} /></td>
+                          <td className="px-3 py-2 text-right">
+                            <Button disabled={picked || c.excluded || picks.length >= 3} onClick={() => add(c)} aria-label={`Add ${c.name}`}>
+                              <Plus className="w-4 h-4" />
+                            </Button>
+                          </td>
+                        </tr>
+                        {open && (
+                          <tr className="bg-slate-50 border-b border-slate-200">
+                            <td colSpan={6} className="px-3 py-3"><CandidateEvidence candidate={c} /></td>
+                          </tr>
+                        )}
+                      </React.Fragment>
                     );
                   })}
                 </tbody>
@@ -181,6 +215,12 @@ function RankingWorkspace({ request, onDone }) {
             <span>Your top 3</span>
             {proposed.length > 0 && <StatusBadge status="proposed" label="saved · awaiting approval" />}
           </div>
+          {suggested.length > 0 && (
+            <div className="px-3 py-2 border-b border-slate-100 flex items-center justify-between gap-2">
+              <span className="text-xs text-slate-500">Suggested by score: {suggested.map(s => byId[s.supplier_id]?.name?.split(' ')[0]).join(', ')}</span>
+              <Button onClick={applySuggested}>Use suggested top 3</Button>
+            </div>
+          )}
           {picks.length === 0 ? (
             <EmptyBlock icon={Trophy} title="No suppliers picked" text="Add up to 3 suppliers from the list, best first." />
           ) : (

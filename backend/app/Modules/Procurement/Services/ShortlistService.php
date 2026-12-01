@@ -5,6 +5,7 @@ namespace App\Modules\Procurement\Services;
 use App\Modules\Procurement\Models\ProcurementRequest;
 use App\Modules\Procurement\Models\ProcurementShortlist;
 use App\Modules\Procurement\Models\Supplier;
+use App\Modules\Procurement\Services\Scoring\ScoringService;
 use App\Modules\Procurement\Support\ActingUser;
 use App\Modules\Procurement\Support\ApprovalRules;
 use App\Modules\Procurement\Support\ProcurementException;
@@ -23,61 +24,34 @@ class ShortlistService
         private readonly RequestService $requests,
         private readonly PurchaseOrderService $orders,
         private readonly AuditLogger $audit,
+        private readonly ScoringService $scoring,
     ) {}
 
     /**
-     * Every supplier, with those that sell this product (supplier_products)
-     * first, cheapest first. Includes each supplier's delivery track record
-     * from supplier_order_history so the manager can choose.
+     * Candidates sorted by the P3 composite score (code, no AI), each with
+     * score, confidence, flags and the full evidence, plus a suggested top 3
+     * the manager can pre-fill (and still edit) before approving.
      */
     public function candidates(ProcurementRequest $request): array
     {
-        $excluded = $this->requests->excludedSupplierIds($request);
+        $ranking = $this->scoring->rank($request);
 
-        $prices = DB::table('supplier_products')
-            ->select('supplier_id', DB::raw('min(quoted_price) as quoted_price'), DB::raw('max(fetched_at) as fetched_at'))
-            ->where('product_id', $request->product_id ?? 0)
-            ->whereNotNull('quoted_price')
-            ->groupBy('supplier_id');
-
-        $history = DB::table('supplier_order_history')
-            ->select('supplier_id',
-                DB::raw('count(*) as deliveries'),
-                DB::raw('round(avg(CASE WHEN on_time THEN 1 ELSE 0 END) * 100) as on_time_pct'),
-                DB::raw('round(avg(CASE WHEN quality_issue THEN 1 ELSE 0 END) * 100) as quality_issue_pct'),
-                DB::raw('round(avg(delay_days)::numeric, 1) as avg_delay_days'))
-            ->groupBy('supplier_id');
-
-        $rows = Supplier::query()
-            ->from('suppliers as s')
-            ->leftJoinSub($prices, 'p', 'p.supplier_id', '=', 's.supplier_id')
-            ->leftJoinSub($history, 'h', 'h.supplier_id', '=', 's.supplier_id')
-            ->select([
-                's.supplier_id', 's.name', 's.city', 's.rating', 's.source', 's.is_previous_supplier',
-                'p.quoted_price', 'p.fetched_at', 'h.deliveries', 'h.on_time_pct', 'h.quality_issue_pct', 'h.avg_delay_days',
-            ])
-            ->orderByRaw('(p.supplier_id IS NULL), p.quoted_price ASC NULLS LAST, s.name')
-            ->get()
-            ->map(fn ($r) => [
-                'supplier_id' => (int) $r->supplier_id,
-                'name' => $r->name,
-                'city' => $r->city,
-                'rating' => $r->rating,
-                'source' => $r->source,
-                'is_previous_supplier' => (bool) $r->is_previous_supplier,
-                'sells_product' => $r->quoted_price !== null,
-                'quoted_price' => $r->quoted_price !== null ? (float) $r->quoted_price : null,
-                'deliveries' => (int) ($r->deliveries ?? 0),
-                'on_time_pct' => $r->on_time_pct !== null ? (int) $r->on_time_pct : null,
-                'quality_issue_pct' => $r->quality_issue_pct !== null ? (int) $r->quality_issue_pct : null,
-                'avg_delay_days' => $r->avg_delay_days !== null ? (float) $r->avg_delay_days : null,
-                'excluded' => in_array((int) $r->supplier_id, $excluded, true),
-            ]);
+        $candidates = array_map(fn ($c) => $c + [
+            // summary fields the Vendor Ranking table shows
+            'deliveries' => $c['evidence']['inputs']['orders'],
+            'on_time_pct' => $c['evidence']['inputs']['on_time_pct'],
+            'quality_issue_pct' => $c['evidence']['inputs']['orders'] ? $c['evidence']['inputs']['issue_pct'] : null,
+            'avg_delay_days' => $c['evidence']['inputs']['avg_delay_days'],
+            'distance_km' => $c['evidence']['inputs']['distance_km'],
+        ], $ranking['candidates']);
 
         return [
             'request_id' => $request->id,
-            'excluded_supplier_ids' => $excluded,
-            'candidates' => $rows->values()->all(),
+            'request_type' => $ranking['request_type'],
+            'excluded_supplier_ids' => $ranking['excluded_supplier_ids'],
+            'candidates' => $candidates,
+            'suggested_top3' => $ranking['suggested_top3'],
+            'needs_discovery' => $ranking['needs_discovery'],
             'shortlist' => $request->shortlist()->with('supplier:supplier_id,name,city')->get(),
         ];
     }
@@ -112,6 +86,9 @@ class ShortlistService
             $old = ProcurementShortlist::query()->where('request_id', $request->id)->get(['supplier_id', 'rank', 'status'])->toArray();
             ProcurementShortlist::query()->where('request_id', $request->id)->delete();
 
+            // Snapshot the server-side P3 scores at pick time (never trust client scores).
+            $scored = collect($this->scoring->rank($request)['candidates'])->keyBy('supplier_id');
+
             $saved = [];
             foreach ($items as $item) {
                 $supplierId = (int) $item['supplier_id'];
@@ -132,8 +109,16 @@ class ShortlistService
                     'status' => 'proposed',
                     'notes' => $item['notes'] ?? null,
                     'created_by' => $this->actingUser->id(),
-                    // P3 adds code scores here; P2 snapshots the prices used.
-                    'scores' => ['quoted_price' => $quotedPrice, 'unit_price' => $unitPrice],
+                    // Prices used + the P3 code scores at the moment of picking.
+                    'scores' => [
+                        'quoted_price' => $quotedPrice,
+                        'unit_price' => $unitPrice,
+                        'composite' => $scored[$supplierId]['composite'] ?? null,
+                        'confidence' => $scored[$supplierId]['confidence'] ?? null,
+                        'scored_rank' => $scored[$supplierId]['rank'] ?? null,
+                        'flags' => array_map(fn ($f) => $f['level'].':'.$f['code'], $scored[$supplierId]['flags'] ?? []),
+                        'sub_scores' => $scored[$supplierId]['evidence']['sub_scores'] ?? null,
+                    ],
                 ]);
             }
 
