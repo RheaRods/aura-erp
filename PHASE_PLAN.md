@@ -107,7 +107,7 @@ The results pre-fill the P2 manual top-3 form; the human can still edit. **Exit:
 
 - Reverb broadcasts (new draft PO, reply received, timeout).
 - Decision timeline from `audit_log` per request.
-- Invoice match: PO ↔ receipt ↔ `invoices` / `invoice_line_items` (`quantity`, `unit_cost`). Manual link until `invoices.po_id` can hold a uuid.
+- Invoice match: PO ↔ receipt ↔ `invoices` / `invoice_line_items`. **Update 2026-12-02:** Brittany's module now has `invoices.purchase_order_id` (uuid → `purchase_orders`) and `invoice_line_items.po_line_id` (uuid → `po_lines`, ON DELETE RESTRICT) with `po_quantity`, `po_rate`, `received_quantity` and `match_status`. Procurement reads those instead of building its own match. Agree with Brittany who sets `match_status`.
 - Retire `vendors`, `vendor_quotes`, `vendor_ai_scores`, `vendor_evaluations` and `inventory` (owner-applied migration once nothing reads them).
 - Feature tests: thresholds, 10% rule, business hours, fallback, rediscovery.
 - Hosting: PHP host (cron, queue worker, Reverb) and Python host; React stays static with `VITE_API_URL`.
