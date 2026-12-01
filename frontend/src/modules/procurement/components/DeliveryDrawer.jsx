@@ -98,20 +98,33 @@ function Stepper({ status }) {
   );
 }
 
+const RECEIPT_LOCK = 'Status follows received quantities';
+
+/** Manual delivery status, only until the first goods receipt; after that receipts drive it. */
 function DeliveryActions({ po, onDone }) {
   const move = useMutation(status => procurementApi.updateDeliveryStatus(po.id, { status }));
   const next = NEXT[po.status] || [];
+  const locked = (po.goods_receipts || []).length > 0;
   if (!next.length) return null;
   return (
     <div className="mt-3 space-y-2">
       {move.error && <ErrorNote>{move.error}</ErrorNote>}
-      <div className="flex flex-wrap gap-2">
+      {/* title sits on a wrapper: disabled buttons don't reliably show tooltips */}
+      <div className="flex flex-wrap gap-2" title={locked ? RECEIPT_LOCK : undefined}>
         {next.map((s, i) => (
-          <Button key={s} variant={i === 0 ? 'primary' : 'secondary'} busy={move.busy} onClick={async () => (await move.run(s)) && onDone()}>
+          <Button
+            key={s}
+            variant={i === 0 ? 'primary' : 'secondary'}
+            busy={move.busy}
+            disabled={locked}
+            aria-describedby={locked ? 'receipt-lock-note' : undefined}
+            onClick={async () => (await move.run(s)) && onDone()}
+          >
             Mark {s.replace(/_/g, ' ')}
           </Button>
         ))}
       </div>
+      {locked && <p id="receipt-lock-note" className="text-xs text-slate-500">{RECEIPT_LOCK}: goods have been received, so the status updates from the receipts.</p>}
     </div>
   );
 }

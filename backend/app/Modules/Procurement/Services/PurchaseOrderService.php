@@ -2,6 +2,7 @@
 
 namespace App\Modules\Procurement\Services;
 
+use App\Modules\Procurement\Models\GoodsReceipt;
 use App\Modules\Procurement\Models\PoDispatchAttempt;
 use App\Modules\Procurement\Models\PoLine;
 use App\Modules\Procurement\Models\ProcurementRequest;
@@ -326,6 +327,11 @@ class PurchaseOrderService
 
         return DB::transaction(function () use ($po, $status) {
             $po = $this->lock($po);
+            // Manual updates only until goods start arriving. After the first
+            // receipt, received quantities drive the status (ReceiptService).
+            if (GoodsReceipt::query()->where('po_id', $po->id)->exists()) {
+                throw new ProcurementException("Status follows received quantities: {$po->po_number} already has a goods receipt, so its delivery status can't be changed by hand.");
+            }
             $old = $po->status;
             $this->transition($po, $status);
             $this->audit->log('DELIVERY_STATUS', 'purchase_order', $po->id, ['status' => $old], ['status' => $status]);
