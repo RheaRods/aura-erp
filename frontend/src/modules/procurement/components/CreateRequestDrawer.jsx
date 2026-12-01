@@ -2,7 +2,7 @@ import React, { useEffect, useMemo, useState } from 'react';
 import procurementApi from '../api/procurementApi';
 import { useApi, useMutation } from '../hooks/useApi';
 import { Drawer, Field, Button, ErrorNote, inputClass } from './ui';
-import { todayISO } from '../utils/format';
+import { todayISO, REPLY_HOURS, PRIORITY_LABELS } from '../utils/format';
 
 const EMPTY = { product_id: '', quantity: '', priority: 'medium', required_date: '', reason: '', location: '' };
 
@@ -68,10 +68,9 @@ export default function CreateRequestDrawer({ open, onClose, onCreated }) {
           </Field>
           <Field label="Priority" required error={err('priority')} hint="Sets how long a supplier has to reply.">
             <select value={form.priority} onChange={set('priority')} className={inputClass}>
-              <option value="urgent">Urgent (1 h)</option>
-              <option value="high">High (3 h)</option>
-              <option value="medium">Normal (3 h)</option>
-              <option value="low">Low (6 h)</option>
+              {['urgent', 'high', 'medium', 'low'].map(p => (
+                <option key={p} value={p}>{PRIORITY_LABELS[p]} ({REPLY_HOURS[p]} h)</option>
+              ))}
             </select>
           </Field>
         </div>

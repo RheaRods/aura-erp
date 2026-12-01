@@ -23,6 +23,13 @@ export function countdown(deadline, now = Date.now()) {
   return { overdue: diff < 0, text: diff < 0 ? `overdue by ${text}` : `${text} left` };
 }
 
+/**
+ * Supplier reply window per request priority, in business hours.
+ * Display only: the backend (config procurement.reply_timeout_hours) decides.
+ */
+export const REPLY_HOURS = { urgent: 1, high: 2, medium: 3, low: 6 };
+export const PRIORITY_LABELS = { urgent: 'Urgent', high: 'High', medium: 'Normal', low: 'Low' };
+
 /** Today as YYYY-MM-DD in local time (for <input type="date"> min). */
 export function todayISO() {
   const d = new Date();

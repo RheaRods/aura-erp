@@ -3,7 +3,7 @@ import procurementApi from '../api/procurementApi';
 import { useApi, useMutation } from '../hooks/useApi';
 import { Drawer, DetailList, Section, StatusBadge, Button, ErrorNote, Notice, Field, inputClass } from './ui';
 import Countdown from './Countdown';
-import { date, dateTime, inr, num } from '../utils/format';
+import { date, dateTime, inr, num, REPLY_HOURS, PRIORITY_LABELS } from '../utils/format';
 
 const EDITABLE = ['draft', 'pending_approval', 'approved'];
 
@@ -147,7 +147,7 @@ function PoActions({ po, onDone, onOpenPo }) {
         <Section title="Send to supplier">
           <p className="text-sm text-slate-600 mb-3">
             Send the PO to {po.supplier?.name || 'the supplier'} yourself (phone, WhatsApp, email), then mark it as sent.
-            The reply clock starts now: <b>{po.request?.priority === 'urgent' ? '1' : po.request?.priority === 'low' ? '6' : '3'} business hours</b> (9 AM–8 PM) for a {po.request?.priority || 'normal'} request.
+            The reply clock starts now: <b>{REPLY_HOURS[po.request?.priority] ?? REPLY_HOURS.medium} business hours</b> (9 AM–8 PM) for a {(PRIORITY_LABELS[po.request?.priority] || 'Normal').toLowerCase()}-priority request.
           </p>
           {send.error && <ErrorNote>{send.error}</ErrorNote>}
           <Button variant="primary" busy={send.busy} disabled={!po.supplier_id} onClick={async () => (await send.run()) && onDone()}>

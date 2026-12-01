@@ -43,12 +43,13 @@ return [
     ],
 
     /*
-    | Vendor reply window per procurement_requests.priority, in business hours.
-    | Brief: Urgent 1h, Normal 3h, Low 6h (high and medium count as Normal).
+    | Vendor reply window per procurement_requests.priority, in business hours:
+    | Urgent 1h, High 2h, Normal (medium) 3h, Low 6h.
+    | Mirrored for display in frontend/src/modules/procurement/utils/format.js (REPLY_HOURS).
     */
     'reply_timeout_hours' => [
         'urgent' => 1,
-        'high' => 3,
+        'high' => 2,
         'medium' => 3,
         'low' => 6,
     ],

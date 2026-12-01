@@ -23,7 +23,7 @@ Spec: `PROCUREMENT_BRIEF.md`. Live schema (source of truth): **`docs/schema/live
 | 7 | **`audit_log_entity_type_check`** = `procurement_request, purchase_order, vendor, goods_receipt, vendor_evaluation` | New entities can't be logged under their own type. Until a widen-CHECK migration is applied, the shortlist logs as `procurement_request`, and dispatch attempts and vendor responses as `purchase_order` (with `new_values.sub_entity`). P1 ships the migration file. |
 | 8 | `audit_log.user_id`, `requested_by`, `created_by`, `approved_by`, `received_by` (NOT NULL) are all **uuid → `user_profiles.id`** | The acting user must be a **`user_profiles` uuid**. `users` (`user_id integer`, `user_role` enum `admin, manager, staff`) can't be written into these columns. |
 | 9 | Role values differ: `user_profiles.role` / `approval_thresholds.role` = `buyer, manager, admin`; `users.role` = `admin, manager, staff` | Map `staff` ↔ `buyer` in one place (`ActingUser`). |
-| 10 | `procurement_requests` CHECKs: `status` ∈ `draft, pending, approved, rejected, fulfilled`; `priority` ∈ `low, medium, high, urgent` | Timeout mapping for P5: `urgent` → 1 h; `high`, `medium` → 3 h ("Normal"); `low` → 6 h. |
+| 10 | `procurement_requests` CHECKs: `status` ∈ `draft, pending, approved, rejected, fulfilled`; `priority` ∈ `low, medium, high, urgent` | Reply window (business hours): `urgent` → 1 h; `high` → 2 h; `medium` → 3 h ("Normal"); `low` → 6 h. Used from P2 (deadline on "mark as sent"); acted on by the P5 scheduler. |
 | 11 | `vendor_confirmation_status` CHECK = `pending, confirmed, rejected` | A decline is stored as `rejected` here, alongside the PO status `declined`. |
 | 12 | Enums: `supplier_source` = `existing, discovered`; `product_match_score` = `high, medium, low`; `po_trigger_source` = `low_stock_prediction, trend_detected, manual` | Seed uses these exact values. `po_trigger_source` is a good fit for the request's source (proposed column). |
 | 13 | `delivery_tracking` has `reference_type` `purchase_order` and `delivery_status` (`ordered, confirmed, dispatched, out_for_delivery, delivered`), **but `reference_id` is integer** | Can't point at a uuid PO. Delivery status stays on `purchase_orders.status`. |
@@ -99,7 +99,7 @@ The results pre-fill the P2 manual top-3 form; the human can still edit. **Exit:
 
 - **Gmail API** send from the store account, with **signed Laravel Confirm / Decline links** (and dispatch / out-for-delivery links later).
 - Typed replies are classified by the Email agent; counter-offer or partial qty escalate to the manager (`vendor_responses`).
-- **Business-hours timeouts**, 9 AM–8 PM configurable: Urgent 1 h, Normal 3 h, Low 6 h (finding 10). Reminder at the halfway point; no reply = decline.
+- **Business-hours timeouts**, 9 AM–8 PM configurable: Urgent 1 h, High 2 h, Normal 3 h, Low 6 h (finding 10). Reminder at the halfway point; no reply = decline.
 - **Auto-fallback** to #2 / #3 only if the total is within `approval_thresholds` **and** ≤10% above the approved amount; otherwise manager re-approval.
 - **Rediscovery after 3 declines:** exclude those suppliers, re-run candidates and scoring, new top 3, back to approval.
 
