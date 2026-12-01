@@ -322,6 +322,8 @@ function ProcurementContent() {
                 vendors={vendors}
                 orders={orders}
                 inventory={inventory}
+                thresholds={thresholds}
+                receipts={receipts}
                 onChanged={loadAll}
               />
             </ErrorBoundary>

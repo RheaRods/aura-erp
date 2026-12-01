@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import type { ReactNode } from 'react';
 import { Sparkles, FileText, ClipboardList, Users, Truck, Package } from 'lucide-react';
-import type { ProcurementRequest, Vendor, PurchaseOrder, InventoryItem } from '@/lib/procurement/types';
+import type { ProcurementRequest, Vendor, PurchaseOrder, InventoryItem, ApprovalThreshold, GoodsReceipt } from '@/lib/procurement/types';
 
 import { CC } from './ccTheme';
 import ErrorBoundary from './ErrorBoundary';
@@ -9,12 +9,16 @@ import LowStockPanel from './LowStockPanel';
 import DemandSummary from './DemandSummary';
 import VendorEvaluationWorkspace from './VendorEvaluationWorkspace';
 import DecisionTimeline from './DecisionTimeline';
+import DraftPOCard from './DraftPOCard';
+import ReceivingCards from './ReceivingCards';
 
 interface Props {
   requests: ProcurementRequest[];
   vendors: Vendor[];
   orders: PurchaseOrder[];
   inventory: InventoryItem[];
+  thresholds: ApprovalThreshold[];
+  receipts: GoodsReceipt[];
   onChanged: () => void;
 }
 
@@ -43,7 +47,7 @@ function KPI({
   );
 }
 
-export default function CommandCenter({ requests, vendors, orders, inventory, onChanged }: Props) {
+export default function CommandCenter({ requests, vendors, orders, inventory, thresholds, receipts, onChanged }: Props) {
   const [activeRequestId, setActiveRequestId] = useState('');
   const [timelineKey, setTimelineKey] = useState(0);
   const now = Date.now();
@@ -162,6 +166,14 @@ export default function CommandCenter({ requests, vendors, orders, inventory, on
           </ErrorBoundary>
           <ErrorBoundary name="Decision timeline">
             <DecisionTimeline requestId={activeRequestId} refreshKey={timelineKey} />
+          </ErrorBoundary>
+        </div>
+        <div style={{ flex: '1 1 300px', maxWidth: 360, display: 'flex', flexDirection: 'column', gap: 18, minWidth: 0 }}>
+          <ErrorBoundary name="Draft PO">
+            <DraftPOCard orders={orders} thresholds={thresholds} onChanged={onChanged} />
+          </ErrorBoundary>
+          <ErrorBoundary name="Receiving">
+            <ReceivingCards receipts={receipts} inventory={inventory} />
           </ErrorBoundary>
         </div>
       </div>
