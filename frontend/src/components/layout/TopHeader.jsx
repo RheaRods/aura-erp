@@ -1,9 +1,40 @@
 import React, { useState, useRef, useEffect } from 'react';
-import { MapPin, Bell, User, Settings, LogOut, Menu, ChevronDown } from 'lucide-react';
+import { MapPin, Bell, User, Settings, LogOut, Menu, ChevronDown, Check } from 'lucide-react';
+import { useCurrentUser, DEV_ROLE_SWITCHER } from '../../lib/auth/CurrentUserContext';
+
+// Shown until there is a real app login and nobody is signed in.
+const PROTOTYPE_USER = { name: 'Rhea Rodrigues', role: 'Administrator' };
+
+const ACTING_ROLES = [
+  { id: 'manager', label: 'Manager', profileRole: 'manager' },
+  { id: 'staff', label: 'Staff', profileRole: 'buyer' },
+];
 
 export function TopHeader({ currentRoute, setIsMobileOpen }) {
   const [showProfileMenu, setShowProfileMenu] = useState(false);
+  const [switchError, setSwitchError] = useState(null);
+  const [switching, setSwitching] = useState(false);
   const menuRef = useRef(null);
+  const { profile, user, actAs } = useCurrentUser();
+
+  const displayName = profile?.full_name || PROTOTYPE_USER.name;
+  const displayRole = profile?.role
+    ? profile.role.charAt(0).toUpperCase() + profile.role.slice(1)
+    : PROTOTYPE_USER.role;
+  const initials = displayName
+    .split(' ')
+    .map(w => w[0])
+    .join('')
+    .slice(0, 2)
+    .toUpperCase();
+
+  const handleActAs = async (roleId) => {
+    setSwitching(true);
+    setSwitchError(null);
+    const { error } = await actAs(roleId);
+    if (error) setSwitchError(error);
+    setSwitching(false);
+  };
 
   useEffect(() => {
     const handleClickOutside = (e) => {
@@ -68,11 +99,11 @@ export function TopHeader({ currentRoute, setIsMobileOpen }) {
             className="flex items-center gap-3 focus:outline-none"
           >
             <div className="w-9 h-9 rounded-full bg-blue-600 text-white font-semibold text-sm flex items-center justify-center shadow-xs">
-              RR
+              {initials}
             </div>
             <div className="hidden md:block text-left">
-              <span className="text-sm font-medium text-slate-900 block leading-tight">Rhea Rodrigues</span>
-              <span className="text-xs text-slate-500 block">Administrator</span>
+              <span className="text-sm font-medium text-slate-900 block leading-tight">{displayName}</span>
+              <span className="text-xs text-slate-500 block">{displayRole}</span>
             </div>
             <ChevronDown className="w-4 h-4 text-slate-400 hidden md:block" />
           </button>
@@ -80,9 +111,28 @@ export function TopHeader({ currentRoute, setIsMobileOpen }) {
           {showProfileMenu && (
             <div className="absolute right-0 mt-2 w-56 bg-white rounded-xl shadow-xl border border-slate-200 py-1 z-50 animate-fade-in">
               <div className="px-4 py-3 border-b border-slate-100">
-                <p className="text-sm font-medium text-slate-900">Rhea Rodrigues</p>
-                <p className="text-xs text-slate-500">rhearodrigues106@gmail.com</p>
+                <p className="text-sm font-medium text-slate-900">{displayName}</p>
+                <p className="text-xs text-slate-500">{user?.email || 'rhearodrigues106@gmail.com'}</p>
               </div>
+              {DEV_ROLE_SWITCHER && (
+                <div className="px-4 py-2 border-b border-slate-100">
+                  <p className="text-[10px] font-semibold uppercase tracking-wide text-amber-600 mb-1">
+                    Acting as (dev only)
+                  </p>
+                  {ACTING_ROLES.map(r => (
+                    <button
+                      key={r.id}
+                      disabled={switching}
+                      onClick={() => handleActAs(r.id)}
+                      className="w-full flex items-center justify-between px-2 py-1.5 text-sm text-slate-700 rounded hover:bg-slate-50 disabled:opacity-50"
+                    >
+                      {r.label}
+                      {profile?.role === r.profileRole && <Check className="w-4 h-4 text-blue-600" />}
+                    </button>
+                  ))}
+                  {switchError && <p className="text-xs text-rose-600 mt-1">{switchError}</p>}
+                </div>
+              )}
               <button className="w-full flex items-center gap-2 px-4 py-2 text-sm text-slate-700 hover:bg-slate-50">
                 <User className="w-4 h-4 text-slate-400" /> Profile
               </button>

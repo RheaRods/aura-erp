@@ -1,2 +1,14 @@
-node_modules/
+# Secrets: never commit. .env.example files ARE committed.
 .env
+*.local
+
+# Dependencies
+vendor/
+node_modules/
+
+# Python
+__pycache__/
+.venv/
+
+# Build output
+frontend/dist/

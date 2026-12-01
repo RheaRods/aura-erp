@@ -1,0 +1,2 @@
+# Local-only env files (dev role-switcher credentials live here)
+*.local
