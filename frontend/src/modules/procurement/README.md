@@ -9,4 +9,4 @@ The rebuilt Procurement tab. **UI only:** no Supabase client, no DB keys, no bus
 | `api/` | Thin calls to Laravel through the shared `api.js` (`VITE_API_URL`) |
 | `hooks/` | React hooks wrapping the API calls (loading, error, refetch) |
 
-The old code (`src/pages/Procurement.tsx`, `src/components/procurement/`, `src/lib/procurement/`) still runs the current tab. It gets removed in Phase 0 once these pages replace it.
+Entry: `pages/ProcurementPage.jsx` (imported by `App.jsx`), with one empty sub-tab per screen in `pages/tabs/`. The old procurement code (direct Supabase queries) was removed in Phase 0. The only Supabase use left in the frontend is auth, in `lib/auth/CurrentUserContext.tsx`.

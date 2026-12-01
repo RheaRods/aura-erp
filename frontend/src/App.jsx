@@ -5,7 +5,7 @@ import { Toast } from './components/ui/Toast';
 
 import { Dashboard } from './pages/Dashboard';
 import { Inventory } from './pages/Inventory';
-import { Procurement } from './pages/Procurement';
+import { ProcurementPage as Procurement } from './modules/procurement/pages/ProcurementPage';
 import { Sales } from './pages/Sales';
 import { Accounts } from './pages/Accounts';
 import { Settings } from './pages/Settings';

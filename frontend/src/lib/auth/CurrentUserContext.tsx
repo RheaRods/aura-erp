@@ -13,9 +13,17 @@
 import { createContext, useContext, useEffect, useState, ReactNode } from 'react';
 import type { Session, User } from '@supabase/supabase-js';
 import { supabase } from '@/lib/supabaseClient';
-import type { UserProfile } from '@/lib/procurement/types';
+import { setAuthTokenProvider } from '@/lib/api';
 
 export type UserRole = 'buyer' | 'manager' | 'admin';
+
+/** A row of the live `user_profiles` table. */
+export interface UserProfile {
+  id: string;
+  role: UserRole;
+  full_name: string | null;
+  created_at: string;
+}
 export type DevActingRole = 'manager' | 'staff';
 
 export const DEV_ROLE_SWITCHER =
@@ -87,6 +95,13 @@ export function CurrentUserProvider({ children }: { children: ReactNode }) {
       listener.subscription.unsubscribe();
     };
   }, []);
+
+  // api.js attaches this as the Bearer token on every backend call. Today it
+  // is the Supabase session token; it becomes the Sanctum token once the
+  // shared app login lands.
+  useEffect(() => {
+    setAuthTokenProvider(() => session?.access_token ?? null);
+  }, [session]);
 
   const user = session?.user ?? null;
   const role: UserRole | null = profile?.role ?? null;
