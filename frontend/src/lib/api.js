@@ -14,17 +14,30 @@ export function setAuthTokenProvider(fn) {
 }
 
 export class ApiError extends Error {
-  constructor(message, { status, data } = {}) {
+  /**
+   * code: 'NO_BACKEND' (no VITE_API_URL in this build), 'NETWORK' (backend
+   * unreachable) or 'HTTP' (backend answered with an error status).
+   */
+  constructor(message, { status, data, code = 'HTTP' } = {}) {
     super(message);
     this.name = 'ApiError';
     this.status = status;
     this.data = data;
+    this.code = code;
+  }
+
+  /** True when there is no backend to talk to (not configured or unreachable). */
+  get isOffline() {
+    return this.code === 'NO_BACKEND' || this.code === 'NETWORK';
   }
 }
 
 async function request(method, path, { body, query, signal } = {}) {
   if (!BASE_URL) {
-    throw new ApiError('VITE_API_URL is not set. Add it to frontend/.env and restart the dev server.');
+    throw new ApiError('VITE_API_URL is not set. Add it to frontend/.env and restart the dev server.', {
+      status: 0,
+      code: 'NO_BACKEND',
+    });
   }
 
   const url = new URL(BASE_URL + path);
@@ -49,7 +62,7 @@ async function request(method, path, { body, query, signal } = {}) {
     });
   } catch (err) {
     if (err.name === 'AbortError') throw err;
-    throw new ApiError('Cannot reach the backend. Is `php artisan serve` running?', { status: 0 });
+    throw new ApiError('Cannot reach the backend. Is `php artisan serve` running?', { status: 0, code: 'NETWORK' });
   }
 
   const text = await res.text();

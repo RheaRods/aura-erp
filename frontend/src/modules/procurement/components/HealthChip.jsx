@@ -11,7 +11,7 @@ const DOTS = { neutral: 'bg-slate-400', ok: 'bg-emerald-500', warn: 'bg-amber-50
 
 function describe({ status, data, error }) {
   if (status === 'loading') return { tone: 'neutral', text: 'Checking status…' };
-  if (status === 'error') return { tone: 'bad', text: 'Backend offline', title: error };
+  if (status === 'error') return { tone: 'bad', text: 'Backend offline', title: 'The procurement backend is not reachable from here.' };
   if (!data?.db?.ok) return { tone: 'bad', text: 'DB unreachable' };
   if (data?.agents?.ok) return { tone: 'ok', text: 'DB ok · AI available' };
   return { tone: 'warn', text: 'DB ok · AI unavailable – manual mode' };

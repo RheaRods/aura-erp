@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { Building2, Search, ChevronLeft, ChevronRight, RefreshCw, Check } from 'lucide-react';
+import { Building2, Search, ChevronLeft, ChevronRight, RefreshCw, Check, CloudOff } from 'lucide-react';
 import useSuppliers from '../../hooks/useSuppliers';
 import EmptyTab from '../../components/EmptyTab';
 
@@ -24,7 +24,7 @@ export default function SuppliersTab() {
     return () => clearTimeout(id);
   }, [searchInput]);
 
-  const { loading, error, rows, meta, reload } = useSuppliers({ page, perPage: PER_PAGE, search });
+  const { loading, error, offline, rows, meta, reload } = useSuppliers({ page, perPage: PER_PAGE, search });
   const total = meta?.total ?? 0;
   const lastPage = meta?.last_page ?? 1;
 
@@ -57,7 +57,15 @@ export default function SuppliersTab() {
         </div>
       </div>
 
-      {error ? (
+      {offline ? (
+        <div className="p-4">
+          <EmptyTab
+            icon={CloudOff}
+            title="Supplier data isn't available here yet"
+            description="This list comes from the procurement backend, which isn't connected to this site yet. It shows live suppliers when the app runs with the backend."
+          />
+        </div>
+      ) : error ? (
         <div className="m-4 text-sm text-rose-700 bg-rose-50 border border-rose-200 rounded-lg px-4 py-3">
           Couldn't load suppliers: {error}
         </div>
