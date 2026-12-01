@@ -22,7 +22,7 @@ class PoLine extends Model
 
     protected $fillable = [
         'po_id', 'line_number', 'item_description', 'quantity', 'unit_price',
-        'line_total', 'received_quantity',
+        'received_quantity', // line_total is GENERATED ALWAYS AS (quantity * unit_price): never write it
     ];
 
     protected $casts = [
