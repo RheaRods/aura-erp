@@ -1,5 +1,6 @@
 <?php
 
+use App\Modules\Procurement\Controllers\ApprovalController;
 use App\Modules\Procurement\Controllers\AuditController;
 use App\Modules\Procurement\Controllers\HealthController;
 use App\Modules\Procurement\Controllers\ProductController;
@@ -27,6 +28,7 @@ Route::get('/requests/{procurementRequest}/candidates', [ShortlistController::cl
 Route::get('/purchase-orders', [PurchaseOrderController::class, 'index'])->name('purchase-orders.index');
 Route::get('/purchase-orders/{purchaseOrder}', [PurchaseOrderController::class, 'show'])->whereUuid('purchaseOrder')->name('purchase-orders.show');
 Route::get('/audit', [AuditController::class, 'index'])->name('audit.index');
+Route::get('/approvals', [ApprovalController::class, 'index'])->name('approvals.index');
 
 // ---- Write (acting user required) ----
 Route::middleware('procurement.acting-user:required')->group(function () {
