@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { FileText, Trophy, ClipboardList, Truck, Building2, ShieldCheck } from 'lucide-react';
 import { useCurrentUser } from '@/lib/auth/CurrentUserContext';
+import HealthChip from '../components/HealthChip';
 import RequestsTab from './tabs/RequestsTab';
 import VendorRankingTab from './tabs/VendorRankingTab';
 import PurchaseOrdersTab from './tabs/PurchaseOrdersTab';
@@ -25,13 +26,16 @@ export function ProcurementPage() {
 
   return (
     <div>
-      <div className="mb-5">
-        <h1 className="text-xl font-semibold text-slate-900 leading-tight">Procurement</h1>
-        {profile && (
-          <p className="text-sm text-slate-500 mt-0.5">
-            {profile.full_name || 'User'} · <span className="capitalize">{profile.role}</span>
-          </p>
-        )}
+      <div className="mb-5 flex flex-wrap items-start justify-between gap-3">
+        <div>
+          <h1 className="text-xl font-semibold text-slate-900 leading-tight">Procurement</h1>
+          {profile && (
+            <p className="text-sm text-slate-500 mt-0.5">
+              {profile.full_name || 'User'} · <span className="capitalize">{profile.role}</span>
+            </p>
+          )}
+        </div>
+        <HealthChip />
       </div>
 
       <div role="tablist" className="flex gap-1.5 mb-5 overflow-x-auto pb-0.5">

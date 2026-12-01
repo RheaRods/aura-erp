@@ -7,6 +7,9 @@ import api from '@/lib/api';
 const BASE = '/api/procurement';
 
 export const procurementApi = {
+  // Status: DB reachable + agents (AI) available
+  health: opts => api.get(`${BASE}/health`, opts),
+
   // Requests (Phase 2)
   listRequests: query => api.get(`${BASE}/requests`, { query }),
   getRequest: id => api.get(`${BASE}/requests/${id}`),
@@ -33,7 +36,8 @@ export const procurementApi = {
   createReceipt: data => api.post(`${BASE}/receipts`, data),
 
   // Suppliers & products (read-only lookups; Phase 1)
-  listSuppliers: query => api.get(`${BASE}/suppliers`, { query }),
+  // query: { page, per_page (max 100), search }
+  listSuppliers: (query, opts) => api.get(`${BASE}/suppliers`, { ...opts, query }),
   listProducts: query => api.get(`${BASE}/products`, { query }),
 
   // Approvals & audit (Phase 6)
