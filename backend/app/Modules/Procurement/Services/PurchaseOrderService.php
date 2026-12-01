@@ -1,0 +1,446 @@
+<?php
+
+namespace App\Modules\Procurement\Services;
+
+use App\Modules\Procurement\Models\PoDispatchAttempt;
+use App\Modules\Procurement\Models\PoLine;
+use App\Modules\Procurement\Models\ProcurementRequest;
+use App\Modules\Procurement\Models\ProcurementShortlist;
+use App\Modules\Procurement\Models\PurchaseOrder;
+use App\Modules\Procurement\Models\VendorResponse;
+use App\Modules\Procurement\Support\ActingUser;
+use App\Modules\Procurement\Support\ApprovalRules;
+use App\Modules\Procurement\Support\BusinessHours;
+use App\Modules\Procurement\Support\NumberGenerator;
+use App\Modules\Procurement\Support\ProcurementException;
+use App\Modules\Procurement\Support\PurchaseOrderStatus as S;
+use Carbon\CarbonImmutable;
+use Illuminate\Support\Facades\DB;
+
+/**
+ * Purchase order lifecycle (flow steps 8–14, by hand in P2):
+ * draft → (approval) → sent → vendor reply → confirmed / declined → fallback
+ * → dispatched → out_for_delivery → delivered.
+ */
+class PurchaseOrderService
+{
+    public function __construct(
+        private readonly ActingUser $actingUser,
+        private readonly ApprovalRules $rules,
+        private readonly NumberGenerator $numbers,
+        private readonly AuditLogger $audit,
+    ) {}
+
+    // ------------------------------------------------------------------ draft
+
+    /**
+     * Draft PO + one line for a shortlist rank. $approvedBy set = already
+     * approved (satisfies trg_po_approval_before_send); null = needs approval.
+     */
+    public function createDraftForRank(
+        ProcurementRequest $request,
+        ProcurementShortlist $row,
+        ?string $approvedBy,
+        $approvedAt,
+        bool $autoApproved,
+    ): PurchaseOrder {
+        $request->loadMissing('product');
+        $unitPrice = round((float) ($row->scores['unit_price'] ?? 0), 2);
+        $quantity = (float) $request->quantity;
+        $status = $approvedBy ? S::DRAFT : S::PENDING_APPROVAL;
+
+        $po = PurchaseOrder::create([
+            'po_number' => $this->numbers->poNumber(),
+            'procurement_request_id' => $request->id,
+            'supplier_id' => $row->supplier_id,
+            'vendor_id' => null,
+            'status' => $status,
+            'total_amount' => round($unitPrice * $quantity, 2),
+            'order_date' => now()->toDateString(),
+            'expected_delivery' => $request->required_date?->toDateString(),
+            'created_by' => $this->actingUser->id(),
+            'approved_by' => $approvedBy,
+            'approved_at' => $approvedBy ? $approvedAt : null,
+            'created_via' => 'manual',
+            'vendor_confirmation_status' => 'pending',
+        ]);
+
+        PoLine::create([
+            'po_id' => $po->id,
+            'line_number' => 1,
+            'item_description' => $request->product?->product_name ?? $request->product_name ?? $request->title,
+            'product_id' => $request->product_id,
+            'quantity' => $quantity,
+            'unit_price' => $unitPrice,
+            'received_quantity' => 0,
+        ]);
+
+        $this->audit->log($row->rank === 1 ? 'PO_DRAFT_CREATED' : 'PO_FALLBACK_CREATED', 'purchase_order', $po->id, null, [
+            'po_number' => $po->po_number,
+            'request_id' => $request->id,
+            'rank' => $row->rank,
+            'supplier_id' => $row->supplier_id,
+            'total_amount' => (float) $po->total_amount,
+            'status' => $status,
+            'auto_approved' => $autoApproved,
+        ]);
+
+        return $po;
+    }
+
+    /** Edit a PO before it is sent: expected delivery and line qty / price. */
+    public function update(PurchaseOrder $po, array $data): PurchaseOrder
+    {
+        $this->rules->requireRole('buyer', 'manager', 'admin');
+
+        return DB::transaction(function () use ($po, $data) {
+            $po = $this->lock($po);
+            if (! in_array($po->status, [S::DRAFT, S::PENDING_APPROVAL, S::APPROVED], true)) {
+                throw new ProcurementException("{$po->po_number} is {$po->status}; only unsent POs can be edited.");
+            }
+            $old = ['expected_delivery' => $po->expected_delivery?->toDateString(), 'total_amount' => (float) $po->total_amount,
+                'lines' => $po->lines->map->only(['id', 'quantity', 'unit_price'])->all()];
+
+            if (array_key_exists('expected_delivery', $data)) {
+                $po->expected_delivery = $data['expected_delivery'];
+            }
+            foreach ($data['lines'] ?? [] as $change) {
+                $line = $po->lines->firstWhere('id', $change['id']);
+                if (! $line) {
+                    throw new ProcurementException('A line does not belong to this PO.');
+                }
+                $line->fill(array_intersect_key($change, array_flip(['quantity', 'unit_price'])))->save();
+            }
+            $po->load('lines');
+            $po->total_amount = $this->linesTotal($po);
+
+            // Raising the total past the approval needs a fresh approval.
+            $reapproval = false;
+            if ($po->approved_by && ! $this->withinApproval($po, $po->approved_by)) {
+                $po->approved_by = null;
+                $po->approved_at = null;
+                $po->status = S::PENDING_APPROVAL;
+                $reapproval = true;
+            }
+            $po->save();
+
+            $this->audit->log('PO_UPDATED', 'purchase_order', $po->id, $old, [
+                'expected_delivery' => $po->expected_delivery?->toDateString(),
+                'total_amount' => (float) $po->total_amount,
+                'lines' => $po->lines->map->only(['id', 'quantity', 'unit_price'])->all(),
+                'needs_reapproval' => $reapproval,
+            ]);
+
+            return $po->fresh(['lines']);
+        });
+    }
+
+    // --------------------------------------------------------------- approval
+
+    public function approve(PurchaseOrder $po, ?string $comment): PurchaseOrder
+    {
+        return DB::transaction(function () use ($po, $comment) {
+            $po = $this->lock($po);
+            $this->assertStatus($po, [S::PENDING_APPROVAL]);
+            $this->rules->assertCanApprove((float) $po->total_amount, $po->request?->requested_by, 'purchase order');
+
+            $this->transition($po, S::APPROVED, ['approved_by' => $this->actingUser->id(), 'approved_at' => now()]);
+            $this->audit->log('PO_APPROVED', 'purchase_order', $po->id, ['status' => S::PENDING_APPROVAL], ['status' => S::APPROVED, 'comment' => $comment]);
+
+            return $po;
+        });
+    }
+
+    /** Manager rejects an unsent PO (e.g. a fallback that costs too much): move on to the next rank. */
+    public function reject(PurchaseOrder $po, string $comment): ?PurchaseOrder
+    {
+        $this->rules->requireRole(...ApprovalRules::APPROVER_ROLES);
+
+        return DB::transaction(function () use ($po, $comment) {
+            $po = $this->lock($po);
+            $this->assertStatus($po, [S::PENDING_APPROVAL, S::DRAFT, S::APPROVED]);
+            $old = $po->status;
+            $this->transition($po, S::CANCELLED, ['cancellation_reason' => $comment]);
+            $this->audit->log('PO_REJECTED', 'purchase_order', $po->id, ['status' => $old], ['status' => S::CANCELLED, 'comment' => $comment]);
+
+            return $this->fallback($po, "PO {$po->po_number} rejected by manager");
+        });
+    }
+
+    // ------------------------------------------------------------------- send
+
+    /** "Mark as sent" (P2: sent outside the system). Starts the reply clock. */
+    public function markSent(PurchaseOrder $po): array
+    {
+        $this->rules->requireRole('buyer', 'manager', 'admin');
+
+        return DB::transaction(function () use ($po) {
+            $po = $this->lock($po);
+            $this->assertStatus($po, [S::DRAFT, S::APPROVED]);
+            if (! $po->approved_by) {
+                throw new ProcurementException("{$po->po_number} has to be approved before it can be sent.");
+            }
+            if (! $po->supplier_id) {
+                throw new ProcurementException("{$po->po_number} has no supplier.");
+            }
+            if (! $po->expected_delivery) {
+                throw new ProcurementException('Set an expected delivery date before sending.');
+            }
+            foreach ($po->lines as $line) {
+                if ((float) $line->unit_price <= 0 || (float) $line->quantity <= 0) {
+                    throw new ProcurementException("Line {$line->line_number} needs a quantity and a unit price above 0.");
+                }
+            }
+
+            $priority = $po->request?->priority ?? 'medium';
+            $hours = (float) (config("procurement.reply_timeout_hours.{$priority}") ?? 3);
+            $sentAt = CarbonImmutable::now();
+            $deadline = (new BusinessHours)->addHours($sentAt, $hours);
+
+            $this->transition($po, S::SENT);
+            $attempt = PoDispatchAttempt::create([
+                'po_id' => $po->id,
+                'supplier_id' => $po->supplier_id,
+                'rank' => $this->rankOf($po),
+                'sent_at' => $sentAt,
+                'deadline_at' => $deadline,
+                'outcome' => 'pending',
+            ]);
+
+            $this->audit->log('PO_SENT', 'purchase_order', $po->id, ['status' => S::DRAFT], [
+                'status' => S::SENT, 'channel' => 'outside_system', 'attempt_id' => $attempt->id,
+                'priority' => $priority, 'reply_window_business_hours' => $hours, 'deadline_at' => $deadline->toIso8601String(),
+            ]);
+
+            return ['purchase_order' => $po->fresh(['lines']), 'attempt' => $attempt];
+        });
+    }
+
+    // ---------------------------------------------------------------- replies
+
+    /** Record the supplier's reply (entered by hand in P2). */
+    public function recordResponse(PurchaseOrder $po, array $data): array
+    {
+        $this->rules->requireRole('buyer', 'manager', 'admin');
+
+        return DB::transaction(function () use ($po, $data) {
+            $po = $this->lock($po);
+            $this->assertStatus($po, [S::SENT]);
+            $attempt = $this->openAttempt($po);
+            $intent = $data['intent'];
+
+            if ($intent === 'partial' && (float) $data['counter_qty'] >= (float) $po->lines->sum('quantity')) {
+                throw new ProcurementException('A partial quantity must be less than the ordered quantity.');
+            }
+
+            $needsDecision = in_array($intent, VendorResponse::NEEDS_DECISION, true);
+            $response = VendorResponse::create([
+                'po_id' => $po->id,
+                'supplier_id' => $po->supplier_id,
+                'channel' => $data['channel'] ?? 'manual',
+                'raw_text' => $data['notes'] ?? null,
+                'intent' => $intent,
+                'counter_price' => $intent === 'counter' ? $data['counter_price'] : null,
+                'counter_qty' => $intent === 'partial' ? $data['counter_qty'] : null,
+                'handled_by' => $needsDecision ? null : $this->actingUser->id(),
+                'handled_at' => $needsDecision ? null : now(),
+                'received_at' => now(),
+            ]);
+
+            $this->audit->log('VENDOR_REPLIED', 'purchase_order', $po->id, null, [
+                'response_id' => $response->id, 'intent' => $intent, 'channel' => $response->channel,
+                'counter_price' => $response->counter_price, 'counter_qty' => $response->counter_qty,
+                'needs_manager_decision' => $needsDecision,
+            ]);
+
+            $next = null;
+            if ($intent === 'confirm') {
+                $this->confirm($po, $attempt);
+            } elseif ($intent === 'decline') {
+                $next = $this->closeAsDeclined($po, $attempt, 'declined', 'Supplier declined');
+            }
+
+            return ['purchase_order' => $po->fresh(['lines']), 'response' => $response, 'fallback_po' => $next];
+        });
+    }
+
+    /** Manager accepts or rejects a counter-offer / partial quantity. */
+    public function decideResponse(VendorResponse $response, string $decision, ?string $comment): array
+    {
+        return DB::transaction(function () use ($response, $decision, $comment) {
+            $response = VendorResponse::query()->lockForUpdate()->findOrFail($response->id);
+            if (! in_array($response->intent, VendorResponse::NEEDS_DECISION, true) || $response->handled_at) {
+                throw new ProcurementException('This reply does not need a decision (or was already decided).');
+            }
+            $po = $this->lock($response->purchaseOrder);
+            $this->assertStatus($po, [S::SENT]);
+            $attempt = $this->openAttempt($po);
+
+            $next = null;
+            if ($decision === 'accept') {
+                $line = $po->lines->first();
+                if ($response->intent === 'counter') {
+                    $line->update(['unit_price' => $response->counter_price]);
+                } else {
+                    $line->update(['quantity' => $response->counter_qty]);
+                }
+                $po->load('lines');
+                $po->total_amount = $this->linesTotal($po);
+                $this->rules->assertCanApprove((float) $po->total_amount, $po->request?->requested_by, 'counter-offer');
+                $po->save();
+                $this->confirm($po, $attempt);
+            } else {
+                $this->rules->requireRole(...ApprovalRules::APPROVER_ROLES);
+                $next = $this->closeAsDeclined($po, $attempt, 'declined', "Counter-offer rejected: {$comment}");
+            }
+
+            $response->update(['handled_by' => $this->actingUser->id(), 'handled_at' => now()]);
+            $this->audit->log($decision === 'accept' ? 'COUNTER_ACCEPTED' : 'COUNTER_REJECTED', 'purchase_order', $po->id, null, [
+                'response_id' => $response->id, 'intent' => $response->intent, 'comment' => $comment,
+                'total_amount' => (float) $po->total_amount,
+            ]);
+
+            return ['purchase_order' => $po->fresh(['lines']), 'fallback_po' => $next];
+        });
+    }
+
+    /** No reply before the deadline (marked by hand in P2; the P5 scheduler will do this). */
+    public function markTimedOut(PurchaseOrder $po): array
+    {
+        $this->rules->requireRole('buyer', 'manager', 'admin');
+
+        return DB::transaction(function () use ($po) {
+            $po = $this->lock($po);
+            $this->assertStatus($po, [S::SENT]);
+            $next = $this->closeAsDeclined($po, $this->openAttempt($po), 'timeout', 'No reply before the deadline');
+
+            return ['purchase_order' => $po->fresh(['lines']), 'fallback_po' => $next];
+        });
+    }
+
+    // --------------------------------------------------------------- delivery
+
+    public function updateDeliveryStatus(PurchaseOrder $po, string $status): PurchaseOrder
+    {
+        $this->rules->requireRole('buyer', 'manager', 'admin');
+
+        return DB::transaction(function () use ($po, $status) {
+            $po = $this->lock($po);
+            $old = $po->status;
+            $this->transition($po, $status);
+            $this->audit->log('DELIVERY_STATUS', 'purchase_order', $po->id, ['status' => $old], ['status' => $status]);
+
+            return $po->fresh(['lines']);
+        });
+    }
+
+    // ---------------------------------------------------------------- helpers
+
+    private function confirm(PurchaseOrder $po, PoDispatchAttempt $attempt): void
+    {
+        $this->transition($po, S::CONFIRMED, ['vendor_confirmation_status' => 'confirmed', 'vendor_confirmed_at' => now()]);
+        $attempt->update(['outcome' => 'confirmed']);
+    }
+
+    /** Decline or timeout: close this PO and fall back to the next rank. */
+    private function closeAsDeclined(PurchaseOrder $po, PoDispatchAttempt $attempt, string $outcome, string $reason): ?PurchaseOrder
+    {
+        $this->transition($po, S::DECLINED, ['vendor_confirmation_status' => 'rejected', 'cancellation_reason' => $reason]);
+        $attempt->update(['outcome' => $outcome]);
+        $this->audit->log($outcome === 'timeout' ? 'PO_TIMED_OUT' : 'PO_DECLINED', 'purchase_order', $po->id, ['status' => S::SENT], [
+            'status' => S::DECLINED, 'reason' => $reason, 'attempt_id' => $attempt->id,
+        ]);
+
+        return $this->fallback($po, $reason);
+    }
+
+    /**
+     * Next rank in the approved top 3. Auto-approved only if the new total is
+     * within the original approver's approval_thresholds limit AND at most
+     * fallback_max_increase_pct above the approved amount; otherwise it waits
+     * as pending_approval. No ranks left: request goes back for rediscovery.
+     */
+    private function fallback(PurchaseOrder $failed, string $reason): ?PurchaseOrder
+    {
+        $request = ProcurementRequest::query()->lockForUpdate()->findOrFail($failed->procurement_request_id);
+        $tried = PurchaseOrder::query()->where('procurement_request_id', $request->id)->whereNotNull('supplier_id')->pluck('supplier_id')->all();
+        $next = ProcurementShortlist::query()
+            ->where('request_id', $request->id)->where('status', 'approved')
+            ->whereNotIn('supplier_id', $tried)
+            ->orderBy('rank')->first();
+
+        if (! $next) {
+            ProcurementShortlist::query()->where('request_id', $request->id)->where('status', 'approved')
+                ->update(['status' => 'rejected', 'decision_comment' => 'All approved suppliers declined; rediscovery needed', 'updated_at' => now()]);
+            $request->update(['status' => 'pending', 'supplier_id' => null]);
+            $this->audit->log('REDISCOVERY_REQUIRED', 'procurement_request', $request->id, ['status' => 'approved'], [
+                'status' => 'pending', 'excluded_supplier_ids' => array_values(array_unique(array_map('intval', $tried))), 'last_reason' => $reason,
+            ]);
+
+            return null;
+        }
+
+        $unitPrice = (float) ($next->scores['unit_price'] ?? 0);
+        $total = round($unitPrice * (float) $request->quantity, 2);
+        $approvedAmount = (float) $request->total_estimate;
+        $approverId = $next->approved_by;
+        $limit = $this->rules->limitForRole($this->rules->roleOfUser($approverId) ?? '');
+        $maxAllowed = round($approvedAmount * (1 + config('procurement.fallback_max_increase_pct', 10) / 100), 2);
+        $auto = $unitPrice > 0 && $limit !== null && $total <= $limit && $total <= $maxAllowed;
+
+        $po = $this->createDraftForRank($request, $next, $auto ? $approverId : null, now(), autoApproved: $auto);
+        $request->update(['supplier_id' => $next->supplier_id]);
+        $this->audit->log($auto ? 'FALLBACK_AUTO_APPROVED' : 'FALLBACK_NEEDS_APPROVAL', 'procurement_request', $request->id, null, [
+            'from_po' => $failed->po_number, 'to_po' => $po->po_number, 'rank' => $next->rank, 'supplier_id' => $next->supplier_id,
+            'total' => $total, 'approved_amount' => $approvedAmount, 'max_auto_total' => $maxAllowed, 'approver_limit' => $limit,
+        ]);
+
+        return $po;
+    }
+
+    private function withinApproval(PurchaseOrder $po, string $approverId): bool
+    {
+        $approved = (float) ($po->request?->total_estimate ?? 0);
+        $limit = $this->rules->limitForRole($this->rules->roleOfUser($approverId) ?? '');
+        $maxAllowed = $approved * (1 + config('procurement.fallback_max_increase_pct', 10) / 100);
+
+        return $limit !== null && (float) $po->total_amount <= $limit && (float) $po->total_amount <= $maxAllowed + 0.005;
+    }
+
+    private function openAttempt(PurchaseOrder $po): PoDispatchAttempt
+    {
+        return PoDispatchAttempt::query()->where('po_id', $po->id)->where('outcome', 'pending')->latest('created_at')->first()
+            ?? throw new ProcurementException("{$po->po_number} has no open dispatch attempt.");
+    }
+
+    private function rankOf(PurchaseOrder $po): int
+    {
+        return (int) (ProcurementShortlist::query()->where('request_id', $po->procurement_request_id)
+            ->where('supplier_id', $po->supplier_id)->value('rank') ?? 1);
+    }
+
+    private function linesTotal(PurchaseOrder $po): float
+    {
+        return round($po->lines->sum(fn ($l) => (float) $l->quantity * (float) $l->unit_price), 2);
+    }
+
+    private function lock(PurchaseOrder $po): PurchaseOrder
+    {
+        return PurchaseOrder::query()->with(['lines', 'request'])->lockForUpdate()->findOrFail($po->id);
+    }
+
+    private function assertStatus(PurchaseOrder $po, array $allowed): void
+    {
+        if (! in_array($po->status, $allowed, true)) {
+            throw new ProcurementException("{$po->po_number} is {$po->status}; this needs it to be ".implode(' or ', $allowed).'.');
+        }
+    }
+
+    private function transition(PurchaseOrder $po, string $to, array $extra = []): void
+    {
+        if (! S::canTransition($po->status, $to)) {
+            throw new ProcurementException("{$po->po_number} can't go from {$po->status} to {$to}.");
+        }
+        $po->fill(['status' => $to] + $extra)->save();
+    }
+}

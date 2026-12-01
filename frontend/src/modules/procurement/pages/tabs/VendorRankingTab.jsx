@@ -1,14 +1,231 @@
-import React from 'react';
-import { Trophy } from 'lucide-react';
-import EmptyTab from '../../components/EmptyTab';
+import React, { useEffect, useMemo, useState } from 'react';
+import { ArrowUp, ArrowDown, X, Plus, Trophy } from 'lucide-react';
+import procurementApi from '../../api/procurementApi';
+import { useApi, useMutation } from '../../hooks/useApi';
+import { Card, Button, StatusBadge, LoadState, EmptyBlock, ErrorNote, Notice, Field, inputClass } from '../../components/ui';
+import { inr, num, date } from '../../utils/format';
 
+/**
+ * Vendor Ranking (manual, P2): pick a request → choose and order up to 3
+ * suppliers → save → manager approves once (creates the rank #1 draft PO).
+ */
 export default function VendorRankingTab() {
+  const requests = useApi(opts => procurementApi.listRequests({ status: 'pending', per_page: 100 }, opts), []);
+  const pending = requests.data?.data ?? [];
+  const [requestId, setRequestId] = useState('');
+
+  useEffect(() => {
+    if (!requestId && pending.length) setRequestId(pending[0].id);
+  }, [pending, requestId]);
+
+  const request = pending.find(r => r.id === requestId);
+
   return (
-    <EmptyTab
-      icon={Trophy}
+    <Card
       title="Vendor Ranking"
-      description="Top 3 distributors with scores, red/green flags and rationale. The manager approves the list once."
-      phase="Phase 3"
-    />
+      subtitle="Pick and order the top 3 suppliers for a request, then approve the list once."
+      actions={
+        pending.length > 0 && (
+          <select value={requestId} onChange={e => setRequestId(e.target.value)} className={`${inputClass} w-72`} aria-label="Request">
+            {pending.map(r => (
+              <option key={r.id} value={r.id}>
+                {r.request_number} · {r.product?.product_name || r.product_name} · {num(r.quantity)}
+              </option>
+            ))}
+          </select>
+        )
+      }
+    >
+      <LoadState
+        loading={requests.loading}
+        error={requests.error}
+        offline={requests.offline}
+        empty={pending.length === 0}
+        emptyTitle="Nothing to rank"
+        emptyText="Requests waiting for a top 3 show up here. Create one in the Requests tab."
+      >
+        {request && <RankingWorkspace key={request.id} request={request} onDone={requests.reload} />}
+      </LoadState>
+    </Card>
+  );
+}
+
+function RankingWorkspace({ request, onDone }) {
+  const data = useApi(opts => procurementApi.getCandidates(request.id, opts), [request.id]);
+  const candidates = data.data?.candidates ?? [];
+  const shortlist = data.data?.shortlist ?? [];
+  const proposed = shortlist.filter(s => s.status === 'proposed');
+
+  // Working pick: [{supplier_id, notes, unit_price}] in rank order
+  const [picks, setPicks] = useState([]);
+  useEffect(() => {
+    setPicks(
+      proposed.map(s => ({ supplier_id: s.supplier_id, notes: s.notes || '', unit_price: s.scores?.unit_price ?? '' })),
+    );
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [data.data]);
+
+  const byId = useMemo(() => Object.fromEntries(candidates.map(c => [c.supplier_id, c])), [candidates]);
+  const save = useMutation(items => procurementApi.saveShortlist(request.id, { items }));
+  const approve = useMutation(body => procurementApi.approveShortlist(request.id, body));
+  const reject = useMutation(body => procurementApi.rejectShortlist(request.id, body));
+  const [comment, setComment] = useState('');
+  const [done, setDone] = useState(null);
+
+  const savedMatches =
+    proposed.length === picks.length &&
+    proposed.every((s, i) => s.supplier_id === picks[i]?.supplier_id && String(s.notes || '') === String(picks[i].notes || '') &&
+      String(s.scores?.unit_price ?? '') === String(picks[i].unit_price ?? ''));
+
+  const add = c => picks.length < 3 && setPicks(p => [...p, { supplier_id: c.supplier_id, notes: '', unit_price: c.quoted_price ?? '' }]);
+  const remove = i => setPicks(p => p.filter((_, j) => j !== i));
+  const move = (i, d) => setPicks(p => {
+    const n = [...p];
+    [n[i], n[i + d]] = [n[i + d], n[i]];
+    return n;
+  });
+  const setPick = (i, key, value) => setPicks(p => p.map((x, j) => (j === i ? { ...x, [key]: value } : x)));
+
+  const onSave = async () => {
+    const res = await save.run(picks.map((p, i) => ({
+      supplier_id: p.supplier_id, rank: i + 1, notes: p.notes || null,
+      unit_price: p.unit_price === '' ? null : Number(p.unit_price),
+    })));
+    if (res) data.reload();
+  };
+  const onApprove = async () => {
+    const res = await approve.run({ comment: comment || null });
+    if (res) { setDone(res); onDone(); }
+  };
+  const onReject = async () => {
+    const res = await reject.run({ comment });
+    if (res) { setComment(''); data.reload(); }
+  };
+
+  if (done) {
+    return (
+      <div className="p-4">
+        <Notice tone="green">Top 3 approved. Draft purchase order <b>{done.po_number}</b> was created for rank #1. Send it from the <b>Purchase Orders</b> tab.</Notice>
+      </div>
+    );
+  }
+
+  const rank1Price = Number(picks[0]?.unit_price || 0);
+  const estimate = rank1Price * Number(request.quantity || 0);
+
+  return (
+    <div className="p-4 space-y-4">
+      <div className="text-sm text-slate-600">
+        <b className="text-slate-900">{request.product?.product_name || request.product_name}</b> · {num(request.quantity)} {request.product?.unit_of_measure || ''} ·
+        needed by {date(request.required_date)} · <StatusBadge status={request.priority} />
+      </div>
+
+      {data.data?.excluded_supplier_ids?.length > 0 && (
+        <Notice>Suppliers that declined or timed out on this request are excluded and can't be picked again.</Notice>
+      )}
+      {data.error && <ErrorNote>{data.error}</ErrorNote>}
+
+      <div className="grid lg:grid-cols-5 gap-4">
+        {/* Candidates */}
+        <div className="lg:col-span-3 border border-slate-200 rounded-lg overflow-hidden">
+          <div className="px-3 py-2 text-xs font-semibold text-slate-500 bg-slate-50 border-b border-slate-200">
+            Candidates: suppliers that sell this product first
+          </div>
+          {data.loading && !candidates.length ? (
+            <p className="p-4 text-sm text-slate-400">Loading…</p>
+          ) : candidates.length === 0 ? (
+            <EmptyBlock title="No suppliers yet" text="The shared suppliers list is empty. Suppliers are added in the Vendor Discovery module." />
+          ) : (
+            <div className="max-h-[28rem] overflow-y-auto">
+              <table className="w-full text-sm">
+                <thead className="sticky top-0 bg-white">
+                  <tr className="text-left text-xs text-slate-500 border-b border-slate-200">
+                    <th className="px-3 py-2 font-medium">Supplier</th>
+                    <th className="px-3 py-2 font-medium text-right">Price</th>
+                    <th className="px-3 py-2 font-medium text-right">On time</th>
+                    <th className="px-3 py-2 font-medium text-right">Issues</th>
+                    <th className="px-3 py-2" />
+                  </tr>
+                </thead>
+                <tbody>
+                  {candidates.map(c => {
+                    const picked = picks.some(p => p.supplier_id === c.supplier_id);
+                    return (
+                      <tr key={c.supplier_id} className={`border-b border-slate-100 ${c.excluded ? 'opacity-40' : ''}`}>
+                        <td className="px-3 py-2">
+                          <div className="font-medium text-slate-900">{c.name}</div>
+                          <div className="text-xs text-slate-500">
+                            {c.city || '—'}{c.sells_product ? '' : ' · no quote for this product'}{c.excluded ? ' · excluded' : ''}
+                          </div>
+                        </td>
+                        <td className="px-3 py-2 text-right tabular-nums">{c.quoted_price != null ? inr(c.quoted_price) : '—'}</td>
+                        <td className="px-3 py-2 text-right tabular-nums">{c.on_time_pct != null ? `${c.on_time_pct}%` : '—'}<div className="text-xs text-slate-400">{c.deliveries} deliveries</div></td>
+                        <td className="px-3 py-2 text-right tabular-nums">{c.quality_issue_pct != null ? `${c.quality_issue_pct}%` : '—'}</td>
+                        <td className="px-3 py-2 text-right">
+                          <Button disabled={picked || c.excluded || picks.length >= 3} onClick={() => add(c)} aria-label={`Add ${c.name}`}>
+                            <Plus className="w-4 h-4" />
+                          </Button>
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </div>
+
+        {/* Top 3 */}
+        <div className="lg:col-span-2 border border-slate-200 rounded-lg">
+          <div className="px-3 py-2 text-xs font-semibold text-slate-500 bg-slate-50 border-b border-slate-200 flex justify-between">
+            <span>Your top 3</span>
+            {proposed.length > 0 && <StatusBadge status="proposed" label="saved · awaiting approval" />}
+          </div>
+          {picks.length === 0 ? (
+            <EmptyBlock icon={Trophy} title="No suppliers picked" text="Add up to 3 suppliers from the list, best first." />
+          ) : (
+            <ol className="divide-y divide-slate-100">
+              {picks.map((p, i) => (
+                <li key={p.supplier_id} className="p-3 space-y-2">
+                  <div className="flex items-center gap-2">
+                    <span className="text-xs font-bold text-slate-400 w-6">#{i + 1}</span>
+                    <span className="flex-1 text-sm font-medium text-slate-900">{byId[p.supplier_id]?.name || `Supplier ${p.supplier_id}`}</span>
+                    <button type="button" disabled={i === 0} onClick={() => move(i, -1)} className="p-1 text-slate-400 hover:text-slate-700 disabled:opacity-30" aria-label="Move up"><ArrowUp className="w-4 h-4" /></button>
+                    <button type="button" disabled={i === picks.length - 1} onClick={() => move(i, 1)} className="p-1 text-slate-400 hover:text-slate-700 disabled:opacity-30" aria-label="Move down"><ArrowDown className="w-4 h-4" /></button>
+                    <button type="button" onClick={() => remove(i)} className="p-1 text-slate-400 hover:text-rose-600" aria-label="Remove"><X className="w-4 h-4" /></button>
+                  </div>
+                  <div className="grid grid-cols-5 gap-2 pl-8">
+                    <input type="number" min="0" step="0.01" value={p.unit_price} onChange={e => setPick(i, 'unit_price', e.target.value)} placeholder="Unit price ₹" className={`${inputClass} col-span-2`} aria-label="Unit price" />
+                    <input value={p.notes} onChange={e => setPick(i, 'notes', e.target.value)} placeholder="Notes (optional)" className={`${inputClass} col-span-3`} aria-label="Notes" />
+                  </div>
+                </li>
+              ))}
+            </ol>
+          )}
+          <div className="p-3 border-t border-slate-200 space-y-3">
+            {picks.length > 0 && (
+              <p className="text-xs text-slate-500">Rank #1 estimate: <b className="text-slate-900">{inr(estimate)}</b> ({num(request.quantity)} × {inr(rank1Price)})</p>
+            )}
+            {save.error && <ErrorNote>{save.error}</ErrorNote>}
+            <Button variant="primary" busy={save.busy} disabled={picks.length === 0 || savedMatches} onClick={onSave} className="w-full">
+              {savedMatches && proposed.length ? 'Saved' : 'Save top 3'}
+            </Button>
+
+            {proposed.length > 0 && savedMatches && (
+              <div className="pt-2 border-t border-slate-100 space-y-2">
+                <Field label="Manager decision comment" hint="Required to reject; optional to approve.">
+                  <input value={comment} onChange={e => setComment(e.target.value)} className={inputClass} />
+                </Field>
+                {(approve.error || reject.error) && <ErrorNote>{approve.error || reject.error}</ErrorNote>}
+                <div className="flex gap-2">
+                  <Button variant="success" busy={approve.busy} onClick={onApprove} className="flex-1">Approve top 3</Button>
+                  <Button variant="danger" busy={reject.busy} disabled={comment.trim().length < 3} onClick={onReject} className="flex-1">Reject</Button>
+                </div>
+              </div>
+            )}
+          </div>
+        </div>
+      </div>
+    </div>
   );
 }

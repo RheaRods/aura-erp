@@ -1,0 +1,106 @@
+<?php
+
+namespace App\Modules\Procurement\Controllers;
+
+use App\Http\Controllers\Controller;
+use App\Modules\Procurement\Models\PurchaseOrder;
+use App\Modules\Procurement\Requests\DecisionRequest;
+use App\Modules\Procurement\Requests\RecordVendorResponseRequest;
+use App\Modules\Procurement\Requests\UpdatePurchaseOrderRequest;
+use App\Modules\Procurement\Services\PurchaseOrderService;
+use App\Modules\Procurement\Support\PurchaseOrderStatus;
+use Illuminate\Http\JsonResponse;
+use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\Rule;
+
+class PurchaseOrderController extends Controller
+{
+    /** Tab stages: Purchase Orders vs Deliveries & Receipts. */
+    private const STAGES = [
+        'orders' => ['draft', 'pending_approval', 'approved', 'sent', 'confirmed', 'declined', 'cancelled'],
+        'deliveries' => ['confirmed', 'dispatched', 'out_for_delivery', 'delivered'],
+    ];
+
+    public function __construct(private readonly PurchaseOrderService $service) {}
+
+    public function index(Request $request): JsonResponse
+    {
+        $v = $request->validate([
+            'status' => ['nullable', Rule::in(array_merge(PurchaseOrderStatus::ALL, PurchaseOrderStatus::LEGACY_CHECK))],
+            'stage' => ['nullable', Rule::in(array_keys(self::STAGES))],
+            'per_page' => ['nullable', 'integer', 'min:1', 'max:100'],
+        ]);
+
+        $page = PurchaseOrder::query()
+            ->with(['supplier:supplier_id,name,city', 'request:id,request_number,priority,product_name', 'dispatchAttempts'])
+            ->withCount(['vendorResponses as pending_decisions_count' => fn ($q) => $q->whereIn('intent', ['counter', 'partial'])->whereNull('handled_at')])
+            ->when($v['status'] ?? null, fn ($q, $s) => $q->where('status', $s))
+            ->when($v['stage'] ?? null, fn ($q, $st) => $q->whereIn('status', self::STAGES[$st]))
+            ->orderByDesc('created_at')
+            ->paginate($v['per_page'] ?? 50);
+
+        return response()->json([
+            'data' => $page->items(),
+            'meta' => ['current_page' => $page->currentPage(), 'last_page' => $page->lastPage(), 'total' => $page->total()],
+        ]);
+    }
+
+    public function show(PurchaseOrder $purchaseOrder): JsonResponse
+    {
+        $purchaseOrder->load([
+            'lines.product:product_id,sku,product_name,unit_of_measure',
+            'supplier:supplier_id,name,city,email,phone',
+            'request:id,request_number,priority,product_name,quantity,total_estimate,required_date,status,requested_by',
+            'dispatchAttempts', 'vendorResponses', 'goodsReceipts',
+        ]);
+        $names = DB::table('user_profiles')
+            ->whereIn('id', array_filter([$purchaseOrder->created_by, $purchaseOrder->approved_by]))
+            ->pluck('full_name', 'id');
+
+        return response()->json([
+            'purchase_order' => $purchaseOrder,
+            'created_by_name' => $names[$purchaseOrder->created_by] ?? null,
+            'approved_by_name' => $names[$purchaseOrder->approved_by] ?? null,
+        ]);
+    }
+
+    public function update(UpdatePurchaseOrderRequest $request, PurchaseOrder $purchaseOrder): JsonResponse
+    {
+        return response()->json($this->service->update($purchaseOrder, $request->validated()));
+    }
+
+    public function approve(DecisionRequest $request, PurchaseOrder $purchaseOrder): JsonResponse
+    {
+        return response()->json($this->service->approve($purchaseOrder, $request->validated('comment')));
+    }
+
+    public function reject(DecisionRequest $request, PurchaseOrder $purchaseOrder): JsonResponse
+    {
+        $next = $this->service->reject($purchaseOrder, $request->validated('comment'));
+
+        return response()->json(['status' => 'cancelled', 'fallback_po' => $next]);
+    }
+
+    public function send(PurchaseOrder $purchaseOrder): JsonResponse
+    {
+        return response()->json($this->service->markSent($purchaseOrder));
+    }
+
+    public function recordResponse(RecordVendorResponseRequest $request, PurchaseOrder $purchaseOrder): JsonResponse
+    {
+        return response()->json($this->service->recordResponse($purchaseOrder, $request->validated()), 201);
+    }
+
+    public function timeout(PurchaseOrder $purchaseOrder): JsonResponse
+    {
+        return response()->json($this->service->markTimedOut($purchaseOrder));
+    }
+
+    public function deliveryStatus(Request $request, PurchaseOrder $purchaseOrder): JsonResponse
+    {
+        $v = $request->validate(['status' => ['required', Rule::in(['dispatched', 'out_for_delivery', 'delivered'])]]);
+
+        return response()->json($this->service->updateDeliveryStatus($purchaseOrder, $v['status']));
+    }
+}

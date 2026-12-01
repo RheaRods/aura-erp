@@ -34,11 +34,13 @@ final class PurchaseOrderStatus
 
     /** Allowed transitions in the target flow. */
     public const TRANSITIONS = [
-        self::DRAFT => [self::PENDING_APPROVAL, self::APPROVED, self::CANCELLED],
+        // draft -> sent is allowed when the draft already carries an approval
+        // (rank #1 after the top-3 approval, or an auto-approved fallback).
+        self::DRAFT => [self::PENDING_APPROVAL, self::APPROVED, self::SENT, self::CANCELLED],
         self::PENDING_APPROVAL => [self::APPROVED, self::DRAFT, self::CANCELLED],
         self::APPROVED => [self::SENT, self::CANCELLED],
         self::SENT => [self::CONFIRMED, self::DECLINED, self::CANCELLED],
-        self::CONFIRMED => [self::DISPATCHED, self::DELIVERED, self::CANCELLED],
+        self::CONFIRMED => [self::DISPATCHED, self::OUT_FOR_DELIVERY, self::DELIVERED, self::CANCELLED],
         self::DISPATCHED => [self::OUT_FOR_DELIVERY, self::DELIVERED],
         self::OUT_FOR_DELIVERY => [self::DELIVERED],
         self::DECLINED => [],

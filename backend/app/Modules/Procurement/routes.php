@@ -3,8 +3,11 @@
 use App\Modules\Procurement\Controllers\AuditController;
 use App\Modules\Procurement\Controllers\HealthController;
 use App\Modules\Procurement\Controllers\ProductController;
+use App\Modules\Procurement\Controllers\PurchaseOrderController;
 use App\Modules\Procurement\Controllers\RequestController;
+use App\Modules\Procurement\Controllers\ShortlistController;
 use App\Modules\Procurement\Controllers\SupplierController;
+use App\Modules\Procurement\Controllers\VendorResponseController;
 use Illuminate\Support\Facades\Route;
 
 /*
@@ -20,9 +23,32 @@ Route::get('/suppliers', [SupplierController::class, 'index'])->name('suppliers.
 
 Route::get('/requests', [RequestController::class, 'index'])->name('requests.index');
 Route::get('/requests/{procurementRequest}', [RequestController::class, 'show'])->whereUuid('procurementRequest')->name('requests.show');
+Route::get('/requests/{procurementRequest}/candidates', [ShortlistController::class, 'candidates'])->whereUuid('procurementRequest')->name('shortlist.candidates');
+Route::get('/purchase-orders', [PurchaseOrderController::class, 'index'])->name('purchase-orders.index');
+Route::get('/purchase-orders/{purchaseOrder}', [PurchaseOrderController::class, 'show'])->whereUuid('purchaseOrder')->name('purchase-orders.show');
 Route::get('/audit', [AuditController::class, 'index'])->name('audit.index');
 
 // ---- Write (acting user required) ----
 Route::middleware('procurement.acting-user:required')->group(function () {
     Route::post('/requests', [RequestController::class, 'store'])->name('requests.store');
+
+    // Vendor ranking: manual top 3, single approval (approval creates the rank #1 draft PO)
+    Route::whereUuid('procurementRequest')->group(function () {
+        Route::put('/requests/{procurementRequest}/shortlist', [ShortlistController::class, 'save'])->name('shortlist.save');
+        Route::post('/requests/{procurementRequest}/shortlist/approve', [ShortlistController::class, 'approve'])->name('shortlist.approve');
+        Route::post('/requests/{procurementRequest}/shortlist/reject', [ShortlistController::class, 'reject'])->name('shortlist.reject');
+    });
+
+    // Purchase orders
+    Route::whereUuid('purchaseOrder')->group(function () {
+        Route::patch('/purchase-orders/{purchaseOrder}', [PurchaseOrderController::class, 'update'])->name('purchase-orders.update');
+        Route::post('/purchase-orders/{purchaseOrder}/approve', [PurchaseOrderController::class, 'approve'])->name('purchase-orders.approve');
+        Route::post('/purchase-orders/{purchaseOrder}/reject', [PurchaseOrderController::class, 'reject'])->name('purchase-orders.reject');
+        Route::post('/purchase-orders/{purchaseOrder}/send', [PurchaseOrderController::class, 'send'])->name('purchase-orders.send');
+        Route::post('/purchase-orders/{purchaseOrder}/responses', [PurchaseOrderController::class, 'recordResponse'])->name('purchase-orders.responses');
+        Route::post('/purchase-orders/{purchaseOrder}/timeout', [PurchaseOrderController::class, 'timeout'])->name('purchase-orders.timeout');
+        Route::post('/purchase-orders/{purchaseOrder}/delivery-status', [PurchaseOrderController::class, 'deliveryStatus'])->name('purchase-orders.delivery-status');
+    });
+
+    Route::post('/responses/{vendorResponse}/decision', [VendorResponseController::class, 'decide'])->whereUuid('vendorResponse')->name('responses.decide');
 });
