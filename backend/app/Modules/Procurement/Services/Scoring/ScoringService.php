@@ -26,19 +26,13 @@ class ScoringService
             $request->product_id,
         );
 
-        $suggested = array_values(array_slice(array_filter($candidates, fn ($c) => ! $c['excluded'] && $c['composite'] !== null), 0, 3));
+        $cfg = config('procurement.scoring.suggest');
 
         return [
             'request_type' => $type,
             'excluded_supplier_ids' => $excluded,
             'candidates' => $candidates,
-            'suggested_top3' => array_map(fn ($c) => [
-                'supplier_id' => $c['supplier_id'],
-                'rank' => $c['rank'],
-                'composite' => $c['composite'],
-                'confidence' => $c['confidence'],
-                'unit_price' => $c['quoted_price'],
-            ], $suggested),
+            'suggested_top3' => SupplierScorer::suggest($candidates, (float) $cfg['min_confidence'], (int) $cfg['size']),
             'needs_discovery' => $type === 'new_item' && $candidates === [],
         ];
     }

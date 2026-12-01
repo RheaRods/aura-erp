@@ -57,7 +57,7 @@ function RankingWorkspace({ request, onDone }) {
   const shortlist = data.data?.shortlist ?? [];
   const proposed = shortlist.filter(s => s.status === 'proposed');
   const suggested = data.data?.suggested_top3 ?? [];
-  const suggestedIds = suggested.map(s => s.supplier_id);
+  const suggestionFor = Object.fromEntries(suggested.map(s => [s.supplier_id, s]));
   const requestType = data.data?.request_type;
   const [openWhy, setOpenWhy] = useState(null);
 
@@ -88,7 +88,9 @@ function RankingWorkspace({ request, onDone }) {
       suggested.map(s => ({
         supplier_id: s.supplier_id,
         unit_price: s.unit_price ?? '',
-        notes: `Suggested: score ${s.composite}, confidence ${Math.round(s.confidence * 100)}%`,
+        notes: s.filled_in
+          ? `Filled in (${s.skip_reasons.join(', ')}): score ${s.composite}, confidence ${Math.round(s.confidence * 100)}%. Manager decides.`
+          : `Suggested: score ${s.composite}, confidence ${Math.round(s.confidence * 100)}%`,
       })),
     );
   const add = c => picks.length < 3 && setPicks(p => [...p, { supplier_id: c.supplier_id, notes: '', unit_price: c.quoted_price ?? '' }]);
@@ -169,14 +171,19 @@ function RankingWorkspace({ request, onDone }) {
                   {candidates.map(c => {
                     const picked = picks.some(p => p.supplier_id === c.supplier_id);
                     const open = openWhy === c.supplier_id;
-                    const isSuggested = suggestedIds.includes(c.supplier_id);
+                    const sug = suggestionFor[c.supplier_id];
                     return (
                       <React.Fragment key={c.supplier_id}>
                         <tr className={`border-b border-slate-100 align-top ${c.excluded ? 'opacity-40' : ''}`}>
                           <td className="px-3 py-2">
                             <div className="font-medium text-slate-900">
                               <span className="text-slate-400 mr-1">#{c.rank}</span>{c.name}
-                              {isSuggested && <span className="ml-1.5 text-[11px] font-medium text-blue-700 bg-blue-50 px-1.5 py-0.5 rounded">suggested</span>}
+                              {sug && !sug.filled_in && <span className="ml-1.5 text-[11px] font-medium text-blue-700 bg-blue-50 px-1.5 py-0.5 rounded">suggested</span>}
+                              {sug?.filled_in && (
+                                <span className="ml-1.5 text-[11px] font-medium text-amber-800 bg-amber-50 px-1.5 py-0.5 rounded" title="Doesn't meet the bar (confidence < 50% or a red flag); filled in so there are 3 to choose from">
+                                  suggested · {sug.skip_reasons.join(', ')}
+                                </span>
+                              )}
                             </div>
                             <div className="text-xs text-slate-500">
                               {c.city || '—'}{c.distance_km != null ? ` · ${c.distance_km} km` : ''} · {c.deliveries} orders{c.on_time_pct != null ? `, ${c.on_time_pct}% on time` : ''}
@@ -217,7 +224,12 @@ function RankingWorkspace({ request, onDone }) {
           </div>
           {suggested.length > 0 && (
             <div className="px-3 py-2 border-b border-slate-100 flex items-center justify-between gap-2">
-              <span className="text-xs text-slate-500">Suggested by score: {suggested.map(s => byId[s.supplier_id]?.name?.split(' ')[0]).join(', ')}</span>
+              <span className="text-xs text-slate-500">
+                Suggested: {suggested.filter(s => !s.filled_in).map(s => byId[s.supplier_id]?.name?.split(' ')[0]).join(', ') || 'none qualify'}
+                {suggested.some(s => s.filled_in) && (
+                  <> · <span className="text-amber-700">filled in, manager decides: {suggested.filter(s => s.filled_in).map(s => `${byId[s.supplier_id]?.name?.split(' ')[0]} (${s.skip_reasons.join(', ')})`).join(', ')}</span></>
+                )}
+              </span>
               <Button onClick={applySuggested}>Use suggested top 3</Button>
             </div>
           )}

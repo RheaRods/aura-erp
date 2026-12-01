@@ -119,6 +119,52 @@ final class SupplierScorer
         return $out;
     }
 
+    /**
+     * The suggested top N from scored candidates (already sorted):
+     *  1. best candidates with confidence >= min and NO red flag;
+     *  2. if fewer than N, fill with the best skipped ones, each with the
+     *     reason it was skipped ("thin history", "damaged goods"), so the
+     *     manager decides. Excluded / unscored candidates are never suggested.
+     * Skipped candidates stay in the full list; this only picks suggestions.
+     *
+     * @return array<int, array{supplier_id:int, rank:int, composite:float, confidence:float, unit_price:?float, filled_in:bool, skip_reasons:string[]}>
+     */
+    public static function suggest(array $candidates, float $minConfidence, int $size = 3): array
+    {
+        $pool = array_values(array_filter($candidates, fn ($c) => ! $c['excluded'] && $c['composite'] !== null));
+
+        $reasons = function (array $c) use ($minConfidence): array {
+            $r = array_values(array_map(fn ($f) => strtolower($f['label']), array_filter($c['flags'], fn ($f) => $f['level'] === 'red')));
+            if ($c['confidence'] < $minConfidence) {
+                $thin = array_filter($c['flags'], fn ($f) => $f['code'] === 'thin_history');
+                $r[] = $thin ? 'thin history' : 'low confidence ('.round($c['confidence'] * 100).'%)';
+            }
+
+            return $r;
+        };
+        $pick = fn (array $c, bool $filled) => [
+            'supplier_id' => $c['supplier_id'],
+            'rank' => $c['rank'],
+            'composite' => $c['composite'],
+            'confidence' => $c['confidence'],
+            'unit_price' => $c['quoted_price'],
+            'filled_in' => $filled,
+            'skip_reasons' => $filled ? $reasons($c) : [],
+        ];
+
+        $eligible = array_filter($pool, fn ($c) => $reasons($c) === []);
+        $out = array_map(fn ($c) => $pick($c, false), array_slice(array_values($eligible), 0, $size));
+
+        if (count($out) < $size) {
+            $skipped = array_filter($pool, fn ($c) => $reasons($c) !== []); // already in score order
+            foreach (array_slice(array_values($skipped), 0, $size - count($out)) as $c) {
+                $out[] = $pick($c, true);
+            }
+        }
+
+        return $out;
+    }
+
     /** Facts → plain metrics for one supplier (history scope, rates, lead time, distance, trend). */
     private function metrics(SupplierFacts $f, string $requestType, ?int $productId): array
     {

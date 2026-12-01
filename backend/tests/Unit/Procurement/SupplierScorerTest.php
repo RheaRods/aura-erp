@@ -216,6 +216,53 @@ class SupplierScorerTest extends TestCase
         $this->assertContains('damaged_goods', self::codes($v, 'red'));
     }
 
+    // ------------------------------------------------------ suggested top 3
+
+    public function test_suggestions_skip_low_confidence_and_red_flags_then_fill_with_labelled_reasons(): void
+    {
+        $results = $this->scorer()->score(array_values($this->seedSuppliers()), 'reorder', self::MAG);
+        $s = SupplierScorer::suggest($results, 0.5, 3);
+
+        $this->assertCount(3, $s);
+        // Only Salcete passes (confidence >= 50%, no red flag).
+        $this->assertSame([1, false, []], [$s[0]['supplier_id'], $s[0]['filled_in'], $s[0]['skip_reasons']]);
+        // The rest are the best skipped ones, in score order, with the reason.
+        $this->assertSame([5, true, ['thin history']], [$s[1]['supplier_id'], $s[1]['filled_in'], $s[1]['skip_reasons']], 'Verna: 37% confidence');
+        $this->assertSame([2, true, ['damaged goods']], [$s[2]['supplier_id'], $s[2]['filled_in'], $s[2]['skip_reasons']], 'Varca: red flag');
+        $this->assertSame(146.0, $s[0]['unit_price']);
+    }
+
+    public function test_suggestions_need_no_fill_when_three_suppliers_qualify(): void
+    {
+        // Three clean, well-known suppliers (copies of Salcete's record at different prices).
+        $o = $this->seedSuppliers()['salcete'];
+        $clean = [];
+        foreach ([[11, 'Alpha', 146.0], [12, 'Beta', 150.0], [13, 'Gamma', 155.0], [14, 'Delta', 160.0]] as [$id, $name, $price]) {
+            $clean[] = new SupplierFacts($id, $name, 'Margao', $o->latitude, $o->longitude, 'existing', true, $price, 'supplier_products', 'high', true, $o->history);
+        }
+        $s = SupplierScorer::suggest($this->scorer()->score($clean, 'reorder', self::MAG), 0.5, 3);
+
+        $this->assertSame([11, 12, 13], array_column($s, 'supplier_id'), 'best three by score, cheapest first here');
+        $this->assertSame([false, false, false], array_column($s, 'filled_in'));
+    }
+
+    public function test_suggestions_never_include_excluded_or_unscored_suppliers(): void
+    {
+        $suppliers = $this->seedSuppliers(function (array $s) {
+            $o = $s['salcete'];
+            $s['salcete'] = new SupplierFacts($o->supplierId, $o->name, $o->city, $o->latitude, $o->longitude, $o->source,
+                true, $o->quotedPrice, $o->priceSource, $o->productMatch, true, $o->history, [], excluded: true);
+
+            return $s;
+        });
+        $s = SupplierScorer::suggest($this->scorer()->score(array_values($suppliers), 'reorder', self::MAG), 0.5, 3);
+
+        $this->assertNotContains(1, array_column($s, 'supplier_id'), 'excluded Salcete is never suggested');
+        $this->assertCount(3, $s);
+        $this->assertSame([true, true, true], array_column($s, 'filled_in'), 'no clean supplier left: all three are labelled fills');
+        $this->assertSame([], SupplierScorer::suggest([], 0.5, 3));
+    }
+
     // ------------------------------------------------------------ new_item
 
     public function test_new_item_uses_overall_history_match_and_is_always_low_confidence(): void

@@ -108,6 +108,9 @@ return [
             'new_item_cap' => 0.6,
         ],
         'match_scores' => ['high' => 1.0, 'medium' => 0.6, 'low' => 0.3],
+        // "Use suggested top 3": skip suppliers below this confidence or with any
+        // red flag; if fewer than 3 remain, fill with the best skipped ones (labelled).
+        'suggest' => ['size' => 3, 'min_confidence' => 0.5],
     ],
 
     'agents' => [
