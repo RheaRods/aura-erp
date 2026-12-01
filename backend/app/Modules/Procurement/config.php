@@ -24,6 +24,13 @@ return [
     */
     'po_status_check' => env('PROCUREMENT_PO_STATUS_CHECK', 'legacy'),
 
+    /*
+    | Safety lock for the shared Supabase DB. While false (the default),
+    | migrate / migrate:* / db:seed / db:wipe / schema:dump refuse to run on a
+    | pgsql connection. Only the DB owner flips this, on purpose.
+    */
+    'allow_db_schema_commands' => (bool) env('PROCUREMENT_ALLOW_DB_SCHEMA_COMMANDS', false),
+
     'agents' => [
         'url' => env('AGENTS_URL', 'http://127.0.0.1:8001'),
         'token' => env('AGENTS_API_TOKEN'),
