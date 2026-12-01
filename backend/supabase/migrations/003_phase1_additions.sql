@@ -301,11 +301,7 @@ $$;
 
 GRANT EXECUTE ON FUNCTION public.upsert_inventory_on_receipt(uuid, text, text, text, numeric) TO authenticated;
 
--- ============================================================
--- Seed inventory for the already-received goods
--- ============================================================
-INSERT INTO inventory (sku, product_name, location, quantity_on_hand, last_receipt_id)
-VALUES
-  ('A4-REAM-500', 'A4 Paper Reams (500 sheets)', 'Warehouse A', 200, 'f1111111-1111-1111-1111-111111111111'),
-  ('TONER-HP-26X', 'Toner Cartridge HP 26X', 'Warehouse A', 30, 'f2222222-2222-2222-2222-222222222222')
-ON CONFLICT (sku) DO NOTHING;
+-- (The original office/IT inventory seed rows were removed: AURA ERP is a
+--  supermarket. Demo data now lives in docs/seed/supermarket_seed.sql, and
+--  old rows in the live DB are cleaned up by
+--  docs/migrations/cleanup_old_data_apply.sql.)
