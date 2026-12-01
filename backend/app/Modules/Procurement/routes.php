@@ -21,6 +21,7 @@ use Illuminate\Support\Facades\Route;
 Route::get('/health', HealthController::class)->name('health');
 Route::get('/products', [ProductController::class, 'index'])->name('products.index');
 Route::get('/suppliers', [SupplierController::class, 'index'])->name('suppliers.index');
+Route::get('/suppliers/{supplier}', [SupplierController::class, 'show'])->whereNumber('supplier')->name('suppliers.show');
 
 Route::get('/requests', [RequestController::class, 'index'])->name('requests.index');
 Route::get('/requests/{procurementRequest}', [RequestController::class, 'show'])->whereUuid('procurementRequest')->name('requests.show');

@@ -40,4 +40,36 @@ class SupplierController extends Controller
             ],
         ]);
     }
+
+    /** GET /api/procurement/suppliers/{supplier}: read-only detail + supplier_order_history. */
+    public function show(Supplier $supplier): JsonResponse
+    {
+        $history = $supplier->orderHistory()
+            ->with('product:product_id,product_name,unit_of_measure')
+            ->orderByDesc('order_date')->orderByDesc('history_id')
+            ->limit(100)
+            ->get();
+
+        $all = $supplier->orderHistory();
+        $count = (clone $all)->count();
+        $summary = [
+            'deliveries' => $count,
+            'on_time_pct' => $count ? (int) round((clone $all)->where('on_time', true)->count() / $count * 100) : null,
+            'quality_issue_pct' => $count ? (int) round((clone $all)->where('quality_issue', true)->count() / $count * 100) : null,
+            'avg_delay_days' => $count ? round((float) (clone $all)->avg('delay_days'), 1) : null,
+            'last_delivery' => (clone $all)->max('actual_delivery_date'),
+        ];
+
+        $products = $supplier->products()
+            ->with('product:product_id,product_name,unit_of_measure')
+            ->orderBy('quoted_price')
+            ->get(['id', 'supplier_id', 'product_id', 'product_name_raw', 'quoted_price', 'product_match_score', 'fetched_at']);
+
+        return response()->json([
+            'supplier' => $supplier->only(['supplier_id', 'name', 'phone', 'email', 'address', 'city', 'latitude', 'longitude', 'website', 'source', 'rating', 'is_previous_supplier', 'created_at']),
+            'summary' => $summary,
+            'products' => $products,
+            'history' => $history,
+        ]);
+    }
 }

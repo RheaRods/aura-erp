@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { Building2, Search, ChevronLeft, ChevronRight, RefreshCw, Check, CloudOff } from 'lucide-react';
 import useSuppliers from '../../hooks/useSuppliers';
 import EmptyTab from '../../components/EmptyTab';
+import SupplierDrawer from '../../components/SupplierDrawer';
 
 const PER_PAGE = 25;
 const SOURCE_STYLES = {
@@ -24,6 +25,7 @@ export default function SuppliersTab() {
     return () => clearTimeout(id);
   }, [searchInput]);
 
+  const [openId, setOpenId] = useState(null);
   const { loading, error, offline, rows, meta, reload } = useSuppliers({ page, perPage: PER_PAGE, search });
   const total = meta?.total ?? 0;
   const lastPage = meta?.last_page ?? 1;
@@ -95,7 +97,11 @@ export default function SuppliersTab() {
             </thead>
             <tbody className={loading ? 'opacity-50' : ''}>
               {rows.map(s => (
-                <tr key={s.supplier_id} className="border-b border-slate-100 last:border-0">
+                <tr
+                  key={s.supplier_id}
+                  onClick={() => setOpenId(s.supplier_id)}
+                  className="border-b border-slate-100 last:border-0 cursor-pointer hover:bg-slate-50"
+                >
                   <td className="px-4 py-2.5 font-medium text-slate-900">{s.name}</td>
                   <td className="px-4 py-2.5 text-slate-600">{s.city || '—'}</td>
                   <td className="px-4 py-2.5 text-right tabular-nums text-slate-700">
@@ -154,6 +160,7 @@ export default function SuppliersTab() {
           </div>
         </div>
       )}
+      <SupplierDrawer supplierId={openId} onClose={() => setOpenId(null)} />
     </div>
   );
 }
