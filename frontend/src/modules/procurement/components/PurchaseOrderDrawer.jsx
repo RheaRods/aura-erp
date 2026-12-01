@@ -230,7 +230,120 @@ function DispatchHistory({ po }) {
   );
 }
 
-// Filled in by step 5 (record reply / timeout / counter-offer decision).
-function ReplyActions() {
-  return null;
+const INTENTS = [
+  { value: 'confirm', label: 'Confirmed: will supply as ordered' },
+  { value: 'decline', label: 'Declined: cannot supply' },
+  { value: 'counter', label: 'Counter-offer: different price' },
+  { value: 'partial', label: 'Partial: can supply less' },
+  { value: 'question', label: 'Question / other' },
+];
+
+/** Record the supplier's reply by hand, mark a timeout, or decide on a counter-offer. */
+function ReplyActions({ po, onDone, onOpenPo }) {
+  const [form, setForm] = useState({ intent: 'confirm', counter_price: '', counter_qty: '', notes: '' });
+  const [result, setResult] = useState(null);
+  const record = useMutation(body => procurementApi.recordResponse(po.id, body));
+  const timeout = useMutation(() => procurementApi.markTimedOut(po.id));
+  const pendingDecision = (po.vendor_responses || []).find(r => ['counter', 'partial'].includes(r.intent) && !r.handled_at);
+  const set = k => e => setForm(f => ({ ...f, [k]: e.target.value }));
+
+  const finish = res => {
+    if (!res) return;
+    setResult(res);
+    onDone();
+  };
+  const submit = async () =>
+    finish(await record.run({
+      intent: form.intent,
+      channel: 'manual',
+      notes: form.notes || null,
+      counter_price: form.intent === 'counter' ? Number(form.counter_price) : null,
+      counter_qty: form.intent === 'partial' ? Number(form.counter_qty) : null,
+    }));
+
+  if (result) return <FallbackResult result={result} onOpenPo={onOpenPo} />;
+  if (pendingDecision) return <CounterDecision response={pendingDecision} po={po} onDone={finish} />;
+
+  const orderedQty = po.lines.reduce((s, l) => s + Number(l.quantity), 0);
+  return (
+    <div className="mt-4 space-y-3 border-t border-slate-100 pt-4">
+      <Field label="Supplier's reply" required error={record.fieldErrors.intent}>
+        <select value={form.intent} onChange={set('intent')} className={inputClass}>
+          {INTENTS.map(i => <option key={i.value} value={i.value}>{i.label}</option>)}
+        </select>
+      </Field>
+      {form.intent === 'counter' && (
+        <Field label="Their price per unit ₹" required error={record.fieldErrors.counter_price} hint={`Ordered at ${inr(po.lines[0]?.unit_price)} per unit. A manager decides.`}>
+          <input type="number" min="0" step="0.01" value={form.counter_price} onChange={set('counter_price')} className={inputClass} />
+        </Field>
+      )}
+      {form.intent === 'partial' && (
+        <Field label="Quantity they can supply" required error={record.fieldErrors.counter_qty} hint={`Ordered ${num(orderedQty)}. A manager decides.`}>
+          <input type="number" min="0" step="any" value={form.counter_qty} onChange={set('counter_qty')} className={inputClass} />
+        </Field>
+      )}
+      <Field label="Notes" error={record.fieldErrors.notes}>
+        <textarea rows={2} value={form.notes} onChange={set('notes')} placeholder="What they said, who you spoke to" className={inputClass} />
+      </Field>
+      {(record.error || timeout.error) && !Object.keys(record.fieldErrors).length && <ErrorNote>{record.error || timeout.error}</ErrorNote>}
+      <div className="flex flex-wrap gap-2">
+        <Button variant="primary" busy={record.busy} onClick={submit}>Record reply</Button>
+        <Button variant="danger" busy={timeout.busy} onClick={async () => finish(await timeout.run())}>Mark as timed out</Button>
+      </div>
+      <p className="text-xs text-slate-400">Declined or timed out → the next supplier in the approved top 3 gets a new PO.</p>
+    </div>
+  );
+}
+
+function CounterDecision({ response, po, onDone }) {
+  const [comment, setComment] = useState('');
+  const decide = useMutation(decision => procurementApi.decideResponse(response.id, { decision, comment: comment || null }));
+  const newTotal = response.intent === 'counter'
+    ? Number(response.counter_price) * Number(po.lines[0]?.quantity || 0)
+    : Number(po.lines[0]?.unit_price || 0) * Number(response.counter_qty);
+
+  return (
+    <div className="mt-4 space-y-3 border-t border-slate-100 pt-4">
+      <Notice>
+        {response.intent === 'counter'
+          ? <>The supplier offered <b>{inr(response.counter_price)}</b> per unit instead of {inr(po.lines[0]?.unit_price)}.</>
+          : <>The supplier can supply only <b>{num(response.counter_qty)}</b> of {num(po.lines[0]?.quantity)}.</>}
+        {' '}New total if accepted: <b>{inr(newTotal)}</b> (approved amount {inr(po.request?.total_estimate)}).
+      </Notice>
+      <Field label="Comment" hint="Required to reject. Rejecting moves on to the next supplier.">
+        <input value={comment} onChange={e => setComment(e.target.value)} className={inputClass} />
+      </Field>
+      {decide.error && <ErrorNote>{decide.error}</ErrorNote>}
+      <div className="flex gap-2">
+        <Button variant="success" busy={decide.busy} onClick={async () => onDone(await decide.run('accept'))}>Accept</Button>
+        <Button variant="danger" busy={decide.busy} disabled={comment.trim().length < 3} onClick={async () => onDone(await decide.run('reject'))}>Reject</Button>
+      </div>
+    </div>
+  );
+}
+
+/** What happened after a reply: confirmed, or which fallback PO was created. */
+function FallbackResult({ result, onOpenPo }) {
+  const status = result.purchase_order?.status;
+  const next = result.fallback_po;
+  if (status === 'confirmed') return <div className="mt-4"><Notice tone="green">Confirmed. Track delivery in <b>Deliveries &amp; Receipts</b>.</Notice></div>;
+  if (status === 'sent') return <div className="mt-4"><Notice tone="blue">Reply recorded.</Notice></div>;
+  if (next) {
+    return (
+      <div className="mt-4 space-y-2">
+        <Notice tone={next.status === 'draft' ? 'green' : 'amber'}>
+          Moved on to the next supplier: <b>{next.po_number}</b>{' '}
+          {next.status === 'draft'
+            ? 'was auto-approved (within the approval limit and ≤10% above the approved amount). Send it next.'
+            : 'needs a manager to approve it (over the limit or more than 10% above the approved amount).'}
+        </Notice>
+        <Button onClick={() => onOpenPo?.(next.id)}>Open {next.po_number}</Button>
+      </div>
+    );
+  }
+  return (
+    <div className="mt-4">
+      <Notice>All suppliers in the approved top 3 declined or timed out. The request is back in <b>Vendor Ranking</b> for a new top 3; these suppliers are excluded.</Notice>
+    </div>
+  );
 }
