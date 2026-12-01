@@ -14,6 +14,8 @@ php artisan migrate --path=app/Modules/Procurement/Database/migrations
 
 Then remove the flag. Don't run a plain `php artisan migrate`.
 
+**Or, in the Supabase SQL Editor** (no Laravel needed): run **`docs/migrations/P1_apply.sql`**. It holds the same 7 migrations as plain SQL, in one transaction, with a preflight that stops if they were already applied. **`docs/migrations/P1_rollback.sql`** undoes them, also in one transaction. The rollback refuses to run if rows already use the new values, and **it drops the new tables and columns along with their data.** Both scripts were generated from the migration files and haven't been run.
+
 | # | File | What it does, in plain words | Why procurement needs it | Undo |
 |---|---|---|---|---|
 | 1 | `000001_add_supplier_and_product_refs…` | Adds an **optional number column** that points to the real supplier (`suppliers.supplier_id`) on `procurement_requests`, `purchase_orders`, `vendor_quotes` and `vendor_ai_scores`, and to the real product (`item_master.product_id`) on `procurement_requests` and `po_lines`. Each gets an index. You **can't delete a supplier/product** that a procurement record still points to (protects history). | Today procurement points to the old `vendors` table and stores product names as free text. These columns let it use the master tables. | Drops the new columns, keys and indexes. |
