@@ -31,7 +31,9 @@ return new class extends Migration
             $t->uuid('handled_by')->nullable();
             $t->timestampTz('handled_at')->nullable();
             $t->timestampTz('received_at')->useCurrent();
-            $t->timestampsTz();
+            // NOT NULL DEFAULT now(), full precision: same as the live tables
+            $t->timestampTz('created_at', 6)->default(DB::raw('now()'));
+            $t->timestampTz('updated_at', 6)->default(DB::raw('now()'));
 
             $t->foreign('po_id', 'vendor_responses_po_id_fkey')
                 ->references('id')->on('purchase_orders')->cascadeOnDelete();

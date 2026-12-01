@@ -27,7 +27,9 @@ return new class extends Migration
             $t->timestampTz('deadline_at')->nullable();
             $t->timestampTz('reminder_sent_at')->nullable();
             $t->text('outcome')->default('pending'); // pending | confirmed | declined | timeout | cancelled
-            $t->timestampsTz();
+            // NOT NULL DEFAULT now(), full precision: same as the live tables
+            $t->timestampTz('created_at', 6)->default(DB::raw('now()'));
+            $t->timestampTz('updated_at', 6)->default(DB::raw('now()'));
 
             $t->foreign('po_id', 'po_dispatch_attempts_po_id_fkey')
                 ->references('id')->on('purchase_orders')->cascadeOnDelete();

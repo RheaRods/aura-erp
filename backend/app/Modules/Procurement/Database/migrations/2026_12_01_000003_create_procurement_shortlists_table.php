@@ -31,7 +31,9 @@ return new class extends Migration
             $t->uuid('approved_by')->nullable();
             $t->timestampTz('approved_at')->nullable();
             $t->text('decision_comment')->nullable();
-            $t->timestampsTz();
+            // NOT NULL DEFAULT now(), full precision: same as the live tables
+            $t->timestampTz('created_at', 6)->default(DB::raw('now()'));
+            $t->timestampTz('updated_at', 6)->default(DB::raw('now()'));
 
             $t->foreign('request_id', 'procurement_shortlists_request_id_fkey')
                 ->references('id')->on('procurement_requests')->cascadeOnDelete();
