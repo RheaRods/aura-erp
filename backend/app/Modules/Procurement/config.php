@@ -62,6 +62,47 @@ return [
     // a single .env acting user, set PROCUREMENT_ALLOW_SELF_APPROVAL=true to test.
     'allow_self_approval' => (bool) env('PROCUREMENT_ALLOW_SELF_APPROVAL', false),
 
+    /*
+    | Supplier scoring (P3): plain code, no AI. See Services/Scoring.
+    */
+    'scoring' => [
+        // The store, for distance (haversine). Varca, Goa.
+        'store' => [
+            'name' => env('PROCUREMENT_STORE_NAME', 'AURA Supermarket, Varca'),
+            'lat' => (float) env('PROCUREMENT_STORE_LAT', 15.2320),
+            'lng' => (float) env('PROCUREMENT_STORE_LNG', 73.9437),
+        ],
+        // Composite = weighted average of the sub-scores that have data (weights renormalised).
+        'weights' => [
+            // reorder: THIS product's delivery record matters most
+            'reorder' => ['price' => 0.25, 'on_time' => 0.25, 'quality' => 0.25, 'lead_time' => 0.15, 'rating' => 0.05, 'distance' => 0.05],
+            // new_item: no product record yet; supplier's overall record + price + distance + catalogue match
+            'new_item' => ['price' => 0.25, 'match' => 0.20, 'on_time' => 0.15, 'quality' => 0.15, 'distance' => 0.15, 'lead_time' => 0.05, 'rating' => 0.05],
+        ],
+        // Use the product's own history only when it has at least this many orders; else the supplier's overall history.
+        'min_product_orders' => 3,
+        'lead_time' => ['best_days' => 1, 'worst_days' => 10, 'fallback_base_days' => 1, 'fallback_km_per_day' => 150],
+        'distance' => ['max_km' => 50],
+        'flags' => [
+            'damaged_goods_min_issues' => 2,   // >= 2 quality issues -> red
+            'often_late_below_pct' => 70,      // on-time < 70% -> red
+            'often_late_min_orders' => 2,      // ...once there are at least 2 orders
+            'thin_history_below_orders' => 3,  // < 3 orders -> amber
+            'reliable_min_orders' => 5,        // green "reliable": >= 5 orders,
+            'reliable_on_time_pct' => 90,      //   >= 90% on time,
+            'reliable_max_issue_pct' => 5,     //   <= 5% quality issues
+            'improving_min_orders' => 4,       // green "improving": later half beats earlier half
+            'improving_min_gain_pct' => 25,
+        ],
+        'confidence' => [
+            'weights' => ['depth' => 0.35, 'consistency' => 0.20, 'coverage' => 0.25, 'gap' => 0.20],
+            'full_depth_orders' => 10,
+            'full_gap_points' => 15,
+            'new_item_cap' => 0.6,
+        ],
+        'match_scores' => ['high' => 1.0, 'medium' => 0.6, 'low' => 0.3],
+    ],
+
     'agents' => [
         'url' => env('AGENTS_URL', 'http://127.0.0.1:8001'),
         'token' => env('AGENTS_API_TOKEN'),
