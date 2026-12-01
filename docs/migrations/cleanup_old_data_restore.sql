@@ -7,7 +7,8 @@
 -- * Stops, changing nothing, if a backup is missing or if any id,
 --   request_number, po_number or inventory sku already exists again.
 -- * Copies only the columns that exist in both the backup and the live table,
---   and never writes generated columns (po_lines.line_total).
+--   and never writes generated columns (po_lines.line_total,
+--   vendor_evaluations.overall_rating).
 -- * Keeps the backup tables. Drop the aura_backup schema yourself when sure.
 -- =============================================================================
 
@@ -19,7 +20,9 @@ SET LOCAL statement_timeout = '120s';
 DO $$
 DECLARE
   t text; n bigint; problems text := '';
-  tables text[] := ARRAY['procurement_requests', 'vendor_quotes', 'vendor_ai_scores', 'procurement_shortlists',
+  -- parents first: vendors are referenced by everything below
+  tables text[] := ARRAY['vendors', 'vendor_evaluations',
+                         'procurement_requests', 'vendor_quotes', 'vendor_ai_scores', 'procurement_shortlists',
                          'purchase_orders', 'po_lines', 'goods_receipts', 'po_dispatch_attempts', 'vendor_responses',
                          'inventory', 'audit_log'];
 BEGIN

@@ -11,11 +11,10 @@
 -- WHAT IT TOUCHES: procurement's own tables only: procurement_requests,
 -- purchase_orders, po_lines, goods_receipts, vendor_quotes, vendor_ai_scores,
 -- procurement_shortlists, po_dispatch_attempts, vendor_responses, the matching
--- audit_log rows, and procurement's legacy `inventory` table (its 4 rows are
--- old test data AND point at the old goods receipts, so the receipts can't be
--- deleted without them).
--- NOT touched: vendors, vendor_evaluations, approval_thresholds, user_profiles
--- and every teammate table.
+-- audit_log rows, procurement's legacy `inventory` table (its 4 rows are old
+-- test data AND point at the old goods receipts), and the legacy `vendors`
+-- (6 US office/IT vendors) + `vendor_evaluations` (their 2 evaluations).
+-- NOT touched: approval_thresholds, user_profiles and every teammate table.
 --
 -- The rows are picked by their EXACT ids (listed below, read from the live DB
 -- on 2026-12-02), plus anything that hangs off them. New supermarket rows are
@@ -43,8 +42,18 @@ po AS (
 line AS (SELECT id FROM po_lines WHERE po_id IN (SELECT id FROM po)),
 rcpt AS (SELECT id FROM goods_receipts WHERE po_id IN (SELECT id FROM po) OR po_line_id IN (SELECT id FROM line)),
 inv AS (SELECT id FROM inventory WHERE sku IN ('A4-REAM-500', 'SKU-TEST-1', 'SKU-TEST-2', 'TONER-HP-26X') OR last_receipt_id IN (SELECT id FROM rcpt)),
+ven AS (
+  SELECT id FROM vendors WHERE id IN (
+    'a1111111-1111-1111-1111-111111111111',  -- Acme Industrial Supply
+    'a2222222-2222-2222-2222-222222222222',  -- Pinnacle Components Ltd
+    'a3333333-3333-3333-3333-333333333333',  -- Sterling Logistics Co
+    'a4444444-4444-4444-4444-444444444444',  -- BrightWave Electronics
+    'a5555555-5555-5555-5555-555555555555',  -- GreenLeaf Packaging
+    'a6666666-6666-6666-6666-666666666666')), -- Fortress Security Systems
+eva AS (SELECT id FROM vendor_evaluations WHERE vendor_id IN (SELECT id FROM ven)),
 ent AS (
   SELECT id FROM req UNION SELECT id FROM po UNION SELECT id FROM line UNION SELECT id FROM rcpt
+  UNION SELECT id FROM ven UNION SELECT id FROM eva
   UNION SELECT id FROM vendor_quotes WHERE request_id IN (SELECT id FROM req)
   UNION SELECT id FROM vendor_ai_scores WHERE request_id IN (SELECT id FROM req)
   UNION SELECT id FROM procurement_shortlists WHERE request_id IN (SELECT id FROM req)
@@ -60,7 +69,9 @@ UNION ALL SELECT 5, 'procurement_shortlists', '(rows)', count(*)::text FROM proc
 UNION ALL SELECT 5, 'po_dispatch_attempts',   '(rows)', count(*)::text FROM po_dispatch_attempts   WHERE po_id IN (SELECT id FROM po)
 UNION ALL SELECT 5, 'vendor_responses',       '(rows)', count(*)::text FROM vendor_responses       WHERE po_id IN (SELECT id FROM po)
 UNION ALL SELECT 6, 'inventory', sku, product_name FROM inventory WHERE id IN (SELECT id FROM inv)
-UNION ALL SELECT 7, 'audit_log', action, count(*)::text || ' row(s)' FROM audit_log WHERE entity_id IN (SELECT id FROM ent) GROUP BY action
+UNION ALL SELECT 7, 'vendor_evaluations', (SELECT name FROM vendors v WHERE v.id = e.vendor_id), 'evaluated ' || e.evaluation_date FROM vendor_evaluations e WHERE id IN (SELECT id FROM eva)
+UNION ALL SELECT 8, 'vendors', name, source_type || ' · ' || status FROM vendors WHERE id IN (SELECT id FROM ven)
+UNION ALL SELECT 9, 'audit_log', action, count(*)::text || ' row(s)' FROM audit_log WHERE entity_id IN (SELECT id FROM ent) GROUP BY action
 ORDER BY ord, tbl, key;
 
 
@@ -90,8 +101,16 @@ CREATE TEMP TABLE cl_receipts ON COMMIT DROP AS
 CREATE TEMP TABLE cl_inventory ON COMMIT DROP AS
   SELECT id FROM inventory WHERE sku IN ('A4-REAM-500', 'SKU-TEST-1', 'SKU-TEST-2', 'TONER-HP-26X')
     OR last_receipt_id IN (SELECT id FROM cl_receipts);
+CREATE TEMP TABLE cl_vendors ON COMMIT DROP AS
+  SELECT id FROM vendors WHERE id IN (
+    'a1111111-1111-1111-1111-111111111111', 'a2222222-2222-2222-2222-222222222222',
+    'a3333333-3333-3333-3333-333333333333', 'a4444444-4444-4444-4444-444444444444',
+    'a5555555-5555-5555-5555-555555555555', 'a6666666-6666-6666-6666-666666666666');
+CREATE TEMP TABLE cl_evaluations ON COMMIT DROP AS
+  SELECT id FROM vendor_evaluations WHERE vendor_id IN (SELECT id FROM cl_vendors);
 CREATE TEMP TABLE cl_entity_ids ON COMMIT DROP AS
   SELECT id FROM cl_requests UNION SELECT id FROM cl_pos UNION SELECT id FROM cl_lines UNION SELECT id FROM cl_receipts
+  UNION SELECT id FROM cl_vendors UNION SELECT id FROM cl_evaluations
   UNION SELECT id FROM vendor_quotes WHERE request_id IN (SELECT id FROM cl_requests)
   UNION SELECT id FROM vendor_ai_scores WHERE request_id IN (SELECT id FROM cl_requests)
   UNION SELECT id FROM procurement_shortlists WHERE request_id IN (SELECT id FROM cl_requests)
@@ -104,7 +123,8 @@ BEGIN
   IF to_regclass('aura_backup._bak_procurement_requests_20261202') IS NOT NULL THEN
     RAISE EXCEPTION 'Cleanup stopped, nothing was changed: backup tables from 2026-12-02 already exist (was this already run?).';
   END IF;
-  IF NOT EXISTS (SELECT 1 FROM cl_requests) AND NOT EXISTS (SELECT 1 FROM cl_pos) AND NOT EXISTS (SELECT 1 FROM cl_inventory) THEN
+  IF NOT EXISTS (SELECT 1 FROM cl_requests) AND NOT EXISTS (SELECT 1 FROM cl_pos) AND NOT EXISTS (SELECT 1 FROM cl_inventory)
+     AND NOT EXISTS (SELECT 1 FROM cl_vendors) THEN
     RAISE EXCEPTION 'Cleanup stopped, nothing was changed: none of the old rows exist any more.';
   END IF;
 END $$;
@@ -122,13 +142,15 @@ BEGIN
     FROM pg_constraint con
     JOIN pg_attribute a ON a.attrelid = con.conrelid AND a.attnum = con.conkey[1]
     WHERE con.contype = 'f'
-      AND con.confrelid::regclass::text IN ('procurement_requests', 'purchase_orders', 'po_lines', 'goods_receipts', 'inventory')
+      AND con.confrelid::regclass::text IN ('procurement_requests', 'purchase_orders', 'po_lines', 'goods_receipts', 'inventory',
+            'vendors', 'vendor_evaluations')
       AND con.conrelid::regclass::text NOT IN ('procurement_requests', 'purchase_orders', 'po_lines', 'goods_receipts',
             'vendor_quotes', 'vendor_ai_scores', 'procurement_shortlists', 'po_dispatch_attempts', 'vendor_responses',
-            'inventory', 'audit_log')
+            'inventory', 'audit_log', 'vendors', 'vendor_evaluations')
   LOOP
     idset := CASE r.dst WHEN 'procurement_requests' THEN 'cl_requests' WHEN 'purchase_orders' THEN 'cl_pos'
-                        WHEN 'po_lines' THEN 'cl_lines' WHEN 'goods_receipts' THEN 'cl_receipts' ELSE 'cl_inventory' END;
+                        WHEN 'po_lines' THEN 'cl_lines' WHEN 'goods_receipts' THEN 'cl_receipts'
+                        WHEN 'vendors' THEN 'cl_vendors' WHEN 'vendor_evaluations' THEN 'cl_evaluations' ELSE 'cl_inventory' END;
     EXECUTE format('SELECT count(*) FROM %s WHERE %I IN (SELECT id FROM %I)', r.src, r.src_col, idset) INTO n;
     IF n > 0 THEN
       problems := problems || format(E'\n  - %s row(s) in %s.%s (constraint %s) point at old %s', n, r.src, r.src_col, r.conname, r.dst);
@@ -136,6 +158,23 @@ BEGIN
   END LOOP;
   IF problems <> '' THEN
     RAISE EXCEPTION E'Cleanup stopped, nothing was changed. Rows owned by other modules still point at the old procurement data:%\nAsk those owners to unlink or remove them first, then run this again.', problems;
+  END IF;
+END $$;
+
+-- ---- guard 3: procurement rows NOT being removed that still use an old vendor
+DO $$
+DECLARE problems text := ''; n bigint;
+BEGIN
+  SELECT count(*) INTO n FROM procurement_requests WHERE vendor_id IN (SELECT id FROM cl_vendors) AND id NOT IN (SELECT id FROM cl_requests);
+  IF n > 0 THEN problems := problems || format(E'\n  - %s procurement_requests', n); END IF;
+  SELECT count(*) INTO n FROM purchase_orders WHERE vendor_id IN (SELECT id FROM cl_vendors) AND id NOT IN (SELECT id FROM cl_pos);
+  IF n > 0 THEN problems := problems || format(E'\n  - %s purchase_orders', n); END IF;
+  SELECT count(*) INTO n FROM vendor_quotes WHERE vendor_id IN (SELECT id FROM cl_vendors) AND request_id NOT IN (SELECT id FROM cl_requests);
+  IF n > 0 THEN problems := problems || format(E'\n  - %s vendor_quotes', n); END IF;
+  SELECT count(*) INTO n FROM vendor_ai_scores WHERE vendor_id IN (SELECT id FROM cl_vendors) AND request_id NOT IN (SELECT id FROM cl_requests);
+  IF n > 0 THEN problems := problems || format(E'\n  - %s vendor_ai_scores', n); END IF;
+  IF problems <> '' THEN
+    RAISE EXCEPTION E'Cleanup stopped, nothing was changed. These rows are not old test data but still use one of the old vendors:%\nRe-point or remove them first.', problems;
   END IF;
 END $$;
 
@@ -158,6 +197,8 @@ CREATE TABLE aura_backup._bak_procurement_shortlists_20261202 AS SELECT * FROM p
 CREATE TABLE aura_backup._bak_po_dispatch_attempts_20261202   AS SELECT * FROM po_dispatch_attempts   WHERE po_id IN (SELECT id FROM cl_pos);
 CREATE TABLE aura_backup._bak_vendor_responses_20261202       AS SELECT * FROM vendor_responses       WHERE po_id IN (SELECT id FROM cl_pos);
 CREATE TABLE aura_backup._bak_inventory_20261202              AS SELECT * FROM inventory              WHERE id IN (SELECT id FROM cl_inventory);
+CREATE TABLE aura_backup._bak_vendor_evaluations_20261202     AS SELECT * FROM vendor_evaluations     WHERE id IN (SELECT id FROM cl_evaluations);
+CREATE TABLE aura_backup._bak_vendors_20261202                AS SELECT * FROM vendors                WHERE id IN (SELECT id FROM cl_vendors);
 CREATE TABLE aura_backup._bak_audit_log_20261202              AS SELECT * FROM audit_log              WHERE entity_id IN (SELECT id FROM cl_entity_ids);
 
 -- ---- delete, children before parents (foreign-key-safe order) ---------------
@@ -172,6 +213,8 @@ DELETE FROM procurement_shortlists WHERE request_id IN (SELECT id FROM cl_reques
 DELETE FROM vendor_ai_scores       WHERE request_id IN (SELECT id FROM cl_requests);
 DELETE FROM vendor_quotes          WHERE request_id IN (SELECT id FROM cl_requests);
 DELETE FROM procurement_requests   WHERE id IN (SELECT id FROM cl_requests);
+DELETE FROM vendor_evaluations     WHERE id IN (SELECT id FROM cl_evaluations);     -- references vendors
+DELETE FROM vendors                WHERE id IN (SELECT id FROM cl_vendors);         -- last: everything above may reference it
 
 -- ---- verify: everything backed up is gone, nothing else touched -------------
 DO $$
@@ -183,6 +226,8 @@ BEGIN
        + (SELECT count(*) FROM goods_receipts WHERE id IN (SELECT id FROM cl_receipts))
        + (SELECT count(*) FROM inventory WHERE id IN (SELECT id FROM cl_inventory))
        + (SELECT count(*) FROM audit_log WHERE entity_id IN (SELECT id FROM cl_entity_ids))
+       + (SELECT count(*) FROM vendor_evaluations WHERE id IN (SELECT id FROM cl_evaluations))
+       + (SELECT count(*) FROM vendors WHERE id IN (SELECT id FROM cl_vendors))
     INTO left_over;
   IF left_over > 0 THEN
     RAISE EXCEPTION 'Cleanup check failed (% old rows still present); everything is rolled back.', left_over;
@@ -202,4 +247,6 @@ UNION ALL SELECT 'procurement_shortlists', count(*) FROM aura_backup._bak_procur
 UNION ALL SELECT 'po_dispatch_attempts',   count(*) FROM aura_backup._bak_po_dispatch_attempts_20261202
 UNION ALL SELECT 'vendor_responses',       count(*) FROM aura_backup._bak_vendor_responses_20261202
 UNION ALL SELECT 'inventory',              count(*) FROM aura_backup._bak_inventory_20261202
+UNION ALL SELECT 'vendor_evaluations',     count(*) FROM aura_backup._bak_vendor_evaluations_20261202
+UNION ALL SELECT 'vendors',                count(*) FROM aura_backup._bak_vendors_20261202
 UNION ALL SELECT 'audit_log',              count(*) FROM aura_backup._bak_audit_log_20261202;

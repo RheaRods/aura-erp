@@ -24,7 +24,9 @@
 | `vendor_ai_scores` | 5 | old AI scoring run for PR-2026-0002 |
 | `vendor_quotes`, `procurement_shortlists`, `po_dispatch_attempts`, `vendor_responses` | 0 | nothing old in them, included for completeness |
 | `inventory` (procurement's legacy stock table) | 4 | A4-REAM-500, TONER-HP-26X, SKU-TEST-1 Paracetamol, SKU-TEST-2 ORS |
-| `audit_log` | 10 | 8 `AI_EVALUATION_RUN` + 2 `CREATE`, only rows about the items above |
+| `vendor_evaluations` (legacy) | 2 | Acme Industrial Supply (2026-08-15), Pinnacle Components Ltd (2026-08-20) |
+| `vendors` (legacy) | 6 | Acme Industrial Supply, Pinnacle Components Ltd, Sterling Logistics Co, BrightWave Electronics, GreenLeaf Packaging, Fortress Security Systems (US office/IT; procurement now uses `suppliers`) |
+| `audit_log` | 11 | 8 `AI_EVALUATION_RUN` + 3 `CREATE` (one is the Acme vendor's), only rows about the items above |
 
 **Why `inventory` is included even though it wasn't on the list:** two of its rows point at the old goods receipts (`last_receipt_id`). The receipts can't be deleted while that link exists, and all 4 of its rows are pharmacy/IT test data anyway.
 
@@ -38,18 +40,16 @@ Rows are picked by their **exact ids**, plus anything that hangs off them, so su
 | Run twice | Stops if the 2026-12-02 backups already exist |
 | Nothing left to delete | Stops |
 | Backups | `aura_backup._bak_<table>_20261202`, in a **separate schema**, with access revoked for the `anon` / `authenticated` API roles, so the test data isn't readable through Supabase's public REST API |
-| Order | Children before parents: audit_log → inventory → goods_receipts → vendor_responses / po_dispatch_attempts → po_lines → purchase_orders → shortlists / ai_scores / quotes → procurement_requests |
+| Old vendors still in use | Stops if any procurement row that is **not** being removed (a request, PO, quote or score) still points at one of the 6 old vendors. Today there are 0. |
+| Order | Children before parents: audit_log → inventory → goods_receipts → vendor_responses / po_dispatch_attempts → po_lines → purchase_orders → shortlists / ai_scores / quotes → procurement_requests → vendor_evaluations → vendors |
 | After deleting | Verifies none of the old rows remain, else rolls everything back |
 | Locks | 10 s lock timeout, so it never hangs behind the running app |
 
-**Restore:** `cleanup_old_data_restore.sql` puts the rows back in parent-before-child order, copying only columns that still exist and never the computed `po_lines.line_total`. It stops if an id, request number, PO number or SKU is already in use again. New supermarket requests will reuse numbers like PR-2026-0001, so restore may refuse after real work has started; that's on purpose.
+**Restore:** `cleanup_old_data_restore.sql` puts the rows back in parent-before-child order (vendors first), copying only columns that still exist and never the computed `po_lines.line_total` / `vendor_evaluations.overall_rating`. It stops if an id, request number, PO number or SKU is already in use again. New supermarket requests will reuse numbers like PR-2026-0001, so restore may refuse after real work has started; that's on purpose.
 
-## NOT touched by this script (please decide)
+## Legacy vendors (decided 2026-12-02)
 
-| Table | Owner | What's there | Suggestion |
-|---|---|---|---|
-| `vendors` | procurement (legacy) | 6 US office/IT vendors: Acme Industrial Supply, Pinnacle Components, Sterling Logistics, BrightWave Electronics, GreenLeaf Packaging, Fortress Security Systems | Retire with the other legacy tables in P6 (procurement now uses `suppliers`). Say if you want them in this cleanup. |
-| `vendor_evaluations` | procurement (legacy) | 2 evaluations of those vendors | Same as `vendors` |
+The 6 US office/IT vendors in `vendors` and their 2 `vendor_evaluations` **are included** in this cleanup, with the same backup and one-transaction approach. The empty legacy *tables* themselves (`vendors`, `vendor_evaluations`, `vendor_quotes`, `vendor_ai_scores`, `inventory`) stay for now; dropping them is a separate P6 step once no code reads them.
 
 ## Teammates' tables: checked read-only, nothing changed
 
