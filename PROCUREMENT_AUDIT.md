@@ -232,8 +232,8 @@ Notes:
 | Where | Found |
 |---|---|
 | Repo source, migrations, `dist/`, git history | **None** |
-| Live DB rows | **Not checked.** The CSVs are schema only; no data was read. |
-| Other wrong-domain seed data | `002_seed_data.sql` / `003_phase1_additions.sql`: US office/IT data (Acme Industrial, A4 paper, toner, server racks) |
+| Live DB rows | Found later in procurement and teammate tables; see `docs/migrations/cleanup_old_data_REVIEW.md` |
+| Other wrong-domain seed data | ✅ **Removed** (2026-12-02): `002_seed_data.sql` deleted, inventory seed block removed from `003_phase1_additions.sql`. Supermarket demo data: `docs/seed/supermarket_seed.sql`. |
 | Frontend sample data | `src/data/mockData.js`: already Goa FMCG, but with a different product/supplier list from the brief |
 
 ## I. Proposed UI structure

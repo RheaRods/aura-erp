@@ -41,7 +41,8 @@ class DumpSchemaDocs extends Command
 
             $columns = $connection->select(<<<'SQL'
                 SELECT c.table_name, c.column_name, c.data_type, c.udt_name,
-                       c.is_nullable, c.column_default, c.ordinal_position
+                       c.is_nullable, c.column_default, c.ordinal_position,
+                       c.is_generated, c.generation_expression
                 FROM information_schema.columns c
                 JOIN information_schema.tables t
                   ON t.table_schema = c.table_schema AND t.table_name = c.table_name
@@ -155,8 +156,12 @@ class DumpSchemaDocs extends Command
             $out[] = '|---|---|---|---|';
             foreach ($cols as $c) {
                 $type = $c->data_type === 'USER-DEFINED' ? 'enum `'.$c->udt_name.'`' : $c->data_type;
+                // Generated columns can't be written; show their expression instead of a default.
+                $default = $c->is_generated === 'ALWAYS'
+                    ? 'GENERATED ALWAYS AS `'.$esc($c->generation_expression).'`'
+                    : ($c->column_default === null ? '' : '`'.$esc($c->column_default).'`');
                 $out[] = '| `'.$c->column_name.'` | '.$esc($type).' | '.($c->is_nullable === 'YES' ? 'yes' : 'no')
-                    .' | '.($c->column_default === null ? '' : '`'.$esc($c->column_default).'`').' |';
+                    .' | '.$default.' |';
             }
             if (! empty($consByTable[$table])) {
                 $out[] = '';
