@@ -6,8 +6,10 @@ use App\Http\Controllers\Controller;
 use App\Modules\Procurement\Models\PurchaseOrder;
 use App\Modules\Procurement\Requests\DecisionRequest;
 use App\Modules\Procurement\Requests\RecordVendorResponseRequest;
+use App\Modules\Procurement\Requests\StoreGoodsReceiptRequest;
 use App\Modules\Procurement\Requests\UpdatePurchaseOrderRequest;
 use App\Modules\Procurement\Services\PurchaseOrderService;
+use App\Modules\Procurement\Services\ReceiptService;
 use App\Modules\Procurement\Support\PurchaseOrderStatus;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -95,6 +97,11 @@ class PurchaseOrderController extends Controller
     public function timeout(PurchaseOrder $purchaseOrder): JsonResponse
     {
         return response()->json($this->service->markTimedOut($purchaseOrder));
+    }
+
+    public function receipt(StoreGoodsReceiptRequest $request, PurchaseOrder $purchaseOrder, ReceiptService $receipts): JsonResponse
+    {
+        return response()->json($receipts->record($purchaseOrder, $request->validated()), 201);
     }
 
     public function deliveryStatus(Request $request, PurchaseOrder $purchaseOrder): JsonResponse

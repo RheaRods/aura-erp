@@ -48,6 +48,7 @@ Route::middleware('procurement.acting-user:required')->group(function () {
         Route::post('/purchase-orders/{purchaseOrder}/responses', [PurchaseOrderController::class, 'recordResponse'])->name('purchase-orders.responses');
         Route::post('/purchase-orders/{purchaseOrder}/timeout', [PurchaseOrderController::class, 'timeout'])->name('purchase-orders.timeout');
         Route::post('/purchase-orders/{purchaseOrder}/delivery-status', [PurchaseOrderController::class, 'deliveryStatus'])->name('purchase-orders.delivery-status');
+        Route::post('/purchase-orders/{purchaseOrder}/receipts', [PurchaseOrderController::class, 'receipt'])->name('purchase-orders.receipts');
     });
 
     Route::post('/responses/{vendorResponse}/decision', [VendorResponseController::class, 'decide'])->whereUuid('vendorResponse')->name('responses.decide');
