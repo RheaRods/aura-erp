@@ -29,7 +29,7 @@ Spec: `PROCUREMENT_BRIEF.md`. Live schema (source of truth): **`docs/schema/live
 | 13 | `delivery_tracking` has `reference_type` `purchase_order` and `delivery_status` (`ordered, confirmed, dispatched, out_for_delivery, delivered`), **but `reference_id` is integer** | Can't point at a uuid PO. Delivery status stays on `purchase_orders.status`. |
 | 14 | `purchase_orders.vendor_id` is **NOT NULL → `vendors`** | Moving to `suppliers` needs `supplier_id` added **and** `vendor_id` made nullable (P1 migration file). |
 | 15 | `item_master` has no stock quantity; stock lives in `stock_ledger.current_stock` / `forecast_features.current_stock` / `inventory_batches.quantity_available` | Reorder fallback needs the inventory owner to name the stock source. |
-| 16 | int ↔ uuid PO links confirmed: `supplier_order_history.po_id`, `invoices.po_id`, `purchase_order_items.po_id`, `inventory_batches.purchase_order_id` are integer, without FKs | History rows keep `po_id` NULL; invoice matching is manual until the teammates fix their column. |
+| 16 | int ↔ uuid PO links confirmed: `supplier_order_history.po_id`, `invoices.po_id`, `purchase_order_items.po_id`, `inventory_batches.purchase_order_id` are integer, without FKs | History rows keep `po_id` NULL; invoice matching is manual until the teammates fix their column. **Proposed:** a `purchase_order_id uuid` column on `supplier_order_history` (see P2 → History). |
 
 ## P1: Foundations and DB (read-only)
 
@@ -65,7 +65,9 @@ Request → manual top 3 → approval → draft PO → mark as sent → vendor r
 | Fallback | `po_dispatch_attempts`; next-ranked supplier or any supplier | – |
 | Delivery status | `status` → `dispatched` → `out_for_delivery` → `delivered` | Status CHECK migration |
 | Receipt + review | `goods_receipts` (`quantity_received` > 0, `quantity_accepted`, `is_over_receipt`, `received_by`, `notes` + review columns), `po_lines.received_quantity`, in one transaction | Review columns migration |
-| History | `supplier_order_history` (`supplier_id`, `product_id`, `order_date`, `promised_delivery_date`, `actual_delivery_date`, `delay_days`, `on_time`, `quantity`, `unit_price`, `quality_issue`; `po_id` NULL) | **Teammate's table: needs Akancha's OK to insert** |
+| History | `supplier_order_history` (`supplier_id`, `product_id`, `order_date`, `promised_delivery_date`, `actual_delivery_date`, `delay_days`, `on_time`, `quantity`, `unit_price`, `quality_issue`; `po_id` NULL) | ✅ Built: one INSERT per goods receipt via the insert-only `SupplierOrderHistoryWriter` (the only write to a teammate table; never update/delete) |
+
+> **Proposal for the owner of `supplier_order_history` (Akancha):** add a nullable **`purchase_order_id uuid`** column with an FK to `purchase_orders(id)`. Today `po_id` is `integer`, so it can't hold our uuid purchase order ids, and procurement writes it as NULL. History rows then can't be traced back to the PO, receipt or review they came from. With the column, `SupplierOrderHistoryWriter` would fill `purchase_order_id`, and `po_id` could later be retired. Additive and nullable, so no existing rows or code break.
 
 **Exit:** one request walks the whole chain by hand, with a complete audit trail.
 
