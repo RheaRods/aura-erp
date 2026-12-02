@@ -124,9 +124,9 @@ The app-wide login is a teammate's module (Sanctum token auth on **`users`**, pe
 - **Duplicate check first:** same name + brand + unit (ignoring case and outer spaces) links the request to the existing product instead of inserting.
 - **Insert-only:** `ItemMasterWriter` has one insert method and no update or delete, like `SupplierOrderHistoryWriter`. The action is audited on the request as `ITEM_MASTER_ADDED` or `ITEM_MASTER_LINKED`.
 - Name, category, brand and unit come from the request. The **SKU** is the next `BB-<number>`, the format of 50 of the 58 existing rows.
-- **Status** is the column default `active`: the live table has no CHECK on status and no "needs setup" value. The confirm screen says so.
+- **Status** is `inactive`, with the note "Activate after selling price is set". The live column is free text (varchar(50), no CHECK, trigger or policy; checked 2026-12-02), so it accepts the value although all 58 existing rows are `active`. An inactive item can't be reordered in procurement until it's activated.
 - Then `product_id` is set on the request and its PO lines, and the receipts recorded so far are written to `supplier_order_history`. Later receipts write their own row. Until the confirm, receipts are audited as `SUPPLIER_HISTORY_SKIPPED`.
-- **The Inventory owner completes the item:** selling price, reorder level and barcode are left empty. Procurement shows "Selling price not set" until the price is there.
+- **The Inventory owner completes the item:** selling price, reorder level and barcode are left empty, and the owner sets the status to `active` afterwards. Procurement shows "Selling price not set" until the price is there.
 
 ## Open decisions
 
@@ -135,6 +135,7 @@ The app-wide login is a teammate's module (Sanctum token auth on **`users`**, pe
 3. Tanvi's confirmation of the foreign keys from `procurement_requests` into her forecast tables.
 4. Stock source for the reorder fallback (inventory owner).
 5. Login: Sanctum on `users`, and the user-column strategy.
-6. `approval_thresholds` has two active `manager` rows (50,000 and 1,000,000). The code uses the higher one.
+6. Inventory owner: is `inactive` the right word for "not set up yet" in `item_master.status`, and do the other modules (e.g. POS) hide inactive items? No existing row uses it yet.
+7. `approval_thresholds` has two active `manager` rows (50,000 and 1,000,000). The code uses the higher one.
 
 Settled: P1, P2a, the old-data cleanup and the supermarket seed are applied (verified 2026-12-02). `enforce_po_approval_before_send` is on `purchase_orders` and only needs `approved_by` before draft → sent.

@@ -42,7 +42,7 @@ class NewItemService
         return [
             'action' => $existing ? 'link' : 'insert',
             'existing' => $existing,
-            'item' => $this->fields($request) + ['sku' => $existing ? null : $this->numbers->previewItemSku()],
+            'item' => $this->fields($request) + ['sku' => $existing ? null : $this->numbers->previewItemSku(), 'status' => ItemMasterWriter::NEW_ITEM_STATUS],
             'can_confirm' => $this->actingUser->hasRole(...ApprovalRules::APPROVER_ROLES),
         ];
     }
@@ -85,6 +85,7 @@ class NewItemService
             'category' => $item->category,
             'brand' => $item->brand,
             'unit_of_measure' => $item->unit_of_measure,
+            'status' => $item->status,
             'po_line_ids' => $lines->keys()->all(),
         ]);
 

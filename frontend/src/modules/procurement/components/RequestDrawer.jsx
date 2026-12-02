@@ -1,7 +1,7 @@
 import React from 'react';
 import procurementApi from '../api/procurementApi';
 import { useApi } from '../hooks/useApi';
-import { Drawer, DetailList, Section, StatusBadge, ErrorNote, Notice, SellingPrice } from './ui';
+import { Drawer, DetailList, Section, StatusBadge, ErrorNote, Notice, ItemStatus, SellingPrice } from './ui';
 import { date, dateTime, inr, num } from '../utils/format';
 
 /** Read-only detail of one request: facts, its top 3, its purchase orders and its history. */
@@ -34,6 +34,7 @@ export default function RequestDrawer({ requestId, onClose }) {
                 ['Product', r.product ? `${r.product.product_name} (${r.product.sku})` : r.product_name],
                 ['Type', r.request_type === 'new_item' ? 'New item (never stocked)' : 'Reorder'],
                 r.product && ['Selling price', <SellingPrice key="price" product={r.product} />],
+                r.product?.status === 'inactive' && ['Item status', <ItemStatus key="status" product={r.product} />],
                 r.request_type === 'new_item' && ['Category', r.category],
                 r.request_type === 'new_item' && ['Brand', r.brand],
                 ['Quantity', `${num(r.quantity)} ${r.product?.unit_of_measure || r.unit_of_measure || ''}`],

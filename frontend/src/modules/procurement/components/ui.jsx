@@ -148,6 +148,17 @@ export function SellingPrice({ product }) {
   return product.selling_price == null ? <StatusBadge tone="amber" label="Selling price not set" /> : inr(product.selling_price);
 }
 
+/** item_master status. New items start inactive, until the Inventory owner has priced them. */
+export function ItemStatus({ product }) {
+  if (product.status !== 'inactive') return product.status || 'active';
+  return (
+    <span className="inline-flex flex-wrap items-center gap-1.5">
+      <StatusBadge tone="slate" label="inactive" />
+      <span className="text-slate-600">Activate after selling price is set</span>
+    </span>
+  );
+}
+
 export function DetailList({ items }) {
   return (
     <dl className="grid grid-cols-3 gap-x-3 gap-y-2 text-sm">

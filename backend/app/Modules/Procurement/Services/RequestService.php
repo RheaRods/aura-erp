@@ -41,7 +41,7 @@ class RequestService
     public function detail(ProcurementRequest $request): array
     {
         $request->load([
-            'product:product_id,sku,product_name,category,unit_of_measure,selling_price,reorder_level',
+            'product:product_id,sku,product_name,category,unit_of_measure,selling_price,reorder_level,status',
             'supplier:supplier_id,name,city',
             'shortlist.supplier:supplier_id,name,city,rating',
             'purchaseOrders' => fn ($q) => $q->orderBy('created_at'),
@@ -115,7 +115,7 @@ class RequestService
         /** @var ItemMaster $product */
         $product = ItemMaster::query()->findOrFail($data['product_id']);
         if ($product->status !== null && $product->status !== 'active') {
-            throw new ProcurementException("{$product->product_name} is not an active product.");
+            throw new ProcurementException("{$product->product_name} is not active in the item master, so it can't be reordered yet.");
         }
 
         return ['product_id' => $product->product_id, 'product_name' => $product->product_name];
@@ -125,9 +125,12 @@ class RequestService
     private function newItemFields(array $data): array
     {
         $name = trim($data['product_name']);
-        $existing = ItemMaster::query()->whereRaw('lower(product_name) = ?', [mb_strtolower($name)])->value('product_name');
+        $existing = ItemMaster::query()->whereRaw('lower(product_name) = ?', [mb_strtolower($name)])->first(['product_name', 'status']);
         if ($existing) {
-            throw new ProcurementException("{$existing} is already in the item master. Create a reorder request for it instead.");
+            $next = in_array($existing->status, [null, 'active'], true)
+                ? 'Create a reorder request for it instead.'
+                : 'It is not active yet; once the Inventory owner activates it, create a reorder request.';
+            throw new ProcurementException("{$existing->product_name} is already in the item master. {$next}");
         }
 
         return [
