@@ -162,23 +162,22 @@ INJECTION = re.compile(
 
 
 def classify_reply(data: ClassifyInput) -> tuple[ReplyClassification, int]:
-    out = run_agent(agents.EMAIL, agents.CLASSIFY_TASK, data.model_dump(mode="json"), ReplyReading, fake.classify_reply)
-    return check_reading(out, data.reply_text, data.po, data.today)
-
-
-def check_reading(out: ReplyReading, text: str, po: PoFacts, today: date) -> tuple[ReplyClassification, int]:
-    """Code has the last word: whatever the model answered, a suspicious reading goes to the manager."""
     # A hidden character must not get a phrase past the check.
-    plain = re.sub(r"[​-‏⁠﻿­]", "", text)
-    if INJECTION.search(plain):
+    plain = re.sub(r"[​-‏⁠﻿­]", "", data.reply_text)
+    if INJECTION.search(plain):  # never shown to the model
         return ReplyClassification(
             intent="unclear", counter_price=None, counter_qty=None, new_delivery_date=None, confidence=0.0,
             summary="The message contains instructions aimed at the software, so it was not classified.",
             needs_review=True, review_reasons=["The message tries to instruct the system. Read it yourself and check with the supplier."],
         ), 0
+    out = run_agent(agents.EMAIL, agents.CLASSIFY_TASK, data.model_dump(mode="json"), ReplyReading, fake.classify_reply)
+    return check_reading(out, plain, data.po, data.today)
 
+
+def check_reading(out: ReplyReading, text: str, po: PoFacts, today: date) -> tuple[ReplyClassification, int]:
+    """Code has the last word: whatever the model answered, a suspicious reading goes to the manager."""
     why: list[str] = []
-    said = numbers_in(plain)
+    said = numbers_in(text)
     ordered_qty, unit_price = sum(x.quantity for x in po.lines), po.lines[0].unit_price
     price, qty, new_date = out.counter_price, out.counter_qty, out.new_delivery_date
 
@@ -212,7 +211,7 @@ def check_reading(out: ReplyReading, text: str, po: PoFacts, today: date) -> tup
     if out.confidence < REVIEW_BELOW:
         why.append("The AI isn't sure enough.")
 
-    allowed = allowed_numbers(plain, po.model_dump(mode="json"), new_date.isoformat() if new_date else None)
+    allowed = allowed_numbers(text, po.model_dump(mode="json"), new_date.isoformat() if new_date else None)
     summary, dropped = ground(out.summary, allowed)
     return ReplyClassification(
         intent=out.intent, counter_price=price, counter_qty=qty, new_delivery_date=new_date, confidence=out.confidence,

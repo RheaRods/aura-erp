@@ -101,6 +101,11 @@ def call_crewai(settings: Settings, spec: AgentSpec, prompt: str) -> str:
     # An explicit provider makes CrewAI use that provider's own client for any model name.
     # No temperature: some newer models only accept their default.
     options: dict = {"model": settings.model, "provider": settings.provider}
+    # A socket timeout too: without it an abandoned call would keep its thread busy.
+    if settings.provider == "gemini":
+        options["client_params"] = {"http_options": {"timeout": settings.timeout * 1000}}  # ms
+    else:
+        options["timeout"] = settings.timeout
     if settings.provider == "ollama":
         options["base_url"] = settings.ollama_url
     else:

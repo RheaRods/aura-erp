@@ -58,7 +58,7 @@ def vendor_selection(data: dict) -> dict:
             "rank": rank,
             "supplier_id": sid,
             "rationale": f"{c['name']} has a calculated score of {c['composite']:g}. {a['reasons'][0]}",
-            "caution": None if a["flag"] == "green" else (a["data_gaps"] or a["reasons"])[-1],
+            "caution": {"green": None, "red": a["reasons"][-1]}.get(a["flag"], (a["data_gaps"] or a["reasons"])[0]),
         })
     left = [{"supplier_id": sid, "reason": f"Scored {c['composite']:g}, below the suppliers picked."}
             for sid, c in by_id.items() if sid not in data["code_top3"]]
