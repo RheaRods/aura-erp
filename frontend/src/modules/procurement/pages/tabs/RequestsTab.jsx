@@ -35,32 +35,34 @@ export default function RequestsTab() {
   ];
 
   return (
-    <div className="space-y-5">
-      <Card
-        title="Requests"
-        subtitle="Reorders and new items waiting for suppliers, approval or delivery."
-        actions={
-          <>
-            <select value={status} onChange={e => setStatus(e.target.value)} className={`${inputClass} w-40`} aria-label="Filter by status">
-              {STATUSES.map(s => <option key={s} value={s}>{s ? s[0].toUpperCase() + s.slice(1) : 'All statuses'}</option>)}
-            </select>
-            <Button variant="primary" onClick={() => openForm(null)}><Plus className="w-4 h-4" /> New request</Button>
-          </>
-        }
-      >
-        <LoadState
-          loading={list.loading}
-          error={list.error}
-          offline={list.offline}
-          empty={rows.length === 0}
-          emptyTitle={status ? `No ${status} requests` : 'No requests yet'}
-          emptyText="Create a request to top up a product, or to bring in a new one."
+    <>
+      <div className="space-y-5">
+        <Card
+          title="Requests"
+          subtitle="Reorders and new items waiting for suppliers, approval or delivery."
+          actions={
+            <>
+              <select value={status} onChange={e => setStatus(e.target.value)} className={`${inputClass} w-40`} aria-label="Filter by status">
+                {STATUSES.map(s => <option key={s} value={s}>{s ? s[0].toUpperCase() + s.slice(1) : 'All statuses'}</option>)}
+              </select>
+              <Button variant="primary" onClick={() => openForm(null)}><Plus className="w-4 h-4" /> New request</Button>
+            </>
+          }
         >
-          <Table columns={columns} rows={rows} rowKey={r => r.id} onRowClick={r => setOpenId(r.id)} dim={list.loading} />
-        </LoadState>
-      </Card>
+          <LoadState
+            loading={list.loading}
+            error={list.error}
+            offline={list.offline}
+            empty={rows.length === 0}
+            emptyTitle={status ? `No ${status} requests` : 'No requests yet'}
+            emptyText="Create a request to top up a product, or to bring in a new one."
+          >
+            <Table columns={columns} rows={rows} rowKey={r => r.id} onRowClick={r => setOpenId(r.id)} dim={list.loading} />
+          </LoadState>
+        </Card>
 
-      <ForecastList forecast={forecast} onCreate={openForm} />
+        <ForecastList forecast={forecast} onCreate={openForm} />
+      </div>
 
       <RequestDrawer requestId={openId} onClose={() => setOpenId(null)} />
       <CreateRequestDrawer
@@ -74,7 +76,7 @@ export default function RequestsTab() {
           setOpenId(created.request.id);
         }}
       />
-    </div>
+    </>
   );
 }
 
