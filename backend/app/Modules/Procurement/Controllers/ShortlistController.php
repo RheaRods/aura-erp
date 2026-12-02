@@ -21,7 +21,7 @@ class ShortlistController extends Controller
 
     public function save(SaveShortlistRequest $request, ProcurementRequest $procurementRequest): JsonResponse
     {
-        return response()->json($this->service->save($procurementRequest, $request->validated('items')));
+        return response()->json($this->service->save($procurementRequest, $request->validated('items'), $request->boolean('from_ai')));
     }
 
     public function approve(DecisionRequest $request, ProcurementRequest $procurementRequest): JsonResponse

@@ -44,3 +44,11 @@ export function todayISO() {
   const d = new Date();
   return new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 10);
 }
+
+/** What a counter-offer / partial reply comes to: a missing price or quantity stays as ordered. */
+export function offerOf(response, line) {
+  const price = Number(response.counter_price ?? line?.unit_price ?? 0);
+  const qty = Number(response.counter_qty ?? line?.quantity ?? 0);
+  const kind = response.counter_qty != null ? 'Partial qty' : response.counter_price != null ? 'Counter-offer' : 'New delivery date';
+  return { newTotal: price * qty, kind };
+}

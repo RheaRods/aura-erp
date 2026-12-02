@@ -16,6 +16,7 @@ class SaveShortlistRequest extends FormRequest
     public function rules(): array
     {
         return [
+            'from_ai' => ['nullable', 'boolean'],
             'items' => ['required', 'array', 'min:1', 'max:3'],
             'items.*.supplier_id' => ['required', 'integer', 'distinct', Rule::exists('suppliers', 'supplier_id')],
             'items.*.rank' => ['required', 'integer', 'min:1', 'max:3', 'distinct'],

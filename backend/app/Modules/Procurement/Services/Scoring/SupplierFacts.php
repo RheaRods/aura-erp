@@ -12,7 +12,7 @@ final class SupplierFacts
     /**
      * @param  array<int, array{order_date:string, promised_delivery_date:?string, actual_delivery_date:?string, delay_days:?int, on_time:?bool, quality_issue:?bool, product_id:?int}>  $history
      *         supplier_order_history rows for this supplier (all products), any order
-     * @param  array<int, array{product_id:?int, condition:?string, damaged_qty:float, quantity_received:float, wrong_brand:bool, rating:?int}>  $receipts
+     * @param  array<int, array{product_id:?int, condition:?string, damaged_qty:float, quantity_received:float, wrong_brand:bool, rating:?int, received_date?:?string, review_comments?:?string}>  $receipts
      *         goods_receipts on this supplier's POs
      */
     public function __construct(

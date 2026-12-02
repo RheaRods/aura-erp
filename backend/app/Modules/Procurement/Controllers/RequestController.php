@@ -6,6 +6,7 @@ use App\Http\Controllers\Controller;
 use App\Modules\Procurement\Models\ProcurementRequest;
 use App\Modules\Procurement\Requests\StoreProcurementRequest;
 use App\Modules\Procurement\Services\RequestService;
+use App\Modules\Procurement\Services\RequestTimeline;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Validation\Rule;
@@ -32,6 +33,11 @@ class RequestController extends Controller
     public function show(ProcurementRequest $procurementRequest): JsonResponse
     {
         return response()->json($this->service->detail($procurementRequest));
+    }
+
+    public function timeline(ProcurementRequest $procurementRequest, RequestTimeline $timeline): JsonResponse
+    {
+        return response()->json(['data' => $timeline->for($procurementRequest)]);
     }
 
     public function store(StoreProcurementRequest $request): JsonResponse

@@ -1,3 +1,10 @@
-fastapi==0.115.6
-uvicorn[standard]==0.34.0
-python-dotenv==1.0.1
+# Python 3.10 - 3.13. The extras are CrewAI's own Gemini and Anthropic clients;
+# OpenAI and Ollama need nothing extra.
+crewai[anthropic,google-genai]==1.15.47
+fastapi==0.165.0
+uvicorn[standard]==0.55.0
+python-dotenv==1.2.4
+
+# tests
+pytest==9.2.0
+httpx==0.28.1

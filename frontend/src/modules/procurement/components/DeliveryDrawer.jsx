@@ -2,7 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { Star, Check } from 'lucide-react';
 import procurementApi from '../api/procurementApi';
 import { useApi, useMutation } from '../hooks/useApi';
-import { Drawer, DetailList, Section, StatusBadge, Button, ErrorNote, Notice, Field, SellingPrice, inputClass } from './ui';
+import { Drawer, DetailList, Section, StatusBadge, Button, ErrorNote, Notice, Field, ItemStatus, SellingPrice, inputClass } from './ui';
 import { date, dateTime, inr, num, receiptProgress } from '../utils/format';
 
 const STEPS = ['confirmed', 'dispatched', 'out_for_delivery', 'delivered'];
@@ -100,6 +100,7 @@ function NewItemSection({ po, onDone }) {
             ['Item', `${product.product_name} (${product.sku})`],
             ['Selling price', <SellingPrice key="price" product={product} />],
             ['Reorder level', product.reorder_level ?? 'Not set'],
+            ['Status', <ItemStatus key="status" product={product} />],
           ]}
         />
         {(product.selling_price == null || product.reorder_level == null) && (
@@ -121,7 +122,7 @@ function NewItemSection({ po, onDone }) {
           <Notice tone="blue">
             {link
               ? 'This item is already in the item master (same name, brand and unit), so it will be linked, not added again.'
-              : "First delivery of a new item. Add it so it can be reordered and its deliveries count towards the supplier's history."}
+              : "First delivery of a new item. Add it so its deliveries count towards the supplier's history. It can be reordered once it's active."}
           </Notice>
           <DetailList
             items={[
@@ -132,10 +133,9 @@ function NewItemSection({ po, onDone }) {
               ['SKU', item.sku],
               ['Selling price', link ? <SellingPrice key="price" product={item} /> : 'Empty, set by the Inventory owner'],
               ['Reorder level', link ? item.reorder_level ?? 'Not set' : 'Empty, set by the Inventory owner'],
-              ['Status', link ? item.status : 'active'],
+              ['Status', <ItemStatus key="status" product={item} />],
             ]}
           />
-          {!link && <Notice>The item master has no "needs setup" status, so this item is saved as <b>active</b> before it has a selling price.</Notice>}
           {add.error && <ErrorNote>{add.error}</ErrorNote>}
           <Button variant="primary" busy={add.busy} disabled={!p.can_confirm} onClick={async () => (await add.run()) && onDone()}>
             {link ? 'Link to this item' : 'Add to item master'}

@@ -1,5 +1,6 @@
 <?php
 
+use App\Modules\Procurement\Controllers\AiController;
 use App\Modules\Procurement\Controllers\ApprovalController;
 use App\Modules\Procurement\Controllers\AuditController;
 use App\Modules\Procurement\Controllers\ForecastController;
@@ -28,6 +29,7 @@ Route::get('/suppliers/{supplier}', [SupplierController::class, 'show'])->whereN
 Route::get('/forecast-items', [ForecastController::class, 'index'])->name('forecast.index');
 Route::get('/requests', [RequestController::class, 'index'])->name('requests.index');
 Route::get('/requests/{procurementRequest}', [RequestController::class, 'show'])->whereUuid('procurementRequest')->name('requests.show');
+Route::get('/requests/{procurementRequest}/timeline', [RequestController::class, 'timeline'])->whereUuid('procurementRequest')->name('requests.timeline');
 Route::get('/requests/{procurementRequest}/candidates', [ShortlistController::class, 'candidates'])->whereUuid('procurementRequest')->name('shortlist.candidates');
 Route::get('/requests/{procurementRequest}/item-master', [NewItemController::class, 'show'])->whereUuid('procurementRequest')->name('item-master.show');
 Route::get('/purchase-orders', [PurchaseOrderController::class, 'index'])->name('purchase-orders.index');
@@ -44,6 +46,8 @@ Route::middleware('procurement.acting-user:required')->group(function () {
         Route::put('/requests/{procurementRequest}/shortlist', [ShortlistController::class, 'save'])->name('shortlist.save');
         Route::post('/requests/{procurementRequest}/shortlist/approve', [ShortlistController::class, 'approve'])->name('shortlist.approve');
         Route::post('/requests/{procurementRequest}/shortlist/reject', [ShortlistController::class, 'reject'])->name('shortlist.reject');
+        // AI analysis of the candidates: reuses the saved one unless force=true
+        Route::post('/requests/{procurementRequest}/ai-analysis', [AiController::class, 'analyse'])->name('ai.analyse');
         // New item received: add it to item_master (insert-only) or link the existing product
         Route::post('/requests/{procurementRequest}/item-master', [NewItemController::class, 'store'])->name('item-master.store');
     });
@@ -58,6 +62,8 @@ Route::middleware('procurement.acting-user:required')->group(function () {
         Route::post('/purchase-orders/{purchaseOrder}/timeout', [PurchaseOrderController::class, 'timeout'])->name('purchase-orders.timeout');
         Route::post('/purchase-orders/{purchaseOrder}/delivery-status', [PurchaseOrderController::class, 'deliveryStatus'])->name('purchase-orders.delivery-status');
         Route::post('/purchase-orders/{purchaseOrder}/receipts', [PurchaseOrderController::class, 'receipt'])->name('purchase-orders.receipts');
+        Route::post('/purchase-orders/{purchaseOrder}/ai-email-draft', [AiController::class, 'draftEmail'])->name('ai.email-draft');
+        Route::post('/purchase-orders/{purchaseOrder}/ai-classify-reply', [AiController::class, 'classifyReply'])->name('ai.classify-reply');
     });
 
     Route::post('/responses/{vendorResponse}/decision', [VendorResponseController::class, 'decide'])->whereUuid('vendorResponse')->name('responses.decide');

@@ -4,10 +4,12 @@ namespace App\Modules\Procurement\Controllers;
 
 use App\Http\Controllers\Controller;
 use App\Modules\Procurement\Models\PurchaseOrder;
+use App\Modules\Procurement\Models\VendorResponse;
 use App\Modules\Procurement\Requests\DecisionRequest;
 use App\Modules\Procurement\Requests\RecordVendorResponseRequest;
 use App\Modules\Procurement\Requests\StoreGoodsReceiptRequest;
 use App\Modules\Procurement\Requests\UpdatePurchaseOrderRequest;
+use App\Modules\Procurement\Services\Agents\AiEmailService;
 use App\Modules\Procurement\Services\PurchaseOrderService;
 use App\Modules\Procurement\Services\ReceiptService;
 use App\Modules\Procurement\Support\PurchaseOrderStatus;
@@ -48,14 +50,15 @@ class PurchaseOrderController extends Controller
         ]);
     }
 
-    public function show(PurchaseOrder $purchaseOrder): JsonResponse
+    public function show(PurchaseOrder $purchaseOrder, AiEmailService $ai): JsonResponse
     {
         $purchaseOrder->load([
-            'lines.product:product_id,sku,product_name,unit_of_measure,selling_price,reorder_level',
+            'lines.product:product_id,sku,product_name,unit_of_measure,selling_price,reorder_level,status',
             'supplier:supplier_id,name,city,email,phone',
             'request:id,request_number,priority,product_name,quantity,total_estimate,required_date,status,requested_by,request_type,category,brand,unit_of_measure,product_id',
             'dispatchAttempts', 'vendorResponses', 'goodsReceipts',
         ]);
+        VendorResponse::attachProposedDates($purchaseOrder->vendorResponses);
         $names = DB::table('user_profiles')
             ->whereIn('id', array_filter([$purchaseOrder->created_by, $purchaseOrder->approved_by]))
             ->pluck('full_name', 'id');
@@ -64,6 +67,7 @@ class PurchaseOrderController extends Controller
             'purchase_order' => $purchaseOrder,
             'created_by_name' => $names[$purchaseOrder->created_by] ?? null,
             'approved_by_name' => $names[$purchaseOrder->approved_by] ?? null,
+            'ai_email_draft' => in_array($purchaseOrder->status, ['draft', 'approved'], true) ? $ai->latestDraft($purchaseOrder) : null,
         ]);
     }
 
@@ -84,9 +88,15 @@ class PurchaseOrderController extends Controller
         return response()->json(['status' => 'cancelled', 'fallback_po' => $next]);
     }
 
-    public function send(PurchaseOrder $purchaseOrder): JsonResponse
+    public function send(Request $request, PurchaseOrder $purchaseOrder): JsonResponse
     {
-        return response()->json($this->service->markSent($purchaseOrder));
+        $v = $request->validate([
+            'email' => ['nullable', 'array'],
+            'email.subject' => ['required_with:email', 'string', 'max:200'],
+            'email.body' => ['required_with:email', 'string', 'max:10000'],
+        ]);
+
+        return response()->json($this->service->markSent($purchaseOrder, $v['email'] ?? null));
     }
 
     public function recordResponse(RecordVendorResponseRequest $request, PurchaseOrder $purchaseOrder): JsonResponse

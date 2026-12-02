@@ -46,9 +46,10 @@ class ApprovalController extends Controller
             ->whereIn('intent', VendorResponse::NEEDS_DECISION)
             ->whereNull('handled_at')
             ->whereHas('purchaseOrder', fn ($q) => $q->where('status', PurchaseOrderStatus::SENT))
-            ->with(['supplier:supplier_id,name', 'purchaseOrder:id,po_number,total_amount,procurement_request_id', 'purchaseOrder.lines:id,po_id,quantity,unit_price,item_description', 'purchaseOrder.request:id,request_number,total_estimate'])
+            ->with(['supplier:supplier_id,name', 'purchaseOrder:id,po_number,total_amount,expected_delivery,procurement_request_id', 'purchaseOrder.lines:id,po_id,quantity,unit_price,item_description', 'purchaseOrder.request:id,request_number,total_estimate'])
             ->orderBy('received_at')
             ->get();
+        VendorResponse::attachProposedDates($counterOffers);
 
         return response()->json([
             'shortlists' => $shortlists,

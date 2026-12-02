@@ -13,6 +13,7 @@ function describe({ status, data, error }) {
   if (status === 'loading') return { tone: 'neutral', text: 'Checking status…' };
   if (status === 'error') return { tone: 'bad', text: 'Backend offline', title: 'The procurement backend is not reachable from here.' };
   if (!data?.db?.ok) return { tone: 'bad', text: 'DB unreachable' };
+  if (data?.agents?.ok && data.agents.fake) return { tone: 'warn', text: 'DB ok · AI demo mode', title: 'The AI gives canned demo answers (AGENTS_FAKE_LLM=true).' };
   if (data?.agents?.ok) return { tone: 'ok', text: 'DB ok · AI available' };
   return { tone: 'warn', text: 'DB ok · AI unavailable – manual mode' };
 }

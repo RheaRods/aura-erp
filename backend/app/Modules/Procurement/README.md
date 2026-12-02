@@ -9,6 +9,7 @@ The Procurement module: routes, validation, business logic, all calculations, DB
 | `Controllers/` | Thin HTTP controllers that call Services |
 | `Models/` | Eloquent models using the **exact live table and column names** (`docs/schema/*.csv`) |
 | `Services/` | Business logic and calculations: scoring, confidence, thresholds, timeouts, dispatch fallback |
+| `Services/Agents/` | Calls the AI agents, checks their answers again, saves the analysis. Any failure = `AgentsUnavailable` (503) = manual mode |
 | `Requests/` | FormRequest validation, shared by the AI and manual paths |
 | `Jobs/` | Scheduled and queued work: reorder scan, reply timeouts, reminders |
 | `Mail/` | PO emails (sent via the Gmail API) |

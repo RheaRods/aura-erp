@@ -10,11 +10,13 @@ use Illuminate\Support\Facades\DB;
  *
  * There is deliberately no update or delete method here, and the ItemMaster
  * model stays read-only. selling_price, reorder_level and barcode are left
- * empty for the Inventory owner. status is left to the column default
- * ('active'): the live table has no CHECK and no "needs setup" value.
+ * empty for the Inventory owner, who activates the item once it has a price.
+ * (status is free text in the live table: no CHECK, default 'active'.)
  */
 final class ItemMasterWriter
 {
+    public const NEW_ITEM_STATUS = 'inactive';
+
     /** @return int the new product_id */
     public function insertNewItem(string $sku, string $name, ?string $category, ?string $brand, ?string $unitOfMeasure): int
     {
@@ -24,6 +26,7 @@ final class ItemMasterWriter
             'category' => $category,
             'brand' => $brand,
             'unit_of_measure' => $unitOfMeasure,
+            'status' => self::NEW_ITEM_STATUS,
         ], 'product_id');
     }
 }

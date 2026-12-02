@@ -47,7 +47,7 @@ export function Sidebar({ currentRoute, setCurrentRoute, isCollapsed, setIsColla
           </div>
           {!isCollapsed && (
             <div className="leading-tight">
-              <span className="font-bold text-white tracking-wider text-base block">NEXUS ERP</span>
+              <span className="font-bold text-white tracking-wider text-base block">AURA ERP</span>
               <span className="text-xs text-slate-400">Retail Operations</span>
             </div>
           )}

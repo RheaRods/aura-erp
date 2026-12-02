@@ -4,7 +4,7 @@ import procurementApi from '../api/procurementApi';
 /**
  * Polls GET /api/procurement/health.
  * status: 'loading' | 'ok' | 'error' (backend unreachable)
- * data:   { db: { ok }, agents: { ok }, mode: 'ai' | 'manual' }
+ * data:   { db: { ok }, agents: { ok, fake, model }, mode: 'ai' | 'manual' }
  */
 export function useProcurementHealth({ intervalMs = 60000 } = {}) {
   const [state, setState] = useState({ status: 'loading', data: null, error: null });

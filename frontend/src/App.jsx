@@ -22,7 +22,7 @@ import {
 export function App() {
   const [currentRoute, setCurrentRoute] = useState('dashboard');
   const [isCollapsed, setIsCollapsed] = useState(() => {
-    return localStorage.getItem('nexus_sidebar_collapsed') === 'true';
+    return localStorage.getItem('aura_sidebar_collapsed') === 'true';
   });
   const [isMobileOpen, setIsMobileOpen] = useState(false);
   const [toast, setToast] = useState(null);
@@ -35,7 +35,7 @@ export function App() {
   const [usersList, setUsersList] = useState(initialUsers);
 
   useEffect(() => {
-    localStorage.setItem('nexus_sidebar_collapsed', isCollapsed);
+    localStorage.setItem('aura_sidebar_collapsed', isCollapsed);
   }, [isCollapsed]);
 
   const showToast = (message, type = 'success') => {

@@ -87,13 +87,22 @@ Request → manual top 3 → approval → draft PO → mark as sent → vendor r
 
 The results pre-fill the P2 manual top-3 form; the human can still edit. **Exit:** ranking is reproducible and has unit tests.
 
-## P4: Three agents (FastAPI + CrewAI)
+## P4: Three agents (FastAPI + CrewAI): built 2026-12-02
 
-- **Supplier Performance:** history plus review comments → red/green flags with reasons (damage, wrong brand, delays, improving trend, thin data).
-- **Vendor Selection:** code scores plus flags → top 3 with rationale; explains the confidence, never computes it.
-- **Email:** drafts the PO email; classifies replies (`confirm / decline / counter / partial / question`).
-- Laravel → `AGENTS_URL` with `AGENTS_API_TOKEN`. When `AgentsClient::health()` is false, the UI shows "AI unavailable – manual mode" and opens the P2 forms.
-- **All AI output is editable before save.** Records are marked `created_via='ai'` (POs), with a source on the other records.
+Setup: [SETUP.md](SETUP.md). Code: `agents/procurement/`, `backend/app/Modules/Procurement/Services/Agents/`.
+
+- **Who does what:** code computes scores, confidence and prices. Agents add judgment and language. Agents have no DB access: Laravel sends the data, checks the JSON again and saves it.
+- **Supplier Performance Analyst:** green / amber / red flag per supplier with reasons, patterns and data gaps.
+- **Vendor Selection Advisor:** top 3 with a rationale, why the others were left out, and a required reason if it differs from the score order. It only sees suppliers that can supply the item (up to 8), and can only pick from those.
+- **Email Assistant:** drafts the PO email (the order details are filled in by code) and reads a pasted supplier reply.
+- **Invented facts:** a sentence with a number or link that isn't in the data is dropped. Unknown suppliers, extra fields or a wrong format reject the whole answer.
+- **Supplier replies are untrusted:** text that gives instructions to the software is never sent to the model and goes to a manager. So does anything unclear, below 0.7 confidence, or that doesn't match the order. A buyer can't record a reply the AI marked for review.
+- **Manual mode:** agents down, slow (30 s), refused or invalid → "AI unavailable – manual mode", and the P2 forms work as before.
+- **Saved, not repeated:** one `vendor_ai_scores` row per candidate per run (code scores in the columns; inputs, outputs, model and time in `evidence`), plus `audit_log`. The AI only runs when someone clicks "Run AI analysis"; a saved answer shows by itself. If scores or prices change it is marked out of date, and "Re-run AI" refreshes it.
+- **`created_via` / shortlist `source`** are `ai` only if the AI top 3 was saved unchanged. The manager still approves.
+- **Decision timeline** on each request, from `audit_log`: code score → AI flags → AI pick → approval → PO → reply → delivery.
+- **Another delivery date** is a counter-offer (with or without a price). When the manager accepts it, `purchase_orders.expected_delivery` changes, audited with the old and new date. On-time delivery is then measured against the new date. `vendor_responses` has no date column, so the proposed date is kept in the `VENDOR_REPLIED` audit entry.
+- **Not built:** a multi-item PO's reply can't be matched to a line (it goes to review).
 
 ## P5: Email, links and timeouts
 
@@ -124,9 +133,9 @@ The app-wide login is a teammate's module (Sanctum token auth on **`users`**, pe
 - **Duplicate check first:** same name + brand + unit (ignoring case and outer spaces) links the request to the existing product instead of inserting.
 - **Insert-only:** `ItemMasterWriter` has one insert method and no update or delete, like `SupplierOrderHistoryWriter`. The action is audited on the request as `ITEM_MASTER_ADDED` or `ITEM_MASTER_LINKED`.
 - Name, category, brand and unit come from the request. The **SKU** is the next `BB-<number>`, the format of 50 of the 58 existing rows.
-- **Status** is the column default `active`: the live table has no CHECK on status and no "needs setup" value. The confirm screen says so.
+- **Status** is `inactive`, with the note "Activate after selling price is set". The live column is free text (varchar(50), no CHECK, trigger or policy; checked 2026-12-02), so it accepts the value although all 58 existing rows are `active`. An inactive item can't be reordered in procurement until it's activated.
 - Then `product_id` is set on the request and its PO lines, and the receipts recorded so far are written to `supplier_order_history`. Later receipts write their own row. Until the confirm, receipts are audited as `SUPPLIER_HISTORY_SKIPPED`.
-- **The Inventory owner completes the item:** selling price, reorder level and barcode are left empty. Procurement shows "Selling price not set" until the price is there.
+- **The Inventory owner completes the item:** selling price, reorder level and barcode are left empty, and the owner sets the status to `active` afterwards. Procurement shows "Selling price not set" until the price is there.
 
 ## Open decisions
 
@@ -135,6 +144,9 @@ The app-wide login is a teammate's module (Sanctum token auth on **`users`**, pe
 3. Tanvi's confirmation of the foreign keys from `procurement_requests` into her forecast tables.
 4. Stock source for the reorder fallback (inventory owner).
 5. Login: Sanctum on `users`, and the user-column strategy.
-6. `approval_thresholds` has two active `manager` rows (50,000 and 1,000,000). The code uses the higher one.
+6. Inventory owner: is `inactive` the right word for "not set up yet" in `item_master.status`, and do the other modules (e.g. POS) hide inactive items? No existing row uses it yet.
+7. Store owner: the full delivery address for PO emails (`PROCUREMENT_EMAIL_STORE_ADDRESS`; now "Varca, Salcete, Goa, India").
+8. Team: is it OK to send supplier names, prices and staff review comments to the chosen AI provider? (What is sent: SETUP.md.)
+9. `approval_thresholds` has two active `manager` rows (50,000 and 1,000,000). The code uses the higher one.
 
 Settled: P1, P2a, the old-data cleanup and the supermarket seed are applied (verified 2026-12-02). `enforce_po_approval_before_send` is on `purchase_orders` and only needs `approved_by` before draft → sent.

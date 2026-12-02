@@ -53,7 +53,7 @@ class CandidateFactsRepository
             ->join('purchase_orders as po', 'po.id', '=', 'g.po_id')
             ->join('po_lines as l', 'l.id', '=', 'g.po_line_id')
             ->whereIn('po.supplier_id', $ids)
-            ->get(['po.supplier_id', 'l.product_id', 'g.condition', 'g.damaged_qty', 'g.quantity_received', 'g.wrong_brand', 'g.rating'])
+            ->get(['po.supplier_id', 'l.product_id', 'g.condition', 'g.damaged_qty', 'g.quantity_received', 'g.wrong_brand', 'g.rating', 'g.received_date', 'g.review_comments'])
             ->groupBy('supplier_id');
 
         $facts = [];
@@ -90,6 +90,8 @@ class CandidateFactsRepository
                     'quantity_received' => (float) $g->quantity_received,
                     'wrong_brand' => (bool) $g->wrong_brand,
                     'rating' => $g->rating !== null ? (int) $g->rating : null,
+                    'received_date' => $g->received_date,
+                    'review_comments' => $g->review_comments,
                 ])->values()->all(),
                 excluded: in_array($id, $excludedSupplierIds, true),
                 matchedOn: $cat['matched_on'] ?? null,
