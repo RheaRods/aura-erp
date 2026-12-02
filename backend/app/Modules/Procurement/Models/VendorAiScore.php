@@ -6,7 +6,11 @@ use Illuminate\Database\Eloquent\Concerns\HasUuids;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
-/** vendor_ai_scores (live, legacy scoring output). vendor_id -> vendors.id. */
+/**
+ * vendor_ai_scores. One row per candidate per AI run (see AiAnalysisService):
+ * code scores 0..1 in the columns, inputs / outputs / model in evidence.
+ * Uses supplier_id; vendor_id -> vendors.id is legacy and stays NULL.
+ */
 class VendorAiScore extends Model
 {
     use HasUuids;
@@ -18,7 +22,7 @@ class VendorAiScore extends Model
     public $incrementing = false;
 
     protected $fillable = [
-        'request_id', 'vendor_id', 'price_score', 'delivery_score', 'reliability_score',
+        'request_id', 'vendor_id', 'supplier_id', 'price_score', 'delivery_score', 'reliability_score',
         'risk_score', 'performance_score', 'dimensions_scored', 'composite_score',
         'confidence', 'evidence', 'rank', 'evaluated_at',
     ];
@@ -34,6 +38,7 @@ class VendorAiScore extends Model
         'confidence' => 'float',
         'evidence' => 'array',
         'rank' => 'integer',
+        'supplier_id' => 'integer',
         'evaluated_at' => 'datetime',
     ];
 

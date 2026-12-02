@@ -3,7 +3,7 @@
 namespace App\Modules\Procurement;
 
 use App\Modules\Procurement\Middleware\ResolveActingUser;
-use App\Modules\Procurement\Services\AgentsClient;
+use App\Modules\Procurement\Services\Agents\AgentsClient;
 use App\Modules\Procurement\Support\ActingUser;
 use Illuminate\Console\Events\CommandStarting;
 use Illuminate\Routing\Router;

@@ -20,8 +20,9 @@ class ScoringService
     {
         $type = CandidateFactsRepository::requestType($request);
         $excluded = $this->requests->excludedSupplierIds($request);
+        $facts = $this->facts->forRequest($request, $excluded);
         $candidates = SupplierScorer::fromConfig()->score(
-            $this->facts->forRequest($request, $excluded),
+            $facts,
             $type,
             $request->product_id,
         );
@@ -32,6 +33,7 @@ class ScoringService
             'request_type' => $type,
             'excluded_supplier_ids' => $excluded,
             'candidates' => $candidates,
+            'facts' => array_column($facts, null, 'supplierId'), // raw history, for the AI agents
             'suggested_top3' => SupplierScorer::suggest($candidates, (float) $cfg['min_confidence'], (int) $cfg['size']),
             'needs_discovery' => $type === 'new_item' && $candidates === [],
         ];

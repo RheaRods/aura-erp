@@ -3,7 +3,7 @@
 namespace App\Modules\Procurement\Controllers;
 
 use App\Http\Controllers\Controller;
-use App\Modules\Procurement\Services\AgentsClient;
+use App\Modules\Procurement\Services\Agents\AgentsClient;
 use App\Modules\Procurement\Support\ActingUser;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Support\Facades\DB;
@@ -16,13 +16,13 @@ class HealthController extends Controller
     public function __invoke(AgentsClient $agents, ActingUser $actingUser): JsonResponse
     {
         $db = $this->checkDatabase();
-        $aiAvailable = $agents->health();
+        $ai = $agents->status();
 
         return response()->json([
             'db' => $db,
-            'agents' => ['ok' => $aiAvailable],
+            'agents' => $ai, // ok, fake (demo answers), model
             // UI: "AI available" vs "AI unavailable – manual mode"
-            'mode' => $aiAvailable ? 'ai' : 'manual',
+            'mode' => $ai['ok'] ? 'ai' : 'manual',
             'acting_user' => $actingUser->toArray(),
         ]);
     }

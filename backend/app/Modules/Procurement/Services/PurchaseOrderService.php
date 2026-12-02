@@ -9,6 +9,7 @@ use App\Modules\Procurement\Models\ProcurementRequest;
 use App\Modules\Procurement\Models\ProcurementShortlist;
 use App\Modules\Procurement\Models\PurchaseOrder;
 use App\Modules\Procurement\Models\VendorResponse;
+use App\Modules\Procurement\Services\Agents\AiEmailService;
 use App\Modules\Procurement\Support\ActingUser;
 use App\Modules\Procurement\Support\ApprovalRules;
 use App\Modules\Procurement\Support\BusinessHours;
@@ -30,6 +31,7 @@ class PurchaseOrderService
         private readonly ApprovalRules $rules,
         private readonly NumberGenerator $numbers,
         private readonly AuditLogger $audit,
+        private readonly AiEmailService $ai,
     ) {}
 
     // ------------------------------------------------------------------ draft
@@ -62,7 +64,7 @@ class PurchaseOrderService
             'created_by' => $this->actingUser->id(),
             'approved_by' => $approvedBy,
             'approved_at' => $approvedBy ? $approvedAt : null,
-            'created_via' => 'manual',
+            'created_via' => $row->source, // 'ai' when the AI top 3 was saved unchanged
             'vendor_confirmation_status' => 'pending',
         ]);
 
@@ -170,14 +172,18 @@ class PurchaseOrderService
 
     // ------------------------------------------------------------------- send
 
-    /** "Mark as sent" (P2: sent outside the system). Starts the reply clock. */
-    public function markSent(PurchaseOrder $po): array
+    /**
+     * "Mark as sent" (sent outside the system until P5). Starts the reply clock.
+     * $email: {subject, body} as finally edited, kept in the audit trail.
+     */
+    public function markSent(PurchaseOrder $po, ?array $email = null): array
     {
         $this->rules->requireRole('buyer', 'manager', 'admin');
 
-        return DB::transaction(function () use ($po) {
+        return DB::transaction(function () use ($po, $email) {
             $po = $this->lock($po);
             $this->assertStatus($po, [S::DRAFT, S::APPROVED]);
+            $draft = $email ? $this->ai->latestDraft($po) : null;
             if (! $po->approved_by) {
                 throw new ProcurementException("{$po->po_number} has to be approved before it can be sent.");
             }
@@ -211,7 +217,11 @@ class PurchaseOrderService
             $this->audit->log('PO_SENT', 'purchase_order', $po->id, ['status' => S::DRAFT], [
                 'status' => S::SENT, 'channel' => 'outside_system', 'attempt_id' => $attempt->id,
                 'priority' => $priority, 'reply_window_business_hours' => $hours, 'deadline_at' => $deadline->toIso8601String(),
-            ]);
+            ] + ($email ? ['email' => $email + ['written_by' => match (true) {
+                ! $draft => 'person',
+                $draft['subject'] === $email['subject'] && $draft['body'] === $email['body'] => 'ai',
+                default => 'ai_edited',
+            }]] : []));
 
             return ['purchase_order' => $po->fresh(['lines']), 'attempt' => $attempt];
         });
@@ -219,7 +229,10 @@ class PurchaseOrderService
 
     // ---------------------------------------------------------------- replies
 
-    /** Record the supplier's reply (entered by hand in P2). */
+    /**
+     * Record the supplier's reply. The form may have been filled from an AI
+     * reading (ai_classification_id); if that one needs review, a manager records it.
+     */
     public function recordResponse(PurchaseOrder $po, array $data): array
     {
         $this->rules->requireRole('buyer', 'manager', 'admin');
@@ -229,6 +242,10 @@ class PurchaseOrderService
             $this->assertStatus($po, [S::SENT]);
             $attempt = $this->openAttempt($po);
             $intent = $data['intent'];
+            $read = isset($data['ai_classification_id']) ? $this->ai->classification($po, $data['ai_classification_id']) : null;
+            if ($read['needs_review'] ?? false) {
+                $this->rules->requireRole(...ApprovalRules::APPROVER_ROLES);
+            }
 
             if ($intent === 'partial' && (float) $data['counter_qty'] >= (float) $po->lines->sum('quantity')) {
                 throw new ProcurementException('A partial quantity must be less than the ordered quantity.');
@@ -243,6 +260,7 @@ class PurchaseOrderService
                 'intent' => $intent,
                 'counter_price' => $intent === 'counter' ? $data['counter_price'] : null,
                 'counter_qty' => $intent === 'partial' ? $data['counter_qty'] : null,
+                'confidence' => $read['confidence'] ?? null, // the AI's, if it read the reply
                 'handled_by' => $needsDecision ? null : $this->actingUser->id(),
                 'handled_at' => $needsDecision ? null : now(),
                 'received_at' => now(),
@@ -252,6 +270,8 @@ class PurchaseOrderService
                 'response_id' => $response->id, 'intent' => $intent, 'channel' => $response->channel,
                 'counter_price' => $response->counter_price, 'counter_qty' => $response->counter_qty,
                 'needs_manager_decision' => $needsDecision,
+                'ai_classification_id' => $data['ai_classification_id'] ?? null,
+                'ai_intent' => $read['intent'] ?? null,
             ]);
 
             $next = null;

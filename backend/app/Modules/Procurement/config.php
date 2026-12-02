@@ -116,7 +116,14 @@ return [
     'agents' => [
         'url' => env('AGENTS_URL', 'http://127.0.0.1:8001'),
         'token' => env('AGENTS_API_TOKEN'),
-        'timeout_seconds' => 3,
+        'health_timeout_seconds' => 3,
+        'call_timeout_seconds' => 30,
+    ],
+
+    // Names used in purchase order emails.
+    'email' => [
+        'store_name' => env('PROCUREMENT_EMAIL_STORE_NAME', 'AURA Supermarket'),
+        'store_address' => env('PROCUREMENT_EMAIL_STORE_ADDRESS', 'Varca, Salcete, Goa, India'),
     ],
 
     'suppliers' => [

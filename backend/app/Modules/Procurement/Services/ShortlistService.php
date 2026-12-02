@@ -5,6 +5,7 @@ namespace App\Modules\Procurement\Services;
 use App\Modules\Procurement\Models\ProcurementRequest;
 use App\Modules\Procurement\Models\ProcurementShortlist;
 use App\Modules\Procurement\Models\Supplier;
+use App\Modules\Procurement\Services\Agents\AiAnalysisService;
 use App\Modules\Procurement\Services\Scoring\ScoringService;
 use App\Modules\Procurement\Support\ActingUser;
 use App\Modules\Procurement\Support\ApprovalRules;
@@ -14,7 +15,7 @@ use Illuminate\Support\Facades\DB;
 /**
  * Manual top 3 (flow steps 2–7, by hand in P2): candidate suppliers for a
  * request, the manager's ranked pick, and the single approve / reject.
- * The AI path (P3/P4) will pre-fill the same save() call.
+ * The AI top 3 only pre-fills the same save() call.
  */
 class ShortlistService
 {
@@ -25,6 +26,7 @@ class ShortlistService
         private readonly PurchaseOrderService $orders,
         private readonly AuditLogger $audit,
         private readonly ScoringService $scoring,
+        private readonly AiAnalysisService $ai,
     ) {}
 
     /**
@@ -52,6 +54,7 @@ class ShortlistService
             'candidates' => $candidates,
             'suggested_top3' => $ranking['suggested_top3'],
             'needs_discovery' => $ranking['needs_discovery'],
+            'ai' => $this->ai->latest($request, $ranking), // saved analysis, never a live LLM call
             'shortlist' => $request->shortlist()->with('supplier:supplier_id,name,city')->get(),
         ];
     }
@@ -59,12 +62,13 @@ class ShortlistService
     /**
      * Save the manager's ranked pick (1–3 suppliers), replacing any earlier
      * unapproved pick. items: [{supplier_id, rank, notes?, unit_price?}]
+     * $fromAi: the form was filled with the AI top 3 (it may have been edited since).
      */
-    public function save(ProcurementRequest $request, array $items): array
+    public function save(ProcurementRequest $request, array $items, bool $fromAi = false): array
     {
         $this->rules->requireRole(...ApprovalRules::APPROVER_ROLES);
 
-        return DB::transaction(function () use ($request, $items) {
+        return DB::transaction(function () use ($request, $items, $fromAi) {
             $request = ProcurementRequest::query()->lockForUpdate()->findOrFail($request->id);
             $this->assertOpenForShortlist($request);
 
@@ -81,7 +85,16 @@ class ShortlistService
             ProcurementShortlist::query()->where('request_id', $request->id)->delete();
 
             // Snapshot the server-side P3 scores at pick time (never trust client scores).
-            $scored = collect($this->scoring->rank($request)['candidates'])->keyBy('supplier_id');
+            $ranking = $this->scoring->rank($request);
+            $scored = collect($ranking['candidates'])->keyBy('supplier_id');
+            $this->ai->logCodeScores($request, $ranking);
+
+            // 'ai' only if the saved order really is the AI's current top 3.
+            $aiRun = $fromAi ? $this->ai->latest($request, $ranking) : null;
+            $order = array_column($items, 'supplier_id', 'rank');
+            ksort($order);
+            $isAiTop3 = $aiRun && ! $aiRun['stale'] && array_map('intval', array_values($order)) === array_column($aiRun['picks'], 'supplier_id');
+            $source = $isAiTop3 ? 'ai' : 'manual';
 
             $saved = [];
             foreach ($items as $item) {
@@ -99,7 +112,7 @@ class ShortlistService
                     'request_id' => $request->id,
                     'supplier_id' => $supplierId,
                     'rank' => (int) $item['rank'],
-                    'source' => 'manual',
+                    'source' => $source,
                     'status' => 'proposed',
                     'notes' => $item['notes'] ?? null,
                     'created_by' => $this->actingUser->id(),
@@ -117,7 +130,9 @@ class ShortlistService
             }
 
             $this->audit->log('SHORTLIST_SAVED', 'procurement_request', $request->id, $old ? ['shortlist' => $old] : null, [
-                'source' => 'manual',
+                'source' => $source,
+                'ai' => $aiRun ? ($isAiTop3 ? 'unchanged' : 'edited') : null,
+                'ai_run_id' => $aiRun['run_id'] ?? null,
                 'shortlist' => array_map(fn ($s) => ['rank' => $s->rank, 'supplier_id' => $s->supplier_id, 'supplier' => $names[$s->supplier_id], 'unit_price' => $s->scores['unit_price']], $saved),
             ]);
 
