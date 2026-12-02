@@ -16,7 +16,7 @@ export default function RequestsTab() {
   const [creating, setCreating] = useState(false);
   const [prefill, setPrefill] = useState(null); // forecast row being turned into a request
 
-  const list = useApi(opts => procurementApi.listRequests({ status: status || undefined, per_page: 50 }, opts), [status]);
+  const list = useApi(opts => procurementApi.listRequests({ status: status || undefined, per_page: 50 }, opts), [status], { live: true });
   const rows = list.data?.data ?? [];
   const forecast = useApi(opts => procurementApi.listForecastItems(opts), []);
   const openForm = row => {

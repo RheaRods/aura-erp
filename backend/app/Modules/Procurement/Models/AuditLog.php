@@ -40,4 +40,13 @@ class AuditLog extends Model
         static::updating(fn () => throw new \LogicException('audit_log rows are append-only.'));
         static::deleting(fn () => throw new \LogicException('audit_log rows are append-only.'));
     }
+
+    /** Dispatch attempts that were emailed from here (there is no column for it). */
+    public static function emailedAttemptIds(iterable $poIds): array
+    {
+        return self::query()->whereIn('entity_id', $poIds)->where('action', 'PO_SENT')->get(['new_values'])
+            ->filter(fn ($a) => ($a->new_values['channel'] ?? null) === 'email')
+            ->map(fn ($a) => $a->new_values['attempt_id'])
+            ->values()->all();
+    }
 }

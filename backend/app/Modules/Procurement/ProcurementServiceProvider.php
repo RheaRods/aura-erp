@@ -2,10 +2,13 @@
 
 namespace App\Modules\Procurement;
 
+use App\Modules\Procurement\Console\CheckReplies;
+use App\Modules\Procurement\Controllers\SupplierReplyController;
 use App\Modules\Procurement\Middleware\ResolveActingUser;
 use App\Modules\Procurement\Services\Agents\AgentsClient;
 use App\Modules\Procurement\Support\ActingUser;
 use Illuminate\Console\Events\CommandStarting;
+use Illuminate\Console\Scheduling\Schedule;
 use Illuminate\Routing\Router;
 use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Route;
@@ -31,6 +34,25 @@ class ProcurementServiceProvider extends ServiceProvider
             ->middleware(['api', 'procurement.acting-user'])
             ->name('procurement.')
             ->group(__DIR__.'/routes.php');
+
+        // Public: opened by suppliers from the order email. The signature is the credential.
+        Route::middleware(['throttle:30,1', 'signed:relative'])
+            ->prefix('supplier-reply/{attempt}/{intent}')
+            ->whereUuid('attempt')->whereIn('intent', ['confirm', 'decline'])
+            ->name('procurement.supplier-reply.')
+            ->group(function () {
+                Route::get('/', [SupplierReplyController::class, 'show'])->name('show');
+                Route::post('/', [SupplierReplyController::class, 'store'])->name('store');
+            });
+        $this->loadViewsFrom(__DIR__.'/Views', 'procurement');
+
+        if ($this->app->runningInConsole()) {
+            $this->commands([CheckReplies::class]);
+            $this->callAfterResolving(Schedule::class, function (Schedule $schedule) {
+                $schedule->command(CheckReplies::class)->everyFiveMinutes()->withoutOverlapping(10)
+                    ->when(fn () => config('procurement.automation'));
+            });
+        }
 
         // Module migrations are proposals for the shared Supabase DB. Never
         // run them against it; the DB owner applies schema changes.

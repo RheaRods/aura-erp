@@ -1,12 +1,26 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 
+const REFRESH_MS = 20000;
+
+const loaded = data => ({ data, loading: false, error: null, offline: false });
+// Same data: keep the same object, so nothing on screen resets.
+const merge = data => s =>
+  !s.error && !s.loading && JSON.stringify(s.data) === JSON.stringify(data) ? s : loaded(data);
+
 /**
  * Load data from procurementApi. `fetcher` receives { signal }.
  * Re-runs when `deps` change; reload() re-runs on demand.
+ * Opened before? The last answer shows at once and is updated quietly.
+ * live: also refresh quietly every 20 s and on coming back to the tab, so
+ * changes made elsewhere (a supplier's click) show up. true, or data => bool.
  */
-export function useApi(fetcher, deps = [], { enabled = true } = {}) {
-  const [state, setState] = useState({ data: null, loading: enabled, error: null, offline: false });
+export function useApi(fetcher, deps = [], { enabled = true, live = false } = {}) {
+  const [state, setState] = useState(() => {
+    const last = enabled ? fetcher({ peek: true }) : undefined;
+    return last !== undefined ? loaded(last) : { data: null, loading: enabled, error: null, offline: false };
+  });
   const [key, setKey] = useState(0);
+  const shownKey = useRef(0);
   const fetcherRef = useRef(fetcher);
   fetcherRef.current = fetcher;
 
@@ -16,17 +30,50 @@ export function useApi(fetcher, deps = [], { enabled = true } = {}) {
       return undefined;
     }
     const controller = new AbortController();
-    setState(s => ({ ...s, loading: true, error: null }));
+    const reloading = shownKey.current !== key; // asked for by reload(): show that it is loading
+    shownKey.current = key;
+    const last = reloading ? undefined : fetcherRef.current({ peek: true });
+    setState(last !== undefined ? merge(last) : s => ({ ...s, loading: true, error: null }));
     fetcherRef
       .current({ signal: controller.signal })
-      .then(data => setState({ data, loading: false, error: null, offline: false }))
+      .then(data => setState(merge(data)))
       .catch(err => {
-        if (err.name === 'AbortError') return;
+        if (controller.signal.aborted) return;
         setState({ data: null, loading: false, error: err.message, offline: Boolean(err.isOffline) });
       });
     return () => controller.abort();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [...deps, key, enabled]);
+
+  const isLive = enabled && !state.loading && Boolean(typeof live === 'function' ? state.data && live(state.data) : live);
+  useEffect(() => {
+    if (!isLive) return undefined;
+    const controller = new AbortController(); // a normal load cancels a quiet one
+    let busy = false;
+    const refresh = async () => {
+      if (busy || document.hidden) return;
+      busy = true;
+      try {
+        const data = await fetcherRef.current({ signal: controller.signal });
+        if (controller.signal.aborted) return;
+        setState(merge(data));
+      } catch {
+        // Keep what is on screen; the next try may work.
+      } finally {
+        busy = false;
+      }
+    };
+    const timer = setInterval(refresh, REFRESH_MS);
+    document.addEventListener('visibilitychange', refresh);
+    window.addEventListener('focus', refresh);
+    return () => {
+      controller.abort();
+      clearInterval(timer);
+      document.removeEventListener('visibilitychange', refresh);
+      window.removeEventListener('focus', refresh);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [...deps, key, isLive]);
 
   const reload = useCallback(() => setKey(k => k + 1), []);
   return { ...state, reload };

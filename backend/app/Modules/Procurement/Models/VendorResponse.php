@@ -2,6 +2,7 @@
 
 namespace App\Modules\Procurement\Models;
 
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Concerns\HasUuids;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
@@ -55,6 +56,12 @@ class VendorResponse extends Model
     {
         $dates = $responses->isEmpty() ? [] : self::proposedDates($responses->pluck('po_id')->unique());
         $responses->each(fn (self $r) => $r->setAttribute('new_delivery_date', $dates[$r->id] ?? null));
+    }
+
+    /** Counter-offers and partial quantities a manager hasn't decided on. */
+    public function scopeAwaitingDecision(Builder $query): void
+    {
+        $query->whereIn('intent', self::NEEDS_DECISION)->whereNull('handled_at');
     }
 
     public function purchaseOrder(): BelongsTo

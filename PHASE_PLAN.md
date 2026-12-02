@@ -104,13 +104,18 @@ Setup: [SETUP.md](SETUP.md). Code: `agents/procurement/`, `backend/app/Modules/P
 - **Another delivery date** is a counter-offer (with or without a price). When the manager accepts it, `purchase_orders.expected_delivery` changes, audited with the old and new date. On-time delivery is then measured against the new date. `vendor_responses` has no date column, so the proposed date is kept in the `VENDOR_REPLIED` audit entry.
 - **Not built:** a multi-item PO's reply can't be matched to a line (it goes to review).
 
-## P5: Email, links and timeouts
+## P5: Email, links and timeouts: built 2026-12-03
 
-- **Gmail API** send from the store account, with **signed Laravel Confirm / Decline links** (and dispatch / out-for-delivery links later).
-- Typed replies are classified by the Email agent; counter-offer or partial qty escalate to the manager (`vendor_responses`).
-- **Business-hours timeouts**, 9 AM–8 PM configurable: Urgent 1 h, High 2 h, Normal 3 h, Low 6 h (finding 10). Reminder at the halfway point; no reply = decline.
-- **Auto-fallback** to #2 / #3 only if the total is within `approval_thresholds` **and** ≤10% above the approved amount; otherwise manager re-approval.
-- **Rediscovery after 3 declines:** exclude those suppliers, re-run candidates and scoring, new top 3, back to approval.
+Setup: [SETUP.md](SETUP.md) → Emailing suppliers. Code: `SupplierMailer`, `ReplyMonitor`, `SupplierReplyController`, `procurement:check-replies`.
+
+- **Sending:** Gmail over SMTP with an app password (not the Gmail API). "Send email" in the order panel uses the AI draft, the standard text or your own. If the email fails, the order stays unsent.
+- **Who gets it:** while `PROCUREMENT_MAIL_REDIRECT_TO` is set, always that test inbox. Suppliers only if it is empty **and** `PROCUREMENT_MAIL_TO_SUPPLIERS=true`.
+- **Confirm / Decline links:** signed, valid 30 days. Opening one only shows the order; the button on the page answers, because mail scanners open links too. Logged with no staff user (`channel = button`).
+- **Deadlines** (`PROCUREMENT_AUTOMATION=true` + `php artisan schedule:work`, every 5 minutes, business hours only): a reminder halfway, then no reply = declined. Only for orders emailed from here, and never once any reply is recorded. Phone orders are still timed out by hand.
+- **Fallback:** the next supplier's order is approved automatically within the limit and ≤10% above the approved amount (P2 rule). After an automatic timeout or a decline through the link it is also emailed; otherwise it waits for a person.
+- **After the top 3 all decline:** the request goes back to Vendor Ranking without those suppliers (P2).
+- **Not built:** reading replies from the Gmail inbox. Staff paste a typed reply and use "Classify with AI" (P4). Dispatch / out-for-delivery links.
+- **Needs hosting:** the links only work where the supplier can reach the backend. On localhost they open only on that computer.
 
 ## P6: Realtime, timeline, matching, cleanup
 

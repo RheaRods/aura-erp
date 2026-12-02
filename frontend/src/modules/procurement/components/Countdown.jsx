@@ -3,8 +3,8 @@ import { Clock } from 'lucide-react';
 import { countdown, dateTime } from '../utils/format';
 
 /**
- * Live countdown to a reply deadline (ticks every 30 s). Display only:
- * nothing happens automatically at zero until the P5 scheduler exists.
+ * Live countdown to a reply deadline (ticks every 30 s). Display only: the
+ * backend scheduler acts on deadlines (procurement:check-replies).
  */
 export default function Countdown({ deadline, compact = false }) {
   const [now, setNow] = useState(Date.now());

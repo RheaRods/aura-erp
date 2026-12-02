@@ -4,7 +4,7 @@ import { useApi } from '../../hooks/useApi';
 import { Card, Table, StatusBadge, LoadState, inputClass } from '../../components/ui';
 import PurchaseOrderDrawer from '../../components/PurchaseOrderDrawer';
 import Countdown from '../../components/Countdown';
-import { date, inr } from '../../utils/format';
+import { inr } from '../../utils/format';
 
 const STATUSES = ['', 'draft', 'pending_approval', 'approved', 'sent', 'confirmed', 'declined', 'cancelled'];
 
@@ -15,6 +15,7 @@ export default function PurchaseOrdersTab() {
   const list = useApi(
     opts => procurementApi.listPurchaseOrders(status ? { status } : { stage: 'orders' }, opts),
     [status],
+    { live: true },
   );
   const rows = list.data?.data ?? [];
 
@@ -26,7 +27,7 @@ export default function PurchaseOrdersTab() {
     {
       key: 'reply', label: 'Reply by', render: r => {
         const open = (r.dispatch_attempts || []).find(a => a.outcome === 'pending');
-        return r.status === 'sent' && open ? <Countdown deadline={open.deadline_at} compact /> : <span className="text-slate-400">{date(r.expected_delivery)}</span>;
+        return r.status === 'sent' && open ? <Countdown deadline={open.deadline_at} compact /> : <span className="text-slate-400">—</span>;
       },
     },
     {

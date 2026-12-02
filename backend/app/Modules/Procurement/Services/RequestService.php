@@ -51,12 +51,18 @@ class RequestService
             'purchaseOrders.vendorResponses',
         ]);
 
-        $excluded = $this->excludedSupplierIds($request);
+        // Same rule as excludedSupplierIds(), from the rows loaded above.
+        $excluded = $request->purchaseOrders->flatMap->dispatchAttempts
+            ->whereIn('outcome', ['declined', 'timeout'])
+            ->map(fn ($a) => (int) $a->supplier_id)->unique()->values()->all();
+        $names = DB::table('user_profiles')
+            ->whereIn('id', array_filter([$request->requested_by, $request->approved_by]))
+            ->pluck('full_name', 'id');
 
         return [
             'request' => $request,
-            'requested_by_name' => $this->userName($request->requested_by),
-            'approved_by_name' => $this->userName($request->approved_by),
+            'requested_by_name' => $names[$request->requested_by] ?? null,
+            'approved_by_name' => $names[$request->approved_by] ?? null,
             'excluded_supplier_ids' => $excluded,
             // All approved suppliers declined / timed out: a new top 3 is needed.
             'needs_rediscovery' => $request->status === 'pending' && $excluded !== [],
@@ -154,10 +160,5 @@ class RequestService
             ->map(fn ($id) => (int) $id)
             ->values()
             ->all();
-    }
-
-    private function userName(?string $id): ?string
-    {
-        return $id ? DB::table('user_profiles')->where('id', $id)->value('full_name') : null;
     }
 }

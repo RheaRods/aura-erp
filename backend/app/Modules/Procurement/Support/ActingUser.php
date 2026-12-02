@@ -50,6 +50,12 @@ final class ActingUser
         return new self($id, $role, null);
     }
 
+    /** Nobody on the staff: the supplier (email link) or the scheduler. Has no role; logged with user_id NULL. */
+    public static function system(): self
+    {
+        return new self(null, null, 'This is an automatic step, not a staff action.');
+    }
+
     public function isConfigured(): bool
     {
         return $this->problem === null;

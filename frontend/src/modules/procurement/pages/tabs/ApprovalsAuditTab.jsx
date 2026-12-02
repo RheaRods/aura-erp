@@ -9,7 +9,7 @@ const ENTITY_TYPES = ['', 'procurement_request', 'purchase_order', 'goods_receip
 
 /** Approvals (top 3, fallback POs, counter-offers) + the procurement audit trail. */
 export default function ApprovalsAuditTab() {
-  const approvals = useApi(opts => procurementApi.listApprovals(opts), []);
+  const approvals = useApi(opts => procurementApi.listApprovals(opts), [], { live: true });
   const a = approvals.data;
   const [auditKey, setAuditKey] = useState(0);
   const changed = () => { approvals.reload(); setAuditKey(k => k + 1); };

@@ -21,10 +21,12 @@ export function useProcurementHealth({ intervalMs = 60000 } = {}) {
 
   useEffect(() => {
     const controller = new AbortController();
-    check(controller.signal);
+    // After the open tab has asked for its data: the dev backend answers one request at a time.
+    const first = setTimeout(() => check(controller.signal), 0);
     const id = setInterval(() => check(controller.signal), intervalMs);
     return () => {
       controller.abort();
+      clearTimeout(first);
       clearInterval(id);
     };
   }, [check, intervalMs]);

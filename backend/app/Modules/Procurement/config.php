@@ -68,7 +68,7 @@ return [
     'scoring' => [
         // The store, for distance (haversine). Varca, Goa.
         'store' => [
-            'name' => env('PROCUREMENT_STORE_NAME', 'AURA Supermarket, Varca'),
+            'name' => env('PROCUREMENT_STORE_NAME', 'Varca Mart, Varca'),
             'lat' => (float) env('PROCUREMENT_STORE_LAT', 15.2320),
             'lng' => (float) env('PROCUREMENT_STORE_LNG', 73.9437),
         ],
@@ -122,9 +122,26 @@ return [
 
     // Names used in purchase order emails.
     'email' => [
-        'store_name' => env('PROCUREMENT_EMAIL_STORE_NAME', 'AURA Supermarket'),
+        'store_name' => env('PROCUREMENT_EMAIL_STORE_NAME', 'Varca Mart'),
         'store_address' => env('PROCUREMENT_EMAIL_STORE_ADDRESS', 'Varca, Salcete, Goa, India'),
     ],
+
+    /*
+    | Emailing suppliers (P5), see Services/SupplierMailer. While redirect_to is
+    | set, every email goes to that test inbox. Real suppliers are only emailed
+    | when it is empty AND to_suppliers is true.
+    | link_base_url: where the supplier's browser can reach this backend.
+    */
+    'mail' => [
+        'redirect_to' => env('PROCUREMENT_MAIL_REDIRECT_TO'),
+        'to_suppliers' => (bool) env('PROCUREMENT_MAIL_TO_SUPPLIERS', false),
+        'link_base_url' => env('PROCUREMENT_LINK_BASE_URL') ?: env('APP_URL', 'http://localhost:8000'),
+    ],
+
+    // Automatic steps (P5), only for orders emailed from here: reminder halfway,
+    // next supplier when the time is up or the supplier declines through the link.
+    // Turn it on for ONE backend per database, and run `php artisan schedule:work`.
+    'automation' => (bool) env('PROCUREMENT_AUTOMATION', false),
 
     'suppliers' => [
         'per_page_default' => 25,

@@ -27,6 +27,8 @@ class RequestTimeline
         'PO_REJECTED' => 'Purchase order rejected',
         'AI_EMAIL_DRAFTED' => 'AI drafted the email',
         'PO_SENT' => 'Purchase order sent',
+        'PO_REMINDER_SENT' => 'Reminder emailed to the supplier',
+        'PO_EMAIL_FAILED' => 'Email to the next supplier failed',
         'AI_REPLY_CLASSIFIED' => "AI read the supplier's reply",
         'VENDOR_REPLIED' => 'Supplier replied',
         'COUNTER_ACCEPTED' => "Supplier's offer accepted",
@@ -64,6 +66,8 @@ class RequestTimeline
                 $by = match (true) {
                     ($v['decided_by'] ?? null) === 'ai' => 'ai',
                     in_array($a->action, self::BY_CODE, true) => 'code',
+                    ($v['decided_by'] ?? null) === 'supplier' => 'person',
+                    $a->full_name === null => 'code', // logged without a user: an automatic step
                     default => 'person',
                 };
 
@@ -75,7 +79,7 @@ class RequestTimeline
                     'actor' => match ($by) {
                         'ai' => $v['model'] ?? 'AI',
                         'code' => 'Automatic',
-                        default => $a->full_name ?? 'Unknown user',
+                        default => $a->full_name ?? 'Supplier, through the email link',
                     },
                     'title' => self::TITLES[$a->action],
                     'detail' => self::detail($a->action, $v),
@@ -103,7 +107,9 @@ class RequestTimeline
             'SHORTLIST_APPROVED' => $join(isset($v['approved_amount']) ? $inr($v['approved_amount']) : null, $v['comment'] ?? null),
             'PO_DRAFT_CREATED', 'PO_FALLBACK_CREATED' => $join($v['po_number'] ?? null, "rank #{$v['rank']}", $inr($v['total_amount'])),
             'PO_UPDATED' => $join($inr($v['total_amount'] ?? 0), ($v['needs_reapproval'] ?? false) ? 'needs approval again' : null),
-            'PO_SENT' => isset($v['email']) ? "Email: {$v['email']['subject']}" : 'Sent outside the system',
+            'PO_SENT' => $join(match ($v['delivery']['mode'] ?? null) {
+                'live' => 'Emailed to the supplier', 'test' => 'Emailed to the test inbox', 'log' => 'Test: written to the log, not emailed', default => 'Sent outside the system',
+            }, $v['email']['subject'] ?? null),
             'AI_EMAIL_DRAFTED' => $v['output']['subject'] ?? null,
             'AI_REPLY_CLASSIFIED' => $join(($v['output']['intent'] ?? '').' ('.round(($v['output']['confidence'] ?? 0) * 100).'% sure)', ($v['output']['needs_review'] ?? false) ? 'manager review' : null),
             'VENDOR_REPLIED' => $join($v['intent'] ?? null, isset($v['counter_price']) ? $inr($v['counter_price']).' per unit' : null, isset($v['counter_qty']) ? "can supply {$v['counter_qty']}" : null, isset($v['new_delivery_date']) ? 'delivery on '.$day($v['new_delivery_date']) : null),

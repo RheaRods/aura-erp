@@ -58,6 +58,7 @@ Route::middleware('procurement.acting-user:required')->group(function () {
         Route::post('/purchase-orders/{purchaseOrder}/approve', [PurchaseOrderController::class, 'approve'])->name('purchase-orders.approve');
         Route::post('/purchase-orders/{purchaseOrder}/reject', [PurchaseOrderController::class, 'reject'])->name('purchase-orders.reject');
         Route::post('/purchase-orders/{purchaseOrder}/send', [PurchaseOrderController::class, 'send'])->name('purchase-orders.send');
+        Route::post('/purchase-orders/{purchaseOrder}/email', [PurchaseOrderController::class, 'email'])->name('purchase-orders.email');
         Route::post('/purchase-orders/{purchaseOrder}/responses', [PurchaseOrderController::class, 'recordResponse'])->name('purchase-orders.responses');
         Route::post('/purchase-orders/{purchaseOrder}/timeout', [PurchaseOrderController::class, 'timeout'])->name('purchase-orders.timeout');
         Route::post('/purchase-orders/{purchaseOrder}/delivery-status', [PurchaseOrderController::class, 'deliveryStatus'])->name('purchase-orders.delivery-status');

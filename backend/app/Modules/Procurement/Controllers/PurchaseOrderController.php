@@ -3,6 +3,7 @@
 namespace App\Modules\Procurement\Controllers;
 
 use App\Http\Controllers\Controller;
+use App\Modules\Procurement\Models\AuditLog;
 use App\Modules\Procurement\Models\PurchaseOrder;
 use App\Modules\Procurement\Models\VendorResponse;
 use App\Modules\Procurement\Requests\DecisionRequest;
@@ -12,6 +13,7 @@ use App\Modules\Procurement\Requests\UpdatePurchaseOrderRequest;
 use App\Modules\Procurement\Services\Agents\AiEmailService;
 use App\Modules\Procurement\Services\PurchaseOrderService;
 use App\Modules\Procurement\Services\ReceiptService;
+use App\Modules\Procurement\Services\SupplierMailer;
 use App\Modules\Procurement\Support\PurchaseOrderStatus;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -50,7 +52,7 @@ class PurchaseOrderController extends Controller
         ]);
     }
 
-    public function show(PurchaseOrder $purchaseOrder, AiEmailService $ai): JsonResponse
+    public function show(PurchaseOrder $purchaseOrder, AiEmailService $ai, SupplierMailer $mailer): JsonResponse
     {
         $purchaseOrder->load([
             'lines.product:product_id,sku,product_name,unit_of_measure,selling_price,reorder_level,status',
@@ -63,11 +65,18 @@ class PurchaseOrderController extends Controller
             ->whereIn('id', array_filter([$purchaseOrder->created_by, $purchaseOrder->approved_by]))
             ->pluck('full_name', 'id');
 
+        $unsent = in_array($purchaseOrder->status, ['draft', 'approved'], true);
+
         return response()->json([
             'purchase_order' => $purchaseOrder,
+            'mail' => $mailer->delivery($purchaseOrder->supplier?->email) + [
+                'standard' => $unsent ? $mailer->standardEmail($purchaseOrder) : null,
+                'emailed_attempt_ids' => $purchaseOrder->dispatchAttempts->isEmpty() ? [] : AuditLog::emailedAttemptIds([$purchaseOrder->id]),
+                'automation' => config('procurement.automation'),
+            ],
             'created_by_name' => $names[$purchaseOrder->created_by] ?? null,
             'approved_by_name' => $names[$purchaseOrder->approved_by] ?? null,
-            'ai_email_draft' => in_array($purchaseOrder->status, ['draft', 'approved'], true) ? $ai->latestDraft($purchaseOrder) : null,
+            'ai_email_draft' => $unsent ? $ai->latestDraft($purchaseOrder) : null,
         ]);
     }
 
@@ -97,6 +106,17 @@ class PurchaseOrderController extends Controller
         ]);
 
         return response()->json($this->service->markSent($purchaseOrder, $v['email'] ?? null));
+    }
+
+    /** Email it to the supplier (or the test inbox) with Confirm / Decline links. */
+    public function email(Request $request, PurchaseOrder $purchaseOrder): JsonResponse
+    {
+        $v = $request->validate([
+            'subject' => ['required', 'string', 'max:200'],
+            'body' => ['required', 'string', 'max:10000'],
+        ]);
+
+        return response()->json($this->service->sendByEmail($purchaseOrder, $v));
     }
 
     public function recordResponse(RecordVendorResponseRequest $request, PurchaseOrder $purchaseOrder): JsonResponse

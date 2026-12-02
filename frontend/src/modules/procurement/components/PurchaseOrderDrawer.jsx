@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { Sparkles, Copy } from 'lucide-react';
+import { Sparkles, Copy, Mail } from 'lucide-react';
 import procurementApi from '../api/procurementApi';
 import { useApi, useMutation } from '../hooks/useApi';
 import { Drawer, DetailList, Section, StatusBadge, Button, ErrorNote, Notice, Field, inputClass } from './ui';
@@ -12,7 +12,10 @@ const EDITABLE = ['draft', 'pending_approval', 'approved'];
 /** One PO: details, editable lines (before sending), and the action for its current status. */
 export default function PurchaseOrderDrawer({ poId, onClose, onChanged, onOpenPo }) {
   const open = Boolean(poId);
-  const detail = useApi(opts => procurementApi.getPurchaseOrder(poId, opts), [poId], { enabled: open });
+  const detail = useApi(opts => procurementApi.getPurchaseOrder(poId, opts), [poId], {
+    enabled: open,
+    live: d => d.purchase_order?.status === 'sent', // waiting for the supplier's click
+  });
   const po = detail.data?.purchase_order;
 
   const refresh = () => {
@@ -50,7 +53,7 @@ export default function PurchaseOrderDrawer({ poId, onClose, onChanged, onOpenPo
 
           {EDITABLE.includes(po.status) ? <LinesEditor po={po} onSaved={refresh} /> : <LinesView po={po} />}
 
-          <PoActions key={po.id + po.status} po={po} emailDraft={detail.data.ai_email_draft} onDone={refresh} onOpenPo={onOpenPo} />
+          <PoActions key={po.id + po.status} po={po} mail={detail.data.mail} emailDraft={detail.data.ai_email_draft} onDone={refresh} onOpenPo={onOpenPo} />
         </>
       )}
     </Drawer>
@@ -134,7 +137,7 @@ function LinesEditor({ po, onSaved }) {
 }
 
 /** The one action that fits the PO's current status. */
-function PoActions({ po, emailDraft, onDone, onOpenPo }) {
+function PoActions({ po, mail, emailDraft, onDone, onOpenPo }) {
   const [comment, setComment] = useState('');
   const approve = useMutation(() => procurementApi.approvePurchaseOrder(po.id, { comment: comment || null }));
   const reject = useMutation(() => procurementApi.rejectPurchaseOrder(po.id, { comment }));
@@ -146,7 +149,7 @@ function PoActions({ po, emailDraft, onDone, onOpenPo }) {
     return (
       <>
         {/* a changed order needs a new email, so the key follows the order's facts */}
-        <SendSection key={JSON.stringify([po.expected_delivery, po.lines.map(l => [l.quantity, l.unit_price])])} po={po} saved={emailDraft} onDone={onDone} />
+        <SendSection key={JSON.stringify([po.expected_delivery, po.lines.map(l => [l.quantity, l.unit_price])])} po={po} mail={mail} saved={emailDraft} onDone={onDone} />
         {history}
       </>
     );
@@ -161,7 +164,11 @@ function PoActions({ po, emailDraft, onDone, onOpenPo }) {
       <>
         <Section title="Waiting for the supplier's reply">
           {openAttempt ? <Countdown deadline={openAttempt.deadline_at} /> : <p className="text-sm text-slate-500">No open dispatch attempt.</p>}
-          <p className="text-xs text-slate-400 mt-1">The deadline is shown only; nothing happens automatically yet.</p>
+          <p className="text-xs text-slate-500 mt-1">
+            {mail?.automation && mail.emailed_attempt_ids.includes(openAttempt?.id)
+              ? `${openAttempt.reminder_sent_at ? `Reminder sent ${dateTime(openAttempt.reminder_sent_at)}.` : 'The supplier gets a reminder halfway.'} With no reply by the deadline, the next supplier is tried automatically.`
+              : 'Nothing happens automatically at the deadline. If they don\'t answer, mark it as timed out.'}
+          </p>
           <ReplyActions po={po} onDone={onDone} onOpenPo={onOpenPo} />
         </Section>
         {history}
@@ -193,13 +200,23 @@ function PoActions({ po, emailDraft, onDone, onOpenPo }) {
   return history;
 }
 
-/** Optional email (AI draft or by hand, always editable), then "Mark as sent". Nothing is emailed from here yet. */
-function SendSection({ po, saved, onDone }) {
+/** Who really gets the email: the supplier, a test inbox, or nobody. */
+const MAIL_MODES = {
+  live: mail => ({ tone: 'blue', text: <>This will be emailed to the supplier at <b>{mail.to}</b>.</>, button: 'Send email to supplier' }),
+  test: mail => ({ tone: 'amber', text: <>Test mode: the email goes to <b>{mail.to}</b>, not to the supplier. The order is still marked as sent.</>, button: 'Send test email' }),
+  log: () => ({ tone: 'amber', text: <>Test mode: the email is written to the backend log and nobody receives it. The order is still marked as sent.</>, button: 'Send to log (test)' }),
+};
+
+/** Email the order (AI draft, standard text or by hand, always editable), or mark it as sent outside the system. */
+function SendSection({ po, mail, saved, onDone }) {
   const [email, setEmail] = useState(saved ? { subject: saved.subject, body: saved.body } : null);
   const [source, setSource] = useState(saved);
   const [copied, setCopied] = useState(false);
   const draft = useMutation(() => procurementApi.draftEmail(po.id));
   const send = useMutation(() => procurementApi.markSent(po.id, { email: email?.subject.trim() && email.body.trim() ? email : null }));
+  const emailIt = useMutation(() => procurementApi.emailPurchaseOrder(po.id, email));
+  const mode = mail?.ready ? MAIL_MODES[mail.mode]?.(mail) : null;
+  const written = Boolean(email?.subject.trim() && email.body.trim());
   const set = k => e => { setCopied(false); setEmail(x => ({ ...x, [k]: e.target.value })); };
 
   const onDraft = async () => {
@@ -221,28 +238,37 @@ function SendSection({ po, saved, onDone }) {
   return (
     <Section title="Send to supplier">
       <p className="text-sm text-slate-600 mb-3">
-        Send the PO to {po.supplier?.name || 'the supplier'} yourself (phone, WhatsApp, email), then mark it as sent.
+        Email the PO to {po.supplier?.name || 'the supplier'} from here, or send it yourself (phone, WhatsApp) and mark it as sent.
         The reply clock starts then: <b>{REPLY_HOURS[po.request?.priority] ?? REPLY_HOURS.medium} business hours</b> (9 AM–8 PM) for a {(PRIORITY_LABELS[po.request?.priority] || 'Normal').toLowerCase()}-priority request.
       </p>
       <div className="space-y-3">
         <div className="flex flex-wrap items-center gap-2">
           <Button busy={draft.busy} onClick={onDraft}>{!draft.busy && <Sparkles className="w-4 h-4" />} {source ? 'Draft again with AI' : 'Draft email with AI'}</Button>
+          {mail?.standard && <Button onClick={() => { setEmail({ subject: mail.standard.subject, body: mail.standard.body }); setSource(null); setCopied(false); }}><Mail className="w-4 h-4" /> Use standard email</Button>}
           {source && <AiSource model={source.model} fake={source.fake} at={source.generated_at} />}
         </div>
         {draft.error && <Notice>{draft.error} {email?.body ? 'The text below was kept.' : 'You can write the email yourself below.'}</Notice>}
         {email && (
           <>
             <Field label="Subject"><input value={email.subject} onChange={set('subject')} maxLength={200} className={inputClass} /></Field>
-            <Field label="Message" hint="Check and edit before sending. If you send it yourself, remove the line in [brackets]: the Confirm / Decline links come later.">
+            <Field label="Message" hint="Check and edit before sending. The line in [brackets] becomes the Confirm / Decline buttons. If you send it yourself, remove that line.">
               <textarea rows={14} value={email.body} onChange={set('body')} maxLength={10000} className={inputClass} />
             </Field>
             <Button onClick={copy} disabled={!email.body.trim()}><Copy className="w-4 h-4" /> {copied ? 'Copied' : 'Copy email'}</Button>
           </>
         )}
-        {send.error && <ErrorNote>{send.error}</ErrorNote>}
-        <Button variant="primary" busy={send.busy} disabled={!po.supplier_id} onClick={async () => (await send.run()) && onDone()}>
-          Mark as sent (sent outside the system)
-        </Button>
+        {email && (mode ? <Notice tone={mode.tone}>{mode.text}</Notice> : <Notice>{mail?.problem || 'Emailing from here is not set up.'}</Notice>)}
+        {(emailIt.error || send.error) && <ErrorNote>{emailIt.error || send.error}</ErrorNote>}
+        <div className="flex flex-wrap gap-2">
+          {email && mode && (
+            <Button variant="primary" busy={emailIt.busy} disabled={!written || !po.supplier_id || send.busy} onClick={async () => (await emailIt.run()) && onDone()}>
+              {!emailIt.busy && <Mail className="w-4 h-4" />} {mode.button}
+            </Button>
+          )}
+          <Button variant={email && mode ? undefined : 'primary'} busy={send.busy} disabled={!po.supplier_id || emailIt.busy} onClick={async () => (await send.run()) && onDone()}>
+            Mark as sent (sent outside the system)
+          </Button>
+        </div>
       </div>
     </Section>
   );
@@ -258,14 +284,14 @@ function DispatchHistory({ po }) {
       <ul className="space-y-1.5 text-sm">
         {attempts.map(a => (
           <li key={a.id} className="flex justify-between gap-3">
-            <span>Sent {dateTime(a.sent_at)} · reply by {dateTime(a.deadline_at)}</span>
+            <span>Sent {dateTime(a.sent_at)} · reply by {dateTime(a.deadline_at)}{a.reminder_sent_at && ` · reminded ${dateTime(a.reminder_sent_at)}`}</span>
             <StatusBadge status={a.outcome} />
           </li>
         ))}
         {responses.map(r => (
           <li key={r.id} className="flex justify-between gap-3">
             <span>
-              Reply ({r.channel}): <b>{r.intent}</b>
+              Reply ({r.channel === 'button' ? 'email link' : r.channel}): <b>{r.intent}</b>
               {r.counter_price != null && ` · counter ${inr(r.counter_price)}/unit`}
               {r.counter_qty != null && ` · can supply ${num(r.counter_qty)}`}
               {r.new_delivery_date && ` · delivery on ${date(r.new_delivery_date)}`}
