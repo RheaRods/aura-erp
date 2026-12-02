@@ -15,7 +15,7 @@ class ProductController extends Controller
         $v = $request->validate(['search' => ['nullable', 'string', 'max:100']]);
 
         $products = ItemMaster::query()
-            ->select(['product_id', 'sku', 'product_name', 'category', 'brand', 'unit_of_measure', 'reorder_level'])
+            ->select(['product_id', 'sku', 'product_name', 'category', 'brand', 'unit_of_measure', 'selling_price', 'reorder_level'])
             ->where(fn ($q) => $q->whereNull('status')->orWhere('status', 'active'))
             ->when($v['search'] ?? null, function ($q, $search) {
                 $term = '%'.addcslashes($search, '%_\\').'%';

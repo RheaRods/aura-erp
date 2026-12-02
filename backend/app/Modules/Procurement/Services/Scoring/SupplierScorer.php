@@ -75,13 +75,14 @@ final class SupplierScorer
                 'weights_used' => $used,
                 'composite' => $composite,
                 'coverage' => $coverage,
-                'flags' => $this->flags->evaluate($m, $requestType),
+                'flags' => $flags = $this->flags->evaluate($m, $requestType),
+                'tier' => self::tier($m['relation'], $flags),
             ];
         }
 
-        // Excluded suppliers last; then by composite (no score last); then name.
-        usort($rows, fn ($a, $b) => [$a['facts']->excluded, $a['composite'] === null, -($a['composite'] ?? 0), $a['facts']->name]
-            <=> [$b['facts']->excluded, $b['composite'] === null, -($b['composite'] ?? 0), $b['facts']->name]);
+        // Excluded suppliers last; then by tier (see tier()); then composite (no score last); then name.
+        usort($rows, fn ($a, $b) => [$a['facts']->excluded, $a['tier'], $a['composite'] === null, -($a['composite'] ?? 0), $a['facts']->name]
+            <=> [$b['facts']->excluded, $b['tier'], $b['composite'] === null, -($b['composite'] ?? 0), $b['facts']->name]);
 
         $out = [];
         foreach ($rows as $i => $r) {
@@ -98,6 +99,7 @@ final class SupplierScorer
                 'source' => $f->source,
                 'is_previous_supplier' => $f->isPreviousSupplier,
                 'sells_product' => $f->sellsProduct,
+                'relation' => $r['metrics']['relation'],
                 'quoted_price' => $f->quotedPrice,
                 'excluded' => $f->excluded,
                 'composite' => $r['composite'],
@@ -120,18 +122,36 @@ final class SupplierScorer
     }
 
     /**
+     * Reorder order: suppliers who already delivered THIS product without red
+     * flags stay on top; then everyone else who can supply it (earlier
+     * suppliers with red flags + alternatives that list it), by score; then
+     * suppliers with no link to the product. New items have no such history.
+     */
+    private static function tier(string $relation, array $flags): int
+    {
+        $red = array_filter($flags, fn ($f) => $f['level'] === 'red') !== [];
+
+        return match (true) {
+            $relation === 'supplied_before' && ! $red => 0,
+            $relation === 'none' => 2,
+            default => 1,
+        };
+    }
+
+    /**
      * The suggested top N from scored candidates (already sorted):
      *  1. best candidates with confidence >= min and NO red flag;
      *  2. if fewer than N, fill with the best skipped ones, each with the
      *     reason it was skipped ("thin history", "damaged goods"), so the
      *     manager decides. Excluded / unscored candidates are never suggested.
+     * Suppliers with no link to the product are not suggested either.
      * Skipped candidates stay in the full list; this only picks suggestions.
      *
      * @return array<int, array{supplier_id:int, rank:int, composite:float, confidence:float, unit_price:?float, filled_in:bool, skip_reasons:string[]}>
      */
     public static function suggest(array $candidates, float $minConfidence, int $size = 3): array
     {
-        $pool = array_values(array_filter($candidates, fn ($c) => ! $c['excluded'] && $c['composite'] !== null));
+        $pool = array_values(array_filter($candidates, fn ($c) => ! $c['excluded'] && $c['composite'] !== null && $c['relation'] !== 'none'));
 
         $reasons = function (array $c) use ($minConfidence): array {
             $r = array_values(array_map(fn ($f) => strtolower($f['label']), array_filter($c['flags'], fn ($f) => $f['level'] === 'red')));
@@ -156,7 +176,7 @@ final class SupplierScorer
         $out = array_map(fn ($c) => $pick($c, false), array_slice(array_values($eligible), 0, $size));
 
         if (count($out) < $size) {
-            $skipped = array_filter($pool, fn ($c) => $reasons($c) !== []); // already in score order
+            $skipped = array_filter($pool, fn ($c) => $reasons($c) !== []); // already in list order
             foreach (array_slice(array_values($skipped), 0, $size - count($out)) as $c) {
                 $out[] = $pick($c, true);
             }
@@ -181,6 +201,13 @@ final class SupplierScorer
             $receipts = $f->receipts;
         }
         usort($rows, fn ($a, $b) => strcmp($a['order_date'], $b['order_date']));
+
+        $relation = match (true) {
+            $requestType === 'new_item' => 'catalogue_match',
+            $productRows !== [] => 'supplied_before',
+            $f->sellsProduct || $f->quotedPrice !== null => 'lists_product',
+            default => 'none',
+        };
 
         $orders = count($rows);
         $onTime = count(array_filter($rows, fn ($h) => ($h['on_time'] ?? false) === true));
@@ -242,12 +269,18 @@ final class SupplierScorer
 
         return [
             'scope' => $scope,
+            'relation' => $relation,
             'excluded' => $f->excluded,
             'quoted_price' => $f->quotedPrice,
             'price_source' => $f->priceSource,
             'product_match' => $f->productMatch,
+            'matched_on' => $f->matchedOn,
+            'matched_product' => $f->matchedProduct,
             'orders' => $orders,
             'product_orders' => count($productRows),
+            'product_on_time' => count(array_filter($productRows, fn ($h) => ($h['on_time'] ?? false) === true)),
+            'product_issues' => count(array_filter($productRows, fn ($h) => ($h['quality_issue'] ?? false) === true)),
+            'product_last_order' => $productRows ? max(array_column($productRows, 'order_date')) : null,
             'on_time_orders' => $onTime,
             'on_time_pct' => $orders ? (int) round($onTime / $orders * 100) : null,
             'on_time_smoothed' => $onTimeSmoothed === null ? null : round($onTimeSmoothed, 3),

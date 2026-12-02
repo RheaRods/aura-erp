@@ -2,7 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { Star, Check } from 'lucide-react';
 import procurementApi from '../api/procurementApi';
 import { useApi, useMutation } from '../hooks/useApi';
-import { Drawer, DetailList, Section, StatusBadge, Button, ErrorNote, Notice, Field, inputClass } from './ui';
+import { Drawer, DetailList, Section, StatusBadge, Button, ErrorNote, Notice, Field, SellingPrice, inputClass } from './ui';
 import { date, dateTime, inr, num, receiptProgress } from '../utils/format';
 
 const STEPS = ['confirmed', 'dispatched', 'out_for_delivery', 'delivered'];
@@ -49,6 +49,8 @@ export default function DeliveryDrawer({ poId, onClose, onChanged }) {
             <DeliveryActions key={po.status} po={po} onDone={refresh} />
           </Section>
 
+          {po.request?.request_type === 'new_item' && (po.goods_receipts || []).length > 0 && <NewItemSection po={po} onDone={refresh} />}
+
           {RECEIVABLE.includes(po.status) && <ReceiptForm key={`${po.id}-${(po.goods_receipts || []).length}`} po={po} onDone={refresh} />}
 
           <Section title="Receipts">
@@ -78,6 +80,70 @@ export default function DeliveryDrawer({ poId, onClose, onChanged }) {
         </>
       )}
     </Drawer>
+  );
+}
+
+/** First delivery of a new item: a manager adds it to the item master with one click. Afterwards: what is still missing on it. */
+function NewItemSection({ po, onDone }) {
+  const request = po.request;
+  const pending = !request.product_id;
+  const product = po.lines.find(l => l.product)?.product;
+  const preview = useApi(opts => procurementApi.getItemMasterPreview(request.id, opts), [request.id], { enabled: pending });
+  const add = useMutation(() => procurementApi.addToItemMaster(request.id));
+
+  if (!pending) {
+    if (!product) return null;
+    return (
+      <Section title="Item master">
+        <DetailList
+          items={[
+            ['Item', `${product.product_name} (${product.sku})`],
+            ['Selling price', <SellingPrice key="price" product={product} />],
+            ['Reorder level', product.reorder_level ?? 'Not set'],
+          ]}
+        />
+        {(product.selling_price == null || product.reorder_level == null) && (
+          <p className="text-xs text-slate-500 mt-2">The Inventory owner still has to complete this item.</p>
+        )}
+      </Section>
+    );
+  }
+
+  const p = preview.data;
+  const link = p?.action === 'link';
+  const item = link ? p.existing : p?.item;
+  return (
+    <Section title={link ? 'Link to item master' : 'Add to item master'}>
+      {preview.error && <ErrorNote>{preview.error}</ErrorNote>}
+      {preview.loading && !p && <p className="text-sm text-slate-400">Loading…</p>}
+      {p && (
+        <div className="space-y-3">
+          <Notice tone="blue">
+            {link
+              ? 'This item is already in the item master (same name, brand and unit), so it will be linked, not added again.'
+              : "First delivery of a new item. Add it so it can be reordered and its deliveries count towards the supplier's history."}
+          </Notice>
+          <DetailList
+            items={[
+              ['Name', item.product_name],
+              ['Category', item.category],
+              ['Brand', item.brand],
+              ['Unit', item.unit_of_measure],
+              ['SKU', item.sku],
+              ['Selling price', link ? <SellingPrice key="price" product={item} /> : 'Empty, set by the Inventory owner'],
+              ['Reorder level', link ? item.reorder_level ?? 'Not set' : 'Empty, set by the Inventory owner'],
+              ['Status', link ? item.status : 'active'],
+            ]}
+          />
+          {!link && <Notice>The item master has no "needs setup" status, so this item is saved as <b>active</b> before it has a selling price.</Notice>}
+          {add.error && <ErrorNote>{add.error}</ErrorNote>}
+          <Button variant="primary" busy={add.busy} disabled={!p.can_confirm} onClick={async () => (await add.run()) && onDone()}>
+            {link ? 'Link to this item' : 'Add to item master'}
+          </Button>
+          {!p.can_confirm && <p className="text-xs text-slate-500">A manager has to confirm this.</p>}
+        </div>
+      )}
+    </Section>
   );
 }
 

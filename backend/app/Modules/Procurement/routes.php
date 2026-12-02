@@ -2,7 +2,9 @@
 
 use App\Modules\Procurement\Controllers\ApprovalController;
 use App\Modules\Procurement\Controllers\AuditController;
+use App\Modules\Procurement\Controllers\ForecastController;
 use App\Modules\Procurement\Controllers\HealthController;
+use App\Modules\Procurement\Controllers\NewItemController;
 use App\Modules\Procurement\Controllers\ProductController;
 use App\Modules\Procurement\Controllers\PurchaseOrderController;
 use App\Modules\Procurement\Controllers\RequestController;
@@ -23,9 +25,11 @@ Route::get('/products', [ProductController::class, 'index'])->name('products.ind
 Route::get('/suppliers', [SupplierController::class, 'index'])->name('suppliers.index');
 Route::get('/suppliers/{supplier}', [SupplierController::class, 'show'])->whereNumber('supplier')->name('suppliers.show');
 
+Route::get('/forecast-items', [ForecastController::class, 'index'])->name('forecast.index');
 Route::get('/requests', [RequestController::class, 'index'])->name('requests.index');
 Route::get('/requests/{procurementRequest}', [RequestController::class, 'show'])->whereUuid('procurementRequest')->name('requests.show');
 Route::get('/requests/{procurementRequest}/candidates', [ShortlistController::class, 'candidates'])->whereUuid('procurementRequest')->name('shortlist.candidates');
+Route::get('/requests/{procurementRequest}/item-master', [NewItemController::class, 'show'])->whereUuid('procurementRequest')->name('item-master.show');
 Route::get('/purchase-orders', [PurchaseOrderController::class, 'index'])->name('purchase-orders.index');
 Route::get('/purchase-orders/{purchaseOrder}', [PurchaseOrderController::class, 'show'])->whereUuid('purchaseOrder')->name('purchase-orders.show');
 Route::get('/audit', [AuditController::class, 'index'])->name('audit.index');
@@ -40,6 +44,8 @@ Route::middleware('procurement.acting-user:required')->group(function () {
         Route::put('/requests/{procurementRequest}/shortlist', [ShortlistController::class, 'save'])->name('shortlist.save');
         Route::post('/requests/{procurementRequest}/shortlist/approve', [ShortlistController::class, 'approve'])->name('shortlist.approve');
         Route::post('/requests/{procurementRequest}/shortlist/reject', [ShortlistController::class, 'reject'])->name('shortlist.reject');
+        // New item received: add it to item_master (insert-only) or link the existing product
+        Route::post('/requests/{procurementRequest}/item-master', [NewItemController::class, 'store'])->name('item-master.store');
     });
 
     // Purchase orders

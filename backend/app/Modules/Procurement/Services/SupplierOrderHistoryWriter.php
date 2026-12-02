@@ -6,7 +6,8 @@ use Carbon\CarbonImmutable;
 use Illuminate\Support\Facades\DB;
 
 /**
- * The ONLY write procurement makes to a teammate's table.
+ * One of only two writes procurement makes to teammates' tables (the other is
+ * ItemMasterWriter).
  *
  * INSERT-ONLY into supplier_order_history (Akancha's table): one row per
  * received PO line. There is deliberately no update or delete method here,

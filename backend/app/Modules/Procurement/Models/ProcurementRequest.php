@@ -19,6 +19,7 @@ class ProcurementRequest extends Model
     use HasUuids;
 
     public const STATUSES = ['draft', 'pending', 'approved', 'rejected', 'fulfilled'];
+    public const TYPES = ['reorder', 'new_item']; // request_type CHECK (P2a)
     public const PRIORITIES = ['low', 'medium', 'high', 'urgent'];
 
     protected $table = 'procurement_requests';
@@ -29,6 +30,8 @@ class ProcurementRequest extends Model
         'request_number', 'title', 'description', 'requested_by', 'vendor_id', 'status',
         'total_estimate', 'required_date', 'product_name', 'quantity', 'priority',
         'location', 'reason', 'approved_by', 'approved_at', 'product_id', 'supplier_id',
+        // P2a
+        'request_type', 'source_recommendation_id', 'source_opportunity_id', 'category', 'brand', 'unit_of_measure',
     ];
 
     protected $casts = [
@@ -38,6 +41,8 @@ class ProcurementRequest extends Model
         'approved_at' => 'datetime',
         'product_id' => 'integer',
         'supplier_id' => 'integer',
+        'source_recommendation_id' => 'integer',
+        'source_opportunity_id' => 'integer',
     ];
 
     public function product(): BelongsTo

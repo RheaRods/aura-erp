@@ -132,7 +132,7 @@ function RankingWorkspace({ request, onDone }) {
   return (
     <div className="p-4 space-y-4">
       <div className="text-sm text-slate-600">
-        <b className="text-slate-900">{request.product?.product_name || request.product_name}</b> · {num(request.quantity)} {request.product?.unit_of_measure || ''} ·
+        <b className="text-slate-900">{request.product?.product_name || request.product_name}</b> · {num(request.quantity)} {request.product?.unit_of_measure || request.unit_of_measure || ''} ·
         needed by {date(request.required_date)} · <StatusBadge status={request.priority} />
       </div>
 
@@ -145,7 +145,7 @@ function RankingWorkspace({ request, onDone }) {
         {/* Candidates */}
         <div className="lg:col-span-3 border border-slate-200 rounded-lg overflow-hidden">
           <div className="px-3 py-2 text-xs font-semibold text-slate-500 bg-slate-50 border-b border-slate-200 flex flex-wrap items-center justify-between gap-2">
-            <span>Candidates, best score first (scored in code from delivery history, price and distance; no AI)</span>
+            <span>{requestType === 'new_item' ? 'Suppliers whose catalogue matches, best score first' : 'Suppliers who delivered this product well come first, then alternatives by score'} (scored in code, no AI)</span>
             {requestType === 'new_item' && <StatusBadge tone="amber" label="New item · low confidence · manager review" />}
           </div>
           {data.loading && !candidates.length ? (
@@ -188,6 +188,7 @@ function RankingWorkspace({ request, onDone }) {
                             <div className="text-xs text-slate-500">
                               {c.city || '—'}{c.distance_km != null ? ` · ${c.distance_km} km` : ''} · {c.deliveries} orders{c.on_time_pct != null ? `, ${c.on_time_pct}% on time` : ''}
                             </div>
+                            <RelationLine c={c} />
                             <button type="button" onClick={() => setOpenWhy(open ? null : c.supplier_id)} className="text-xs text-blue-700 hover:underline mt-0.5" aria-expanded={open}>
                               {open ? 'Hide why' : 'Why?'}
                             </button>
@@ -280,4 +281,23 @@ function RankingWorkspace({ request, onDone }) {
       </div>
     </div>
   );
+}
+
+/** How this supplier relates to the requested product. */
+function RelationLine({ c }) {
+  const i = c.evidence?.inputs || {};
+  if (c.relation === 'supplied_before') {
+    const late = i.product_orders - i.product_on_time;
+    return (
+      <div className="text-xs text-slate-700">
+        Supplied this {i.product_orders}×: {late ? `${late} late` : 'all on time'}{i.product_issues ? `, ${i.product_issues} with quality issues` : ''} · last {date(i.product_last_order)}
+      </div>
+    );
+  }
+  if (c.relation === 'lists_product') return <div className="text-xs text-blue-700">Alternative: lists this product, never ordered from them</div>;
+  if (c.relation === 'catalogue_match') {
+    const how = { name: 'Lists this item', size: 'Lists it in another size', category: 'Sells this category' }[i.matched_on];
+    return <div className="text-xs text-slate-700">{how}{i.matched_product ? `: ${i.matched_product}` : ''}</div>;
+  }
+  return <div className="text-xs text-slate-400">Doesn't list this product</div>;
 }
