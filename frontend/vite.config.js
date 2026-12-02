@@ -7,7 +7,7 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url))
 
 export default defineConfig({
   plugins: [react()],
-  base: '/aura-erp/',
+  base: process.env.VERCEL ? '/' : '/aura-erp/', // GitHub Pages serves it from a subfolder
   resolve: {
     alias: {
       '@': path.resolve(__dirname, './src'),

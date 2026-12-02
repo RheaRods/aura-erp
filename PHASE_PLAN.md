@@ -124,7 +124,7 @@ Setup: [SETUP.md](SETUP.md) → Emailing suppliers. Code: `SupplierMailer`, `Rep
 - **Invoice match:** the delivery panel shows each linked invoice: ordered, received, billed and the result. The list shows a badge when an invoice doesn't match or needs review. `InvoiceLookup` only reads `invoices` / `invoice_line_items`. Brittany's module links the invoice (`purchase_order_id`, `po_line_id`) and sets `match_status`. Both tables are still empty, so this has only run on test data.
 - **Rule tests:** `OrderRulesTest` covers approval limits, the 10% rule, business hours, fallback and rediscovery, on an in-memory database.
 - **Old tables:** [proposal for the DB owner](docs/migrations/P6_REVIEW.md), **not applied**. `vendors`, `vendor_evaluations`, `inventory` and 6 old functions move to a `legacy` schema; nothing is deleted. `vendor_quotes` and `vendor_ai_scores` stay, because Vendor Ranking uses them.
-- **Not done: hosting.** Needs a PHP host (with the scheduler) and a Python host; React stays static with `VITE_API_URL`. Until then, the email links only open on the computer running the backend.
+- **Hosting:** Vercel runs React and Laravel in one project (`vercel.json`, [DEPLOY.md](DEPLOY.md)), behind a shared access code until the login lands. The AI service and the scheduler aren't online.
 
 ## Login (cross-cutting, owned by a teammate)
 

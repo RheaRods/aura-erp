@@ -4,6 +4,7 @@ namespace App\Modules\Procurement;
 
 use App\Modules\Procurement\Console\CheckReplies;
 use App\Modules\Procurement\Controllers\SupplierReplyController;
+use App\Modules\Procurement\Middleware\RequireAccessCode;
 use App\Modules\Procurement\Middleware\ResolveActingUser;
 use App\Modules\Procurement\Services\Agents\AgentsClient;
 use App\Modules\Procurement\Support\ActingUser;
@@ -31,7 +32,7 @@ class ProcurementServiceProvider extends ServiceProvider
         $router->aliasMiddleware('procurement.acting-user', ResolveActingUser::class);
 
         Route::prefix('api/procurement')
-            ->middleware(['api', 'procurement.acting-user'])
+            ->middleware([RequireAccessCode::class, 'api', 'procurement.acting-user']) // code first: before any record is looked up
             ->name('procurement.')
             ->group(__DIR__.'/routes.php');
 

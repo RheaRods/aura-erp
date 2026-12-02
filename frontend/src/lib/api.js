@@ -2,9 +2,11 @@
 // No module may import a database client or call another host directly.
 //
 // Base URL: VITE_API_URL (e.g. http://127.0.0.1:8000). Paths are relative to
-// it, e.g. api.get('/api/procurement/requests').
+// it, e.g. api.get('/api/procurement/requests'). "same-origin" = the backend is
+// on the same address as the website (Vercel).
 
-const BASE_URL = (import.meta.env.VITE_API_URL || '').replace(/\/+$/, '');
+const API_URL = import.meta.env.VITE_API_URL || '';
+const BASE_URL = (API_URL === 'same-origin' ? window.location.origin : API_URL).replace(/\/+$/, '');
 
 let getAuthToken = () => null;
 
@@ -32,7 +34,7 @@ export class ApiError extends Error {
   }
 }
 
-async function request(method, path, { body, query, signal } = {}) {
+async function request(method, path, { body, query, signal, headers: extraHeaders } = {}) {
   if (!BASE_URL) {
     throw new ApiError('VITE_API_URL is not set. Add it to frontend/.env and restart the dev server.', {
       status: 0,
@@ -47,7 +49,7 @@ async function request(method, path, { body, query, signal } = {}) {
     });
   }
 
-  const headers = { Accept: 'application/json' };
+  const headers = { Accept: 'application/json', ...extraHeaders };
   const token = getAuthToken();
   if (token) headers.Authorization = `Bearer ${token}`;
   if (body !== undefined) headers['Content-Type'] = 'application/json';
