@@ -15,7 +15,6 @@ One Vercel project runs both parts on one address, next to the database (Tokyo).
 
 | Variable | Value |
 |---|---|
-| `VITE_SUPABASE_URL`, `VITE_SUPABASE_ANON_KEY` | as in `frontend/.env` |
 | `APP_KEY` | a new one: `php artisan key:generate --show` |
 | `DB_CONNECTION`, `DB_HOST`, `DB_DATABASE`, `DB_USERNAME`, `DB_PASSWORD`, `DB_SSLMODE` | as in `backend/.env` |
 | `DB_PORT` | **`6543`**, not 5432: online there can be many connections, and this port shares them |

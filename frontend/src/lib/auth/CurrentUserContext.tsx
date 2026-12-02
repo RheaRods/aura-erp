@@ -57,6 +57,7 @@ interface CurrentUserValue {
 const CurrentUserContext = createContext<CurrentUserValue | undefined>(undefined);
 
 async function fetchProfile(userId: string): Promise<UserProfile | null> {
+  if (!supabase) return null;
   const { data, error } = await supabase
     .from('user_profiles')
     .select('*')
@@ -80,6 +81,10 @@ export function CurrentUserProvider({ children }: { children: ReactNode }) {
   }
 
   useEffect(() => {
+    if (!supabase) {
+      setLoading(false);
+      return undefined;
+    }
     let mounted = true;
     supabase.auth.getSession().then(({ data }) => {
       if (!mounted) return;
@@ -108,7 +113,7 @@ export function CurrentUserProvider({ children }: { children: ReactNode }) {
 
   async function actAs(actingRole: DevActingRole) {
     const creds = devCredentials(actingRole);
-    if (!creds) return { error: `No dev account configured for ${actingRole}.` };
+    if (!supabase || !creds) return { error: `No dev account configured for ${actingRole}.` };
     const { error } = await supabase.auth.signInWithPassword(creds);
     return { error: error?.message ?? null };
   }
@@ -126,7 +131,7 @@ export function CurrentUserProvider({ children }: { children: ReactNode }) {
     },
     actAs,
     signOut: async () => {
-      await supabase.auth.signOut();
+      await supabase?.auth.signOut();
     },
   };
 
