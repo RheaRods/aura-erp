@@ -30,5 +30,7 @@ final class SupplierFacts
         public readonly array $history = [],
         public readonly array $receipts = [],
         public readonly bool $excluded = false,       // declined / timed out on this request
+        public readonly ?string $matchedOn = null,      // new_item: 'name' | 'size' | 'category' (CatalogueMatcher)
+        public readonly ?string $matchedProduct = null, // new_item: the listing that matched
     ) {}
 }

@@ -75,12 +75,6 @@ class ShortlistService
             }
 
             $excluded = $this->requests->excludedSupplierIds($request);
-            $quoted = DB::table('supplier_products')
-                ->where('product_id', $request->product_id ?? 0)
-                ->whereNotNull('quoted_price')
-                ->groupBy('supplier_id')
-                ->selectRaw('supplier_id, min(quoted_price) AS price')
-                ->pluck('price', 'supplier_id');
             $names = Supplier::query()->whereIn('supplier_id', array_column($items, 'supplier_id'))->pluck('name', 'supplier_id');
 
             $old = ProcurementShortlist::query()->where('request_id', $request->id)->get(['supplier_id', 'rank', 'status'])->toArray();
@@ -98,7 +92,7 @@ class ShortlistService
                 if (in_array($supplierId, $excluded, true)) {
                     throw new ProcurementException("{$names[$supplierId]} already declined or timed out for this request and is excluded.");
                 }
-                $quotedPrice = isset($quoted[$supplierId]) ? (float) $quoted[$supplierId] : null;
+                $quotedPrice = $scored[$supplierId]['quoted_price'] ?? null;
                 $unitPrice = isset($item['unit_price']) && $item['unit_price'] !== '' ? (float) $item['unit_price'] : $quotedPrice;
 
                 $saved[] = ProcurementShortlist::create([

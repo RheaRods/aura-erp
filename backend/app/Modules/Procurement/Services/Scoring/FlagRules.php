@@ -45,6 +45,9 @@ final class FlagRules
         if ($m['distance_km'] !== null && $m['distance_km'] > $this->cfg['max_km']) {
             $add('amber', 'far_away', 'Far from the store', round($m['distance_km'], 1).' km from the store.');
         }
+        if ($m['matched_on'] === 'category') {
+            $add('amber', 'category_match', 'Category match only', 'Sells this category, but no listing matches the item itself. Ask whether they carry it.');
+        }
         if ($requestType === 'new_item') {
             $add('amber', 'new_item_review', 'Low confidence: manager review', 'New item: no sales or delivery history for this exact product yet.');
         }

@@ -13,7 +13,8 @@ use Illuminate\Support\Facades\DB;
  *  - reorder:  every supplier is a candidate; price = this request's vendor
  *              quote, else the cheapest supplier_products quote for the product.
  *  - new_item: only suppliers whose catalogue (supplier_products) matches the
- *              item by name or category; none -> empty list ("needs discovery").
+ *              item by name or category (CatalogueMatcher); none -> empty list
+ *              ("needs discovery").
  */
 class CandidateFactsRepository
 {
@@ -91,6 +92,8 @@ class CandidateFactsRepository
                     'rating' => $g->rating !== null ? (int) $g->rating : null,
                 ])->values()->all(),
                 excluded: in_array($id, $excludedSupplierIds, true),
+                matchedOn: $cat['matched_on'] ?? null,
+                matchedProduct: $cat['matched_product'] ?? null,
             );
         }
 
@@ -107,44 +110,44 @@ class CandidateFactsRepository
         return $this->catalogueRows(DB::table('supplier_products')->where('product_id', $productId));
     }
 
-    /** supplier_id => [price, match] for a new item, matched by name words or category. */
+    /** supplier_id => [price, match, matched_on, matched_product] for a new item. */
     private function catalogueMatches(ProcurementRequest $request): array
     {
-        $words = array_values(array_filter(
-            preg_split('/[^\pL\pN]+/u', mb_strtolower((string) $request->product_name)),
-            fn ($w) => mb_strlen($w) >= 3,
-        ));
+        $name = (string) $request->product_name;
+        $words = CatalogueMatcher::searchWords($name);
         $category = $request->getAttribute('category');
         if (! $words && ! $category) {
             return [];
         }
 
-        $query = DB::table('supplier_products as sp')
+        // Wide net in SQL; CatalogueMatcher decides what really matches.
+        $rows = DB::table('supplier_products as sp')
             ->leftJoin('item_master as im', 'im.product_id', '=', 'sp.product_id')
             ->where(function ($q) use ($words, $category) {
                 foreach ($words as $w) {
-                    $q->orWhere('sp.product_name_raw', 'ilike', '%'.addcslashes($w, '%_\\').'%')
-                        ->orWhere('im.product_name', 'ilike', '%'.addcslashes($w, '%_\\').'%');
+                    $like = '%'.addcslashes($w, '%_\\').'%';
+                    $q->orWhere('sp.product_name_raw', 'ilike', $like)->orWhere('im.product_name', 'ilike', $like);
                 }
                 if ($category) {
-                    $q->orWhere('im.category', 'ilike', $category);
+                    $q->orWhereRaw('lower(im.category) = ?', [mb_strtolower(trim($category))]);
                 }
-            });
+            })
+            ->get(['sp.supplier_id', 'sp.product_name_raw', 'sp.quoted_price', 'sp.product_match_score', 'im.product_name', 'im.category']);
 
-        return $this->catalogueRows($query, 'sp.');
+        return CatalogueMatcher::match($rows, $name, $category);
     }
 
-    private function catalogueRows($query, string $p = ''): array
+    private function catalogueRows($query): array
     {
+        $rank = fn ($score) => ['high' => 3, 'medium' => 2, 'low' => 1][$score ?? ''] ?? 0;
         $out = [];
-        foreach ($query->get(["{$p}supplier_id", "{$p}quoted_price", "{$p}product_match_score"]) as $r) {
+        foreach ($query->get(['supplier_id', 'quoted_price', 'product_match_score']) as $r) {
             $id = (int) $r->supplier_id;
             $price = $r->quoted_price !== null ? (float) $r->quoted_price : null;
-            $rank = ['high' => 3, 'medium' => 2, 'low' => 1][$r->product_match_score ?? ''] ?? 0;
-            $cur = $out[$id] ?? null;
+            $cur = $out[$id] ?? ['price' => null, 'match' => null];
             $out[$id] = [
-                'price' => $cur === null ? $price : (($price !== null && ($cur['price'] === null || $price < $cur['price'])) ? $price : $cur['price']),
-                'match' => ($cur === null || $rank > (['high' => 3, 'medium' => 2, 'low' => 1][$cur['match'] ?? ''] ?? 0)) ? $r->product_match_score : $cur['match'],
+                'price' => $price !== null && ($cur['price'] === null || $price < $cur['price']) ? $price : $cur['price'],
+                'match' => $rank($r->product_match_score) > $rank($cur['match']) ? $r->product_match_score : $cur['match'],
             ];
         }
 
