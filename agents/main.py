@@ -13,6 +13,7 @@ from fastapi.responses import JSONResponse
 from core.llm import AgentError
 from core.security import require_token
 from core.settings import get_settings
+from procurement.router import router as procurement_router
 
 # No /docs or /openapi.json: every route needs the shared token.
 app = FastAPI(title="AURA ERP Agents", version="0.4.0", docs_url=None, redoc_url=None, openapi_url=None, dependencies=[Depends(require_token)])
@@ -38,3 +39,6 @@ def health() -> dict:
     """Laravel checks this before offering AI. status is "ok" only if a model (or fake mode) is configured."""
     s = get_settings()
     return {"status": "unavailable" if s.problem else "ok", "fake": s.fake, "model": s.model_label, "problem": s.problem}
+
+
+app.include_router(procurement_router)
