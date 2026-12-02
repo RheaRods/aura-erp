@@ -18,6 +18,7 @@ use App\Modules\Procurement\Support\ProcurementException;
 use App\Modules\Procurement\Support\PurchaseOrderStatus as S;
 use Carbon\CarbonImmutable;
 use Illuminate\Support\Facades\DB;
+use Throwable;
 
 /**
  * Purchase order lifecycle (flow steps 8–14, by hand in P2):
@@ -32,6 +33,7 @@ class PurchaseOrderService
         private readonly NumberGenerator $numbers,
         private readonly AuditLogger $audit,
         private readonly AiEmailService $ai,
+        private readonly SupplierMailer $mailer,
     ) {}
 
     // ------------------------------------------------------------------ draft
@@ -61,7 +63,8 @@ class PurchaseOrderService
             'total_amount' => round($unitPrice * $quantity, 2),
             'order_date' => now()->toDateString(),
             'expected_delivery' => $request->required_date?->toDateString(),
-            'created_by' => $this->actingUser->id(),
+            // a fallback can be created by an automatic step
+            'created_by' => $this->actingUser->isConfigured() ? $this->actingUser->id() : $request->requested_by,
             'approved_by' => $approvedBy,
             'approved_at' => $approvedBy ? $approvedAt : null,
             'created_via' => $row->source, // 'ai' when the AI top 3 was saved unchanged
@@ -173,14 +176,27 @@ class PurchaseOrderService
     // ------------------------------------------------------------------- send
 
     /**
-     * "Mark as sent" (sent outside the system until P5). Starts the reply clock.
+     * "Mark as sent": sent outside the system (phone, WhatsApp). Starts the reply clock.
      * $email: {subject, body} as finally edited, kept in the audit trail.
      */
     public function markSent(PurchaseOrder $po, ?array $email = null): array
     {
         $this->rules->requireRole('buyer', 'manager', 'admin');
 
-        return DB::transaction(function () use ($po, $email) {
+        return $this->dispatch($po, $email, viaEmail: false);
+    }
+
+    /** Email the order with Confirm / Decline links, and start the reply clock. */
+    public function sendByEmail(PurchaseOrder $po, array $email): array
+    {
+        $this->rules->requireRole('buyer', 'manager', 'admin');
+
+        return $this->dispatch($po, $email, viaEmail: true);
+    }
+
+    private function dispatch(PurchaseOrder $po, ?array $email, bool $viaEmail, ?string $writtenBy = null): array
+    {
+        return DB::transaction(function () use ($po, $email, $viaEmail, $writtenBy) {
             $po = $this->lock($po);
             $this->assertStatus($po, [S::DRAFT, S::APPROVED]);
             $draft = $email ? $this->ai->latestDraft($po) : null;
@@ -199,6 +215,11 @@ class PurchaseOrderService
                 }
             }
 
+            $delivery = $viaEmail ? $this->mailer->delivery($po->supplier?->email) : null;
+            if ($delivery && ! $delivery['ready']) {
+                throw new ProcurementException($delivery['problem']);
+            }
+
             $priority = $po->request?->priority ?? 'medium';
             $hours = (float) (config("procurement.reply_timeout_hours.{$priority}") ?? 3);
             $sentAt = CarbonImmutable::now();
@@ -215,15 +236,35 @@ class PurchaseOrderService
             ]);
 
             $this->audit->log('PO_SENT', 'purchase_order', $po->id, ['status' => S::DRAFT], [
-                'status' => S::SENT, 'channel' => 'outside_system', 'attempt_id' => $attempt->id,
+                'status' => S::SENT, 'channel' => $viaEmail ? 'email' : 'outside_system', 'attempt_id' => $attempt->id,
                 'priority' => $priority, 'reply_window_business_hours' => $hours, 'deadline_at' => $deadline->toIso8601String(),
-            ] + ($email ? ['email' => $email + ['written_by' => match (true) {
+            ] + ($delivery ? ['delivery' => ['mode' => $delivery['mode'], 'to' => $delivery['to']]] : []) + ($email ? ['email' => $email + ['written_by' => match (true) {
+                $writtenBy !== null => $writtenBy,
                 ! $draft => 'person',
                 $draft['subject'] === $email['subject'] && $draft['body'] === $email['body'] => 'ai',
                 default => 'ai_edited',
             }]] : []));
 
-            return ['purchase_order' => $po->fresh(['lines']), 'attempt' => $attempt];
+            // Last, so a failed email undoes everything above and the PO stays unsent.
+            if ($viaEmail) {
+                $this->mailer->sendOrder($po, $attempt, $email['subject'], $email['body']);
+            }
+
+            return ['purchase_order' => $po->fresh(['lines']), 'attempt' => $attempt, 'delivery' => $delivery];
+        });
+    }
+
+    /** Halfway reminder for an emailed order (scheduler). */
+    public function remind(PoDispatchAttempt $attempt): void
+    {
+        DB::transaction(function () use ($attempt) {
+            [$po, $attempt] = $this->lockOpenAttempt($attempt);
+            if ($attempt->reminder_sent_at || $po->vendorResponses()->exists()) {
+                throw new ProcurementException("{$po->po_number} doesn't need a reminder any more.");
+            }
+            $attempt->update(['reminder_sent_at' => now()]);
+            $this->audit->log('PO_REMINDER_SENT', 'purchase_order', $po->id, null, ['attempt_id' => $attempt->id, 'deadline_at' => $attempt->deadline_at->toIso8601String()]);
+            $this->mailer->sendReminder($po, $attempt);
         });
     }
 
@@ -294,6 +335,35 @@ class PurchaseOrderService
         });
     }
 
+    /** The supplier pressed Confirm or Decline on the page behind the email link. */
+    public function supplierReplied(PoDispatchAttempt $attempt, string $intent, ?string $note): void
+    {
+        $next = DB::transaction(function () use ($attempt, $intent, $note) {
+            [$po, $attempt] = $this->lockOpenAttempt($attempt);
+            if ($po->vendorResponses()->awaitingDecision()->exists()) {
+                throw new ProcurementException("A manager is looking at the supplier's offer for {$po->po_number}.");
+            }
+            $response = VendorResponse::create([
+                'po_id' => $po->id, 'supplier_id' => $po->supplier_id, 'channel' => 'button', 'raw_text' => $note,
+                'intent' => $intent, 'handled_at' => now(), 'received_at' => now(),
+            ]);
+            $this->audit->log('VENDOR_REPLIED', 'purchase_order', $po->id, null, [
+                'response_id' => $response->id, 'intent' => $intent, 'channel' => 'button', 'decided_by' => 'supplier',
+                'needs_manager_decision' => false,
+            ]);
+
+            if ($intent === 'confirm') {
+                $this->confirm($po, $attempt);
+
+                return null;
+            }
+
+            return $this->closeAsDeclined($po, $attempt, 'declined', 'Supplier declined');
+        });
+
+        $this->emailNextSupplier($next);
+    }
+
     /** Manager accepts or rejects a counter-offer (price and/or delivery date) or partial quantity. */
     public function decideResponse(VendorResponse $response, string $decision, ?string $comment): array
     {
@@ -339,7 +409,22 @@ class PurchaseOrderService
         });
     }
 
-    /** No reply before the deadline (marked by hand in P2; the P5 scheduler will do this). */
+    /** No reply before the deadline, for an emailed order (scheduler). */
+    public function timeOutAutomatically(PoDispatchAttempt $attempt): void
+    {
+        $next = DB::transaction(function () use ($attempt) {
+            [$po, $attempt] = $this->lockOpenAttempt($attempt);
+            if ($attempt->deadline_at->isFuture() || $po->vendorResponses()->exists()) {
+                throw new ProcurementException("{$po->po_number} isn't out of time any more.");
+            }
+
+            return $this->closeAsDeclined($po, $attempt, 'timeout', 'No reply before the deadline');
+        });
+
+        $this->emailNextSupplier($next);
+    }
+
+    /** No reply before the deadline, marked by hand. */
     public function markTimedOut(PurchaseOrder $po): array
     {
         $this->rules->requireRole('buyer', 'manager', 'admin');
@@ -375,6 +460,42 @@ class PurchaseOrderService
     }
 
     // ---------------------------------------------------------------- helpers
+
+    /**
+     * After an automatic decline or timeout: email the next supplier too, if the
+     * rules already approved that PO. If that fails it stays a draft for a person;
+     * the decline itself is already saved.
+     */
+    private function emailNextSupplier(?PurchaseOrder $next): void
+    {
+        if (! $next || ! config('procurement.automation') || $next->status !== S::DRAFT || ! $next->approved_by) {
+            return;
+        }
+        try {
+            $today = now(config('procurement.business_hours.timezone'))->toDateString();
+            if ($next->expected_delivery && $next->expected_delivery->toDateString() < $today) {
+                throw new ProcurementException('The delivery date has already passed. Set a new one, then send it.');
+            }
+            $this->dispatch($next, $this->mailer->standardEmail($next), viaEmail: true, writtenBy: 'template');
+        } catch (Throwable $e) {
+            $known = $e instanceof ProcurementException;
+            $known || report($e);
+            $this->audit->log('PO_EMAIL_FAILED', 'purchase_order', $next->id, null, ['reason' => $known ? $e->getMessage() : 'Unexpected error, see the log.']);
+        }
+    }
+
+    /** @return array{PurchaseOrder, PoDispatchAttempt} locked, and still waiting for a reply */
+    private function lockOpenAttempt(PoDispatchAttempt $attempt): array
+    {
+        $po = $this->lock($attempt->purchaseOrder);
+        $this->assertStatus($po, [S::SENT]);
+        $attempt = PoDispatchAttempt::query()->lockForUpdate()->findOrFail($attempt->id);
+        if ($attempt->outcome !== 'pending') {
+            throw new ProcurementException("{$po->po_number} was already answered.");
+        }
+
+        return [$po, $attempt];
+    }
 
     private function confirm(PurchaseOrder $po, PoDispatchAttempt $attempt): void
     {

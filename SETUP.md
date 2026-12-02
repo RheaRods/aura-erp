@@ -75,3 +75,21 @@ Restart both services after changing a `.env` file. `.env` files are git-ignored
 - PO details, and supplier replies someone pastes in.
 
 Supplier phone numbers and email addresses, staff names and database credentials are not sent, unless someone typed them into a comment or a pasted reply.
+
+## Emailing suppliers
+
+Off until you set it up. In `backend/.env`:
+
+```
+MAIL_MAILER=smtp                 # log = write emails to storage/logs instead of sending
+MAIL_HOST=smtp.gmail.com
+MAIL_PORT=587
+MAIL_USERNAME=<the store's Gmail address>
+MAIL_PASSWORD="<a Google app password>"
+MAIL_FROM_ADDRESS=<the same address>
+PROCUREMENT_MAIL_REDIRECT_TO=<your own address>   # every email goes here, never to a supplier
+PROCUREMENT_LINK_BASE_URL=http://127.0.0.1:8010   # where the Confirm / Decline links point
+```
+
+- **Real suppliers:** only if `PROCUREMENT_MAIL_REDIRECT_TO` is empty and `PROCUREMENT_MAIL_TO_SUPPLIERS=true`. The links must then point to a public address.
+- **Reminders and timeouts:** set `PROCUREMENT_AUTOMATION=true` and keep `php artisan schedule:work` running. Do this on **one** computer only, because everyone shares the database. `php artisan procurement:check-replies --dry-run` shows what is due without doing it.
