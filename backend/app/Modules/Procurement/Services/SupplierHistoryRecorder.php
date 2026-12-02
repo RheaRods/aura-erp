@@ -21,12 +21,14 @@ class SupplierHistoryRecorder
         private readonly AuditLogger $audit,
     ) {}
 
-    /** @return int|null history_id, or null when the PO lacks a supplier/product link (legacy POs) */
+    /** @return int|null history_id, or null when the PO lacks a supplier/product link (e.g. new items) */
     public function recordReceipt(PurchaseOrder $po, PoLine $line, GoodsReceipt $receipt): ?int
     {
         if (! $po->supplier_id || ! $line->product_id) {
             $this->audit->log('SUPPLIER_HISTORY_SKIPPED', 'goods_receipt', $receipt->id, null, [
-                'reason' => 'PO has no supplier_id or line has no product_id (legacy record)',
+                'reason' => $po->request?->request_type === 'new_item'
+                    ? 'New item: supplier_order_history.product_id is NOT NULL and the item is not in item_master yet'
+                    : 'PO has no supplier_id or line has no product_id',
                 'po_number' => $po->po_number,
             ]);
 

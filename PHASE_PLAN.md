@@ -118,9 +118,15 @@ The app-wide login is a teammate's module (Sanctum token auth on **`users`**, pe
 
 ## Open decisions
 
-1. The DB owner applies the P1 migrations (status CHECK, entity_type CHECK, new tables and columns).
+1. **New items and `item_master`.** When a `new_item` request is first received, who adds the product to `item_master`: procurement, the inventory owner, or an approval step? Until this is decided, procurement **doesn't write to `item_master`**; the delivery screen shows a disabled "Add to item master (pending team decision)". Consequences until then:
+   - the item can't be reordered (a reorder needs a `product_id`);
+   - its deliveries **can't be written to `supplier_order_history`**, because `product_id` is NOT NULL there. They're audited as `SUPPLIER_HISTORY_SKIPPED`, so they don't count in scoring, although the goods receipt itself does.
+   - Still to settle with it: who sets the SKU, selling price and reorder level, and whether earlier receipts are back-filled into history.
 2. Who owns the unused `purchase_order_status` enum, and should `purchase_orders.status` use it?
-3. Which table is `enforce_po_approval_before_send` attached to, and what exactly does it require?
-4. Akancha's OK for procurement to **insert** `supplier_order_history` rows.
+3. Akancha's OK for procurement to **insert** `supplier_order_history` rows, and for the proposed `purchase_order_id` column.
+4. Tanvi's confirmation of the foreign keys from `procurement_requests` into her forecast tables.
 5. Stock source for the reorder fallback (inventory owner).
 6. Login: Sanctum on `users`, and the user-column strategy.
+7. `approval_thresholds` has two active `manager` rows (50,000 and 1,000,000). The code uses the higher one.
+
+Settled: P1, P2a, the old-data cleanup and the supermarket seed are applied (verified 2026-12-02). `enforce_po_approval_before_send` is on `purchase_orders` and only needs `approved_by` before draft → sent.

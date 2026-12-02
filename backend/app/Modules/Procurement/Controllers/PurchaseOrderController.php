@@ -53,7 +53,7 @@ class PurchaseOrderController extends Controller
         $purchaseOrder->load([
             'lines.product:product_id,sku,product_name,unit_of_measure',
             'supplier:supplier_id,name,city,email,phone',
-            'request:id,request_number,priority,product_name,quantity,total_estimate,required_date,status,requested_by',
+            'request:id,request_number,priority,product_name,quantity,total_estimate,required_date,status,requested_by,request_type,category,brand,unit_of_measure',
             'dispatchAttempts', 'vendorResponses', 'goodsReceipts',
         ]);
         $names = DB::table('user_profiles')

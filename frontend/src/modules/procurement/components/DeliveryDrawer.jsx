@@ -51,6 +51,8 @@ export default function DeliveryDrawer({ poId, onClose, onChanged }) {
 
           {RECEIVABLE.includes(po.status) && <ReceiptForm key={`${po.id}-${(po.goods_receipts || []).length}`} po={po} onDone={refresh} />}
 
+          {po.request?.request_type === 'new_item' && (po.goods_receipts || []).length > 0 && <NewItemNotice request={po.request} />}
+
           <Section title="Receipts">
             {(po.goods_receipts || []).length === 0 ? (
               <p className="text-sm text-slate-500">Nothing received yet.</p>
@@ -78,6 +80,21 @@ export default function DeliveryDrawer({ poId, onClose, onChanged }) {
         </>
       )}
     </Drawer>
+  );
+}
+
+/** A new item has arrived, but procurement never writes to item_master: the team still has to decide who adds it. */
+function NewItemNotice({ request }) {
+  return (
+    <Section title="New item received">
+      <Notice>
+        <b>{request.product_name}</b>{request.brand ? ` (${request.brand})` : ''} · {request.category} · {request.unit_of_measure} isn't in the item master yet,
+        so it can't be reordered and this delivery doesn't count towards the supplier's history.
+      </Notice>
+      <div className="mt-2">
+        <Button disabled>Add to item master (pending team decision)</Button>
+      </div>
+    </Section>
   );
 }
 
