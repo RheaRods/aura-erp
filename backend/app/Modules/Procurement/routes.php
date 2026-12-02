@@ -2,6 +2,7 @@
 
 use App\Modules\Procurement\Controllers\ApprovalController;
 use App\Modules\Procurement\Controllers\AuditController;
+use App\Modules\Procurement\Controllers\ForecastController;
 use App\Modules\Procurement\Controllers\HealthController;
 use App\Modules\Procurement\Controllers\ProductController;
 use App\Modules\Procurement\Controllers\PurchaseOrderController;
@@ -23,6 +24,7 @@ Route::get('/products', [ProductController::class, 'index'])->name('products.ind
 Route::get('/suppliers', [SupplierController::class, 'index'])->name('suppliers.index');
 Route::get('/suppliers/{supplier}', [SupplierController::class, 'show'])->whereNumber('supplier')->name('suppliers.show');
 
+Route::get('/forecast-items', [ForecastController::class, 'index'])->name('forecast.index');
 Route::get('/requests', [RequestController::class, 'index'])->name('requests.index');
 Route::get('/requests/{procurementRequest}', [RequestController::class, 'show'])->whereUuid('procurementRequest')->name('requests.show');
 Route::get('/requests/{procurementRequest}/candidates', [ShortlistController::class, 'candidates'])->whereUuid('procurementRequest')->name('shortlist.candidates');

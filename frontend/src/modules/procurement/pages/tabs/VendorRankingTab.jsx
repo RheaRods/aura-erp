@@ -132,7 +132,7 @@ function RankingWorkspace({ request, onDone }) {
   return (
     <div className="p-4 space-y-4">
       <div className="text-sm text-slate-600">
-        <b className="text-slate-900">{request.product?.product_name || request.product_name}</b> · {num(request.quantity)} {request.product?.unit_of_measure || ''} ·
+        <b className="text-slate-900">{request.product?.product_name || request.product_name}</b> · {num(request.quantity)} {request.product?.unit_of_measure || request.unit_of_measure || ''} ·
         needed by {date(request.required_date)} · <StatusBadge status={request.priority} />
       </div>
 

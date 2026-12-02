@@ -6,7 +6,12 @@ use App\Modules\Procurement\Models\ProcurementRequest;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Validation\Rule;
 
-/** POST /api/procurement/requests (manual reorder signal). */
+/**
+ * POST /api/procurement/requests.
+ *  - reorder:  product_id from item_master
+ *  - new_item: name, category, brand, unit (no item_master row yet)
+ * Either may carry the forecast row it came from.
+ */
 class StoreProcurementRequest extends FormRequest
 {
     public function authorize(): bool
@@ -14,10 +19,33 @@ class StoreProcurementRequest extends FormRequest
         return true; // role checks live in the service (ApprovalRules)
     }
 
+    protected function prepareForValidation(): void
+    {
+        $this->merge(['request_type' => $this->input('request_type') ?: 'reorder']);
+    }
+
     public function rules(): array
     {
+        $newItem = $this->input('request_type') === 'new_item';
+
         return [
-            'product_id' => ['required', 'integer', Rule::exists('item_master', 'product_id')],
+            'request_type' => ['required', Rule::in(ProcurementRequest::TYPES)],
+
+            'product_id' => $newItem
+                ? ['prohibited']
+                : ['required', 'integer', Rule::exists('item_master', 'product_id')],
+            'product_name' => $newItem ? ['required', 'string', 'min:2', 'max:200'] : ['exclude'],
+            'category' => $newItem ? ['required', 'string', 'max:100'] : ['exclude'],
+            'brand' => $newItem ? ['nullable', 'string', 'max:100'] : ['exclude'],
+            'unit_of_measure' => $newItem ? ['required', 'string', 'max:30'] : ['exclude'],
+
+            'source_recommendation_id' => $newItem
+                ? ['prohibited']
+                : ['nullable', 'integer', Rule::exists('ai_recommendations', 'recommend_id')],
+            'source_opportunity_id' => $newItem
+                ? ['nullable', 'integer', Rule::exists('inventory_opportunities', 'opportunity_id')]
+                : ['prohibited'],
+
             'quantity' => ['required', 'numeric', 'gt:0', 'max:1000000'],
             'priority' => ['required', Rule::in(ProcurementRequest::PRIORITIES)],
             'required_date' => ['required', 'date', 'after_or_equal:today'],
@@ -30,6 +58,6 @@ class StoreProcurementRequest extends FormRequest
 
     public function attributes(): array
     {
-        return ['product_id' => 'product', 'required_date' => 'required date'];
+        return ['product_id' => 'product', 'product_name' => 'item name', 'unit_of_measure' => 'unit', 'required_date' => 'required date'];
     }
 }

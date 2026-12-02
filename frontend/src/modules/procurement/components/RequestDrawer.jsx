@@ -32,7 +32,11 @@ export default function RequestDrawer({ requestId, onClose }) {
             <DetailList
               items={[
                 ['Product', r.product ? `${r.product.product_name} (${r.product.sku})` : r.product_name],
-                ['Quantity', `${num(r.quantity)} ${r.product?.unit_of_measure || ''}`],
+                ['Type', r.request_type === 'new_item' ? 'New item (never stocked)' : 'Reorder'],
+                r.request_type === 'new_item' && ['Category', r.category],
+                r.request_type === 'new_item' && ['Brand', r.brand],
+                ['Quantity', `${num(r.quantity)} ${r.product?.unit_of_measure || r.unit_of_measure || ''}`],
+                (r.source_recommendation_id || r.source_opportunity_id) && ['Source', 'Forecasting'],
                 ['Needed by', date(r.required_date)],
                 ['Location', r.location],
                 ['Reason', r.reason],

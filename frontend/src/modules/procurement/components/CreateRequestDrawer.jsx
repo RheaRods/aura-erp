@@ -1,36 +1,71 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import procurementApi from '../api/procurementApi';
 import { useApi, useMutation } from '../hooks/useApi';
-import { Drawer, Field, Button, ErrorNote, inputClass } from './ui';
+import { Drawer, Field, Button, ErrorNote, Notice, inputClass } from './ui';
 import { todayISO, REPLY_HOURS, PRIORITY_LABELS } from '../utils/format';
 
-const EMPTY = { product_id: '', quantity: '', priority: 'medium', required_date: '', reason: '', location: '' };
+const EMPTY = {
+  request_type: 'reorder', product_id: '', product_name: '', category: '', brand: '', unit_of_measure: '',
+  quantity: '', priority: 'medium', required_date: '', reason: '', location: '',
+};
+const TYPES = [
+  ['reorder', 'Reorder', 'A product we already stock'],
+  ['new_item', 'New item', 'A product we have never stocked'],
+];
+const UNITS = ['pcs', 'pack', 'bag', 'bottle', 'jar', 'box', 'kg', 'litre'];
 
-/** Manual reorder request. Product comes from item_master (dropdown, never free text). */
-export default function CreateRequestDrawer({ open, onClose, onCreated }) {
+/** Forecast row -> form values. Everything stays editable except the type and the link to the forecast row. */
+const fromForecast = f => ({
+  ...EMPTY,
+  request_type: f.request_type,
+  product_id: f.product_id ?? '',
+  product_name: f.request_type === 'new_item' ? f.product_name || '' : '',
+  category: f.category || '',
+  quantity: f.quantity ?? '',
+  priority: f.priority,
+  reason: f.reason || '',
+});
+
+/**
+ * Create a request.
+ *  - reorder:  product from item_master (dropdown, never free text)
+ *  - new item: never stocked, so described by name, category, brand and unit
+ * `prefill` is an optional row from the "From forecasting" list.
+ */
+export default function CreateRequestDrawer({ open, prefill, onClose, onCreated }) {
   const [form, setForm] = useState(EMPTY);
   const products = useApi(opts => procurementApi.listProducts({}, opts), [], { enabled: open });
   const save = useMutation(procurementApi.createRequest);
 
   useEffect(() => {
     if (open) {
-      setForm(EMPTY);
+      setForm(prefill ? fromForecast(prefill) : EMPTY);
       save.reset();
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open]);
 
+  const isNew = form.request_type === 'new_item';
   const productList = products.data?.data ?? [];
+  const categories = useMemo(() => [...new Set(productList.map(p => p.category).filter(Boolean))].sort(), [productList]);
   const selected = useMemo(() => productList.find(p => String(p.product_id) === String(form.product_id)), [productList, form.product_id]);
+  const unit = isNew ? form.unit_of_measure : selected?.unit_of_measure;
   const set = key => e => setForm(f => ({ ...f, [key]: e.target.value }));
   const err = key => save.fieldErrors[key];
 
   const submit = async e => {
     e?.preventDefault();
     const created = await save.run({
-      ...form,
-      product_id: form.product_id ? Number(form.product_id) : null,
+      request_type: form.request_type,
+      ...(isNew
+        ? { product_name: form.product_name, category: form.category, brand: form.brand || null, unit_of_measure: form.unit_of_measure }
+        : { product_id: form.product_id ? Number(form.product_id) : null }),
+      source_recommendation_id: prefill?.source_recommendation_id ?? null,
+      source_opportunity_id: prefill?.source_opportunity_id ?? null,
       quantity: form.quantity === '' ? null : Number(form.quantity),
+      priority: form.priority,
+      required_date: form.required_date,
+      reason: form.reason,
       location: form.location || null,
     });
     if (created) onCreated(created);
@@ -53,17 +88,61 @@ export default function CreateRequestDrawer({ open, onClose, onCreated }) {
         {save.error && !Object.keys(save.fieldErrors).length && <ErrorNote>{save.error}</ErrorNote>}
         {products.offline && <ErrorNote>Products can't be loaded: the backend isn't connected.</ErrorNote>}
 
-        <Field label="Product" required error={err('product_id')} hint={selected ? `${selected.sku} · ${selected.category || 'Uncategorised'} · reorder level ${selected.reorder_level ?? '—'}` : undefined}>
-          <select value={form.product_id} onChange={set('product_id')} className={inputClass} disabled={products.loading}>
-            <option value="">{products.loading ? 'Loading products…' : 'Choose a product'}</option>
-            {productList.map(p => (
-              <option key={p.product_id} value={p.product_id}>{p.product_name}</option>
+        {prefill ? (
+          <Notice tone="blue">From forecasting: <b>{prefill.product_name}</b>. Check the details before creating the request.</Notice>
+        ) : (
+          <div className="grid grid-cols-2 gap-2" role="radiogroup" aria-label="Request type">
+            {TYPES.map(([value, label, hint]) => (
+              <button
+                key={value}
+                type="button"
+                role="radio"
+                aria-checked={form.request_type === value}
+                onClick={() => {
+                  setForm(x => ({ ...x, request_type: value }));
+                  save.reset();
+                }}
+                className={`text-left px-3 py-2 rounded-lg border ${form.request_type === value ? 'border-slate-900 bg-slate-50' : 'border-slate-200'}`}
+              >
+                <span className="block text-sm font-medium text-slate-900">{label}</span>
+                <span className="block text-xs text-slate-500">{hint}</span>
+              </button>
             ))}
-          </select>
-        </Field>
+          </div>
+        )}
+
+        {isNew ? (
+          <>
+            <Field label="Item name" required error={err('product_name')}>
+              <input value={form.product_name} onChange={set('product_name')} placeholder="e.g. Nescafe Classic 100g" className={inputClass} />
+            </Field>
+            <div className="grid grid-cols-3 gap-3">
+              <Field label="Category" required error={err('category')}>
+                <input list="request-categories" value={form.category} onChange={set('category')} className={inputClass} />
+                <datalist id="request-categories">{categories.map(c => <option key={c} value={c} />)}</datalist>
+              </Field>
+              <Field label="Brand" error={err('brand')}>
+                <input value={form.brand} onChange={set('brand')} className={inputClass} />
+              </Field>
+              <Field label="Unit" required error={err('unit_of_measure')}>
+                <input list="request-units" value={form.unit_of_measure} onChange={set('unit_of_measure')} className={inputClass} />
+                <datalist id="request-units">{UNITS.map(u => <option key={u} value={u} />)}</datalist>
+              </Field>
+            </div>
+          </>
+        ) : (
+            <Field label="Product" required error={err('product_id')} hint={selected ? `${selected.sku} · ${selected.category || 'Uncategorised'} · reorder level ${selected.reorder_level ?? '—'}` : undefined}>
+              <select value={form.product_id} onChange={set('product_id')} className={inputClass} disabled={products.loading}>
+                <option value="">{products.loading ? 'Loading products…' : 'Choose a product'}</option>
+                {productList.map(p => (
+                  <option key={p.product_id} value={p.product_id}>{p.product_name}</option>
+                ))}
+              </select>
+            </Field>
+        )}
 
         <div className="grid grid-cols-2 gap-3">
-          <Field label={`Quantity${selected?.unit_of_measure ? ` (${selected.unit_of_measure})` : ''}`} required error={err('quantity')}>
+          <Field label={`Quantity${unit ? ` (${unit})` : ''}`} required error={err('quantity')}>
             <input type="number" min="1" step="any" value={form.quantity} onChange={set('quantity')} className={inputClass} />
           </Field>
           <Field label="Priority" required error={err('priority')} hint="Sets how long a supplier has to reply.">

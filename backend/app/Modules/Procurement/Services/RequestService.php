@@ -19,6 +19,7 @@ class RequestService
         private readonly ApprovalRules $rules,
         private readonly NumberGenerator $numbers,
         private readonly AuditLogger $audit,
+        private readonly ForecastService $forecast,
     ) {}
 
     public function list(?string $status, ?string $search, int $perPage = 25): LengthAwarePaginator
@@ -66,19 +67,24 @@ class RequestService
     {
         $this->rules->requireRole('buyer', 'manager', 'admin');
 
-        /** @var ItemMaster $product */
-        $product = ItemMaster::query()->findOrFail($data['product_id']);
-        if ($product->status !== null && $product->status !== 'active') {
-            throw new ProcurementException("{$product->product_name} is not an active product.");
-        }
+        $newItem = $data['request_type'] === 'new_item';
+        $item = $newItem ? $this->newItemFields($data) : $this->reorderFields($data);
+        $sourceColumn = $newItem ? 'source_opportunity_id' : 'source_recommendation_id';
+        $sourceId = $data[$sourceColumn] ?? null;
 
-        return DB::transaction(function () use ($data, $product) {
-            $request = ProcurementRequest::create([
-                'request_number' => $this->numbers->requestNumber(),
-                'title' => $data['title'] ?? "Restock {$product->product_name}",
+        return DB::transaction(function () use ($data, $item, $sourceColumn, $sourceId) {
+            // Takes the numbering lock, so the "already used" check below can't race.
+            $number = $this->numbers->requestNumber();
+            if ($sourceId !== null && ($existing = $this->forecast->requestFor($sourceColumn, (int) $sourceId))) {
+                throw new ProcurementException("That forecast row was already turned into {$existing}.");
+            }
+
+            $request = ProcurementRequest::create($item + [
+                'request_number' => $number,
+                'request_type' => $data['request_type'],
+                $sourceColumn => $sourceId,
+                'title' => $data['title'] ?? ($data['request_type'] === 'new_item' ? 'New item: ' : 'Restock ').$item['product_name'],
                 'description' => $data['description'] ?? null,
-                'product_id' => $product->product_id,
-                'product_name' => $product->product_name,
                 'quantity' => $data['quantity'],
                 'priority' => $data['priority'],
                 'required_date' => $data['required_date'],
@@ -91,14 +97,46 @@ class RequestService
 
             $this->audit->log('REQUEST_CREATED', 'procurement_request', $request->id, null, [
                 'request_number' => $request->request_number,
+                'request_type' => $request->request_type,
                 'product_id' => $request->product_id,
+                'product_name' => $request->product_name,
                 'quantity' => $request->quantity,
                 'priority' => $request->priority,
-                'source' => 'manual',
+                'source' => $sourceId === null ? 'manual' : 'forecast',
+                $sourceColumn => $sourceId,
             ]);
 
             return $request;
         });
+    }
+
+    private function reorderFields(array $data): array
+    {
+        /** @var ItemMaster $product */
+        $product = ItemMaster::query()->findOrFail($data['product_id']);
+        if ($product->status !== null && $product->status !== 'active') {
+            throw new ProcurementException("{$product->product_name} is not an active product.");
+        }
+
+        return ['product_id' => $product->product_id, 'product_name' => $product->product_name];
+    }
+
+    /** A new item has no item_master row; procurement never creates one. */
+    private function newItemFields(array $data): array
+    {
+        $name = trim($data['product_name']);
+        $existing = ItemMaster::query()->whereRaw('lower(product_name) = ?', [mb_strtolower($name)])->value('product_name');
+        if ($existing) {
+            throw new ProcurementException("{$existing} is already in the item master. Create a reorder request for it instead.");
+        }
+
+        return [
+            'product_id' => null,
+            'product_name' => $name,
+            'category' => $data['category'],
+            'brand' => $data['brand'] ?? null,
+            'unit_of_measure' => $data['unit_of_measure'],
+        ];
     }
 
     /** Suppliers that declined or timed out for this request: excluded from the next top 3. */

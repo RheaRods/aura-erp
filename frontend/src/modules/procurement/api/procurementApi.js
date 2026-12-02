@@ -19,6 +19,9 @@ export const procurementApi = {
   getRequest: (id, opts) => api.get(`${BASE}/requests/${id}`, opts),
   createRequest: data => api.post(`${BASE}/requests`, data),
 
+  // Forecast rows (Tanvi's module) not yet turned into requests
+  listForecastItems: opts => api.get(`${BASE}/forecast-items`, opts),
+
   // Vendor ranking (manual top 3)
   getCandidates: (requestId, opts) => api.get(`${BASE}/requests/${requestId}/candidates`, opts),
   saveShortlist: (requestId, data) => api.put(`${BASE}/requests/${requestId}/shortlist`, data), // { items: [{supplier_id, rank, notes}] }
