@@ -2,6 +2,8 @@ import React, { useState } from 'react';
 import { FileText, Trophy, ClipboardList, Truck, Building2, ShieldCheck } from 'lucide-react';
 import { useCurrentUser } from '@/lib/auth/CurrentUserContext';
 import HealthChip from '../components/HealthChip';
+import AccessCodeForm from '../components/AccessCodeForm';
+import { useLocked } from '../api/accessCode';
 import RequestsTab from './tabs/RequestsTab';
 import VendorRankingTab from './tabs/VendorRankingTab';
 import PurchaseOrdersTab from './tabs/PurchaseOrdersTab';
@@ -23,6 +25,8 @@ export function ProcurementPage() {
   const [active, setActive] = useState(TABS[0].id);
   const { profile } = useCurrentUser();
   const { Component } = TABS.find(t => t.id === active);
+  const locked = useLocked();
+  if (locked) return <AccessCodeForm />;
 
   return (
     <div>

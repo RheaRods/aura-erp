@@ -17,6 +17,9 @@ return [
         'role' => env('PROCUREMENT_ACTING_ROLE'),
     ],
 
+    // Shared code for an online backend until the app login exists (RequireAccessCode).
+    'access_code' => env('PROCUREMENT_ACCESS_CODE'),
+
     /*
     | Which purchase_orders_status_check is live: "legacy" (today: draft, sent,
     | partially_received, received, closed, cancelled) or "v2" (after the DB
@@ -135,7 +138,8 @@ return [
     'mail' => [
         'redirect_to' => env('PROCUREMENT_MAIL_REDIRECT_TO'),
         'to_suppliers' => (bool) env('PROCUREMENT_MAIL_TO_SUPPLIERS', false),
-        'link_base_url' => env('PROCUREMENT_LINK_BASE_URL') ?: env('APP_URL', 'http://localhost:8000'),
+        'link_base_url' => env('PROCUREMENT_LINK_BASE_URL')
+            ?: (env('VERCEL_PROJECT_PRODUCTION_URL') ? 'https://'.env('VERCEL_PROJECT_PRODUCTION_URL') : env('APP_URL', 'http://localhost:8000')),
     ],
 
     // Automatic steps (P5), only for orders emailed from here: reminder halfway,

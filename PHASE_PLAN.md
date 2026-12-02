@@ -117,14 +117,14 @@ Setup: [SETUP.md](SETUP.md) → Emailing suppliers. Code: `SupplierMailer`, `Rep
 - **Not built:** reading replies from the Gmail inbox. Staff paste a typed reply and use "Classify with AI" (P4). Dispatch / out-for-delivery links.
 - **Needs hosting:** the links only work where the supplier can reach the backend. On localhost they open only on that computer.
 
-## P6: Realtime, timeline, matching, cleanup
+## P6: Invoices, rule tests, cleanup: built 2026-12-03
 
-- Reverb broadcasts (new draft PO, reply received, timeout).
-- Decision timeline from `audit_log` per request.
-- Invoice match: PO ↔ receipt ↔ `invoices` / `invoice_line_items`. **Update 2026-12-02:** Brittany's module now has `invoices.purchase_order_id` (uuid → `purchase_orders`) and `invoice_line_items.po_line_id` (uuid → `po_lines`, ON DELETE RESTRICT) with `po_quantity`, `po_rate`, `received_quantity` and `match_status`. Procurement reads those instead of building its own match. Agree with Brittany who sets `match_status`.
-- Retire `vendors`, `vendor_quotes`, `vendor_ai_scores`, `vendor_evaluations` and `inventory` (owner-applied migration once nothing reads them).
-- Feature tests: thresholds, 10% rule, business hours, fallback, rediscovery.
-- Hosting: PHP host (cron, queue worker, Reverb) and Python host; React stays static with `VITE_API_URL`.
+- **Live updates:** done without Reverb. Open lists refresh every 20 seconds and when you come back to the window (`useApi` `live`). Reverb would need one more server running all the time, for at most 20 seconds' gain.
+- **Decision timeline:** built in P4 (`RequestTimeline`).
+- **Invoice match:** the delivery panel shows each linked invoice: ordered, received, billed and the result. The list shows a badge when an invoice doesn't match or needs review. `InvoiceLookup` only reads `invoices` / `invoice_line_items`. Brittany's module links the invoice (`purchase_order_id`, `po_line_id`) and sets `match_status`. Both tables are still empty, so this has only run on test data.
+- **Rule tests:** `OrderRulesTest` covers approval limits, the 10% rule, business hours, fallback and rediscovery, on an in-memory database.
+- **Old tables:** [proposal for the DB owner](docs/migrations/P6_REVIEW.md), **not applied**. `vendors`, `vendor_evaluations`, `inventory` and 6 old functions move to a `legacy` schema; nothing is deleted. `vendor_quotes` and `vendor_ai_scores` stay, because Vendor Ranking uses them.
+- **Hosting:** Vercel runs React and Laravel in one project (`vercel.json`, [DEPLOY.md](DEPLOY.md)), behind a shared access code until the login lands. The AI service and the scheduler aren't online.
 
 ## Login (cross-cutting, owned by a teammate)
 
@@ -153,5 +153,7 @@ The app-wide login is a teammate's module (Sanctum token auth on **`users`**, pe
 7. Store owner: the full delivery address for PO emails (`PROCUREMENT_EMAIL_STORE_ADDRESS`; now "Varca, Salcete, Goa, India").
 8. Team: is it OK to send supplier names, prices and staff review comments to the chosen AI provider? (What is sent: SETUP.md.)
 9. `approval_thresholds` has two active `manager` rows (50,000 and 1,000,000). The code uses the higher one.
+10. Brittany: confirm that her module links invoices to orders and sets `match_status` (procurement only shows it).
+11. DB owner and Inventory owner: OK to apply `P6_apply.sql`?
 
 Settled: P1, P2a, the old-data cleanup and the supermarket seed are applied (verified 2026-12-02). `enforce_po_approval_before_send` is on `purchase_orders` and only needs `approved_by` before draft → sent.

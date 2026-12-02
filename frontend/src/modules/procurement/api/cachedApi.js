@@ -1,6 +1,14 @@
 // lib/api.js plus a memory of the last answer to every GET, so a screen that was
 // already opened shows at once while useApi fetches the latest behind it.
 import api from '@/lib/api';
+import { accessHeaders, lock } from './accessCode';
+
+// Every call carries the access code, if there is one. 401 = ask for it.
+const withCode = request =>
+  request({ headers: accessHeaders() }).catch(err => {
+    if (err.status === 401) lock();
+    throw err;
+  });
 
 const answers = new Map(); // path + query -> last answer
 const running = new Map(); // path + query -> request on its way
@@ -12,7 +20,7 @@ function get(path, { query, peek, signal } = {}) {
   let request = running.get(key);
   if (!request) {
     // Not tied to `signal`: an answer that comes after leaving the screen is still kept.
-    request = api.get(path, { query }).then(
+    request = withCode(opts => api.get(path, { ...opts, query })).then(
       data => {
         if (running.get(key) === request) {
           answers.set(key, data);
@@ -42,9 +50,9 @@ const forget = () => {
   answers.clear();
   running.clear();
 };
-const write = method => (...args) => {
+const write = method => (path, body) => {
   forget();
-  return api[method](...args).finally(forget);
+  return withCode(opts => api[method](path, body, opts)).finally(forget);
 };
 
 export default { get, post: write('post'), put: write('put'), patch: write('patch') };
