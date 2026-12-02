@@ -15,6 +15,7 @@ export default function PurchaseOrdersTab() {
   const list = useApi(
     opts => procurementApi.listPurchaseOrders(status ? { status } : { stage: 'orders' }, opts),
     [status],
+    { live: true },
   );
   const rows = list.data?.data ?? [];
 

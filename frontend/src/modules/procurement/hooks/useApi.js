@@ -1,10 +1,14 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 
+const REFRESH_MS = 20000;
+
 /**
  * Load data from procurementApi. `fetcher` receives { signal }.
  * Re-runs when `deps` change; reload() re-runs on demand.
+ * live: also refresh quietly every 20 s and on coming back to the tab, so
+ * changes made elsewhere (a supplier's click) show up. true, or data => bool.
  */
-export function useApi(fetcher, deps = [], { enabled = true } = {}) {
+export function useApi(fetcher, deps = [], { enabled = true, live = false } = {}) {
   const [state, setState] = useState({ data: null, loading: enabled, error: null, offline: false });
   const [key, setKey] = useState(0);
   const fetcherRef = useRef(fetcher);
@@ -27,6 +31,37 @@ export function useApi(fetcher, deps = [], { enabled = true } = {}) {
     return () => controller.abort();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [...deps, key, enabled]);
+
+  const isLive = enabled && !state.loading && Boolean(typeof live === 'function' ? state.data && live(state.data) : live);
+  useEffect(() => {
+    if (!isLive) return undefined;
+    const controller = new AbortController(); // a normal load cancels a quiet one
+    let busy = false;
+    const refresh = async () => {
+      if (busy || document.hidden) return;
+      busy = true;
+      try {
+        const data = await fetcherRef.current({ signal: controller.signal });
+        if (controller.signal.aborted) return;
+        // Same data: keep the same object, so nothing on screen resets.
+        setState(s => (!s.error && JSON.stringify(s.data) === JSON.stringify(data) ? s : { data, loading: false, error: null, offline: false }));
+      } catch {
+        // Keep what is on screen; the next try may work.
+      } finally {
+        busy = false;
+      }
+    };
+    const timer = setInterval(refresh, REFRESH_MS);
+    document.addEventListener('visibilitychange', refresh);
+    window.addEventListener('focus', refresh);
+    return () => {
+      controller.abort();
+      clearInterval(timer);
+      document.removeEventListener('visibilitychange', refresh);
+      window.removeEventListener('focus', refresh);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [...deps, key, isLive]);
 
   const reload = useCallback(() => setKey(k => k + 1), []);
   return { ...state, reload };

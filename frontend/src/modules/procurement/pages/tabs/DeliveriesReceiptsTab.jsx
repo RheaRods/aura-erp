@@ -11,7 +11,7 @@ const STATUSES = ['', 'confirmed', 'dispatched', 'out_for_delivery', 'delivered'
 export default function DeliveriesReceiptsTab() {
   const [status, setStatus] = useState('');
   const [openId, setOpenId] = useState(null);
-  const list = useApi(opts => procurementApi.listPurchaseOrders(status ? { status } : { stage: 'deliveries' }, opts), [status]);
+  const list = useApi(opts => procurementApi.listPurchaseOrders(status ? { status } : { stage: 'deliveries' }, opts), [status], { live: true });
   const rows = list.data?.data ?? [];
 
   const columns = [

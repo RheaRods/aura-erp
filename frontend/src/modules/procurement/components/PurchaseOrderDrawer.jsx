@@ -12,7 +12,10 @@ const EDITABLE = ['draft', 'pending_approval', 'approved'];
 /** One PO: details, editable lines (before sending), and the action for its current status. */
 export default function PurchaseOrderDrawer({ poId, onClose, onChanged, onOpenPo }) {
   const open = Boolean(poId);
-  const detail = useApi(opts => procurementApi.getPurchaseOrder(poId, opts), [poId], { enabled: open });
+  const detail = useApi(opts => procurementApi.getPurchaseOrder(poId, opts), [poId], {
+    enabled: open,
+    live: d => d.purchase_order?.status === 'sent', // waiting for the supplier's click
+  });
   const po = detail.data?.purchase_order;
 
   const refresh = () => {
