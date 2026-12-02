@@ -2,13 +2,13 @@ import React from 'react';
 import procurementApi from '../api/procurementApi';
 import { useApi } from '../hooks/useApi';
 import { Drawer, DetailList, Section, StatusBadge, ErrorNote, Notice, ItemStatus, SellingPrice } from './ui';
+import DecisionTimeline from './DecisionTimeline';
 import { date, dateTime, inr, num } from '../utils/format';
 
-/** Read-only detail of one request: facts, its top 3, its purchase orders and its history. */
+/** Read-only detail of one request: facts, its top 3, its purchase orders and the decision timeline. */
 export default function RequestDrawer({ requestId, onClose }) {
   const open = Boolean(requestId);
   const detail = useApi(opts => procurementApi.getRequest(requestId, opts), [requestId], { enabled: open });
-  const history = useApi(opts => procurementApi.listAudit({ entity_id: requestId, per_page: 50 }, opts), [requestId], { enabled: open });
 
   const d = detail.data;
   const r = d?.request;
@@ -80,20 +80,7 @@ export default function RequestDrawer({ requestId, onClose }) {
             )}
           </Section>
 
-          <Section title="History">
-            {(history.data?.data ?? []).length === 0 ? (
-              <p className="text-sm text-slate-500">{history.loading ? 'Loading…' : 'No history yet.'}</p>
-            ) : (
-              <ul className="space-y-1 text-sm">
-                {history.data.data.map(a => (
-                  <li key={a.id} className="flex justify-between gap-3">
-                    <span className="text-slate-700">{a.action.replace(/_/g, ' ').toLowerCase()}</span>
-                    <span className="text-slate-400 whitespace-nowrap">{dateTime(a.created_at)}</span>
-                  </li>
-                ))}
-              </ul>
-            )}
-          </Section>
+          <Section title="Decision timeline"><DecisionTimeline requestId={requestId} /></Section>
         </>
       )}
     </Drawer>

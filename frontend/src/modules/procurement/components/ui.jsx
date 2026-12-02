@@ -142,7 +142,6 @@ export function EmptyBlock({ icon: Icon, title, text, action }) {
   );
 }
 
-/** Label/value rows inside drawers. */
 /** Selling price of an item master product; new items have none until the Inventory owner sets it. */
 export function SellingPrice({ product }) {
   return product.selling_price == null ? <StatusBadge tone="amber" label="Selling price not set" /> : inr(product.selling_price);
@@ -159,6 +158,7 @@ export function ItemStatus({ product }) {
   );
 }
 
+/** Label/value rows inside drawers. */
 export function DetailList({ items }) {
   return (
     <dl className="grid grid-cols-3 gap-x-3 gap-y-2 text-sm">

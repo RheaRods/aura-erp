@@ -17,6 +17,7 @@ export const procurementApi = {
   // Requests
   listRequests: (query, opts) => api.get(`${BASE}/requests`, { ...opts, query }), // { status, search }
   getRequest: (id, opts) => api.get(`${BASE}/requests/${id}`, opts),
+  getTimeline: (id, opts) => api.get(`${BASE}/requests/${id}/timeline`, opts),
   createRequest: data => api.post(`${BASE}/requests`, data),
 
   // New item received: pre-filled item master confirm (inserts, or links an existing product)
@@ -28,7 +29,7 @@ export const procurementApi = {
 
   // Vendor ranking (manual top 3)
   getCandidates: (requestId, opts) => api.get(`${BASE}/requests/${requestId}/candidates`, opts),
-  saveShortlist: (requestId, data) => api.put(`${BASE}/requests/${requestId}/shortlist`, data), // { items: [{supplier_id, rank, notes}] }
+  saveShortlist: (requestId, data) => api.put(`${BASE}/requests/${requestId}/shortlist`, data), // { items: [{supplier_id, rank, notes, unit_price}], from_ai }
   approveShortlist: (requestId, data) => api.post(`${BASE}/requests/${requestId}/shortlist/approve`, data), // { comment }
   rejectShortlist: (requestId, data) => api.post(`${BASE}/requests/${requestId}/shortlist/reject`, data), // { comment }
 
@@ -38,10 +39,15 @@ export const procurementApi = {
   updatePurchaseOrder: (id, data) => api.patch(`${BASE}/purchase-orders/${id}`, data), // { expected_delivery, lines: [{id, quantity, unit_price}] }
   approvePurchaseOrder: (id, data) => api.post(`${BASE}/purchase-orders/${id}/approve`, data),
   rejectPurchaseOrder: (id, data) => api.post(`${BASE}/purchase-orders/${id}/reject`, data), // { comment }
-  markSent: id => api.post(`${BASE}/purchase-orders/${id}/send`, {}),
+  markSent: (id, data) => api.post(`${BASE}/purchase-orders/${id}/send`, data), // { email: { subject, body } | null }
   recordResponse: (id, data) => api.post(`${BASE}/purchase-orders/${id}/responses`, data),
   markTimedOut: id => api.post(`${BASE}/purchase-orders/${id}/timeout`, {}),
   decideResponse: (responseId, data) => api.post(`${BASE}/responses/${responseId}/decision`, data), // { decision: accept|reject, comment }
+
+  // AI help (503 = AI unavailable, carry on by hand). Never decides or sends anything.
+  runAiAnalysis: (requestId, data) => api.post(`${BASE}/requests/${requestId}/ai-analysis`, data), // { force }
+  draftEmail: id => api.post(`${BASE}/purchase-orders/${id}/ai-email-draft`, {}),
+  classifyReply: (id, data) => api.post(`${BASE}/purchase-orders/${id}/ai-classify-reply`, data), // { text }
 
   // Deliveries & receipts
   updateDeliveryStatus: (id, data) => api.post(`${BASE}/purchase-orders/${id}/delivery-status`, data), // { status }

@@ -1,14 +1,16 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { ArrowUp, ArrowDown, X, Plus, Trophy } from 'lucide-react';
 import procurementApi from '../../api/procurementApi';
 import { useApi, useMutation } from '../../hooks/useApi';
 import { Card, Button, StatusBadge, LoadState, EmptyBlock, ErrorNote, Notice, Field, inputClass } from '../../components/ui';
 import { inr, num, date } from '../../utils/format';
 import CandidateEvidence, { FlagChips, ScorePill, ConfidenceBar } from '../../components/CandidateEvidence';
+import { AiAnalysis, AiFlag, AiRecommendation } from '../../components/AiPanels';
 
 /**
- * Vendor Ranking (manual, P2): pick a request → choose and order up to 3
- * suppliers → save → manager approves once (creates the rank #1 draft PO).
+ * Vendor Ranking: pick a request → choose and order up to 3 suppliers (by hand,
+ * from the scores, or from the AI) → save → manager approves once (creates the
+ * rank #1 draft PO).
  */
 export default function VendorRankingTab() {
   const requests = useApi(opts => procurementApi.listRequests({ status: 'pending', per_page: 100 }, opts), []);
@@ -63,7 +65,10 @@ function RankingWorkspace({ request, onDone }) {
 
   // Working pick: [{supplier_id, notes, unit_price}] in rank order
   const [picks, setPicks] = useState([]);
+  const [fromAi, setFromAi] = useState(false);
   useEffect(() => {
+    setFromAi(proposed.some(s => s.source === 'ai'));
+    setRerun(null);
     setPicks(
       proposed.map(s => ({ supplier_id: s.supplier_id, notes: s.notes || '', unit_price: s.scores?.unit_price ?? '' })),
     );
@@ -71,11 +76,29 @@ function RankingWorkspace({ request, onDone }) {
   }, [data.data]);
 
   const byId = useMemo(() => Object.fromEntries(candidates.map(c => [c.supplier_id, c])), [candidates]);
-  const save = useMutation(items => procurementApi.saveShortlist(request.id, { items }));
+  const save = useMutation((items, from_ai) => procurementApi.saveShortlist(request.id, { items, from_ai }));
   const approve = useMutation(body => procurementApi.approveShortlist(request.id, body));
   const reject = useMutation(body => procurementApi.rejectShortlist(request.id, body));
   const [comment, setComment] = useState('');
   const [done, setDone] = useState(null);
+
+  // AI analysis: saved on the server, so it runs by itself only the first time.
+  // The result is kept apart from `data`, so a run never resets an unsaved pick.
+  const [rerun, setRerun] = useState(null);
+  const ai = rerun || data.data?.ai || null;
+  const analysisFor = Object.fromEntries((ai?.analysis ?? []).map(a => [a.supplier_id, a]));
+  const analyse = useMutation(force => procurementApi.runAiAnalysis(request.id, { force }));
+  const runAi = async force => {
+    const res = await analyse.run(force);
+    if (res) setRerun(res.ai);
+  };
+  const autoRan = useRef(false);
+  useEffect(() => {
+    if (autoRan.current || !data.data || data.data.ai || !data.data.suggested_top3.length) return;
+    autoRan.current = true;
+    runAi(false);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [data.data]);
 
   const savedMatches =
     proposed.length === picks.length &&
@@ -83,7 +106,8 @@ function RankingWorkspace({ request, onDone }) {
       String(s.scores?.unit_price ?? '') === String(picks[i].unit_price ?? ''));
 
   // Pre-fill the manual pick with the scored top 3. Still editable, still needs saving + approval.
-  const applySuggested = () =>
+  const applySuggested = () => {
+    setFromAi(false);
     setPicks(
       suggested.map(s => ({
         supplier_id: s.supplier_id,
@@ -93,6 +117,11 @@ function RankingWorkspace({ request, onDone }) {
           : `Suggested: score ${s.composite}, confidence ${Math.round(s.confidence * 100)}%`,
       })),
     );
+  };
+  const applyAi = () => {
+    setFromAi(true);
+    setPicks(ai.picks.map(p => ({ supplier_id: p.supplier_id, unit_price: byId[p.supplier_id]?.quoted_price ?? '', notes: `AI: ${p.rationale}`.slice(0, 500) })));
+  };
   const add = c => picks.length < 3 && setPicks(p => [...p, { supplier_id: c.supplier_id, notes: '', unit_price: c.quoted_price ?? '' }]);
   const remove = i => setPicks(p => p.filter((_, j) => j !== i));
   const move = (i, d) => setPicks(p => {
@@ -106,7 +135,7 @@ function RankingWorkspace({ request, onDone }) {
     const res = await save.run(picks.map((p, i) => ({
       supplier_id: p.supplier_id, rank: i + 1, notes: p.notes || null,
       unit_price: p.unit_price === '' ? null : Number(p.unit_price),
-    })));
+    })), fromAi);
     if (res) data.reload();
   };
   const onApprove = async () => {
@@ -140,6 +169,17 @@ function RankingWorkspace({ request, onDone }) {
         <Notice>Suppliers that declined or timed out on this request are excluded and can't be picked again.</Notice>
       )}
       {data.error && <ErrorNote>{data.error}</ErrorNote>}
+
+      {suggested.length > 0 && (
+        <AiRecommendation
+          ai={ai}
+          names={Object.fromEntries(candidates.map(c => [c.supplier_id, c.name]))}
+          busy={analyse.busy}
+          error={analyse.error}
+          onRun={() => runAi(true)}
+          onUse={applyAi}
+        />
+      )}
 
       <div className="grid lg:grid-cols-5 gap-4">
         {/* Candidates */}
@@ -196,7 +236,7 @@ function RankingWorkspace({ request, onDone }) {
                           <td className="px-3 py-2 text-right tabular-nums">{c.quoted_price != null ? inr(c.quoted_price) : '—'}</td>
                           <td className="px-3 py-2 text-right"><ScorePill value={c.composite} /></td>
                           <td className="px-3 py-2"><ConfidenceBar value={c.confidence} /></td>
-                          <td className="px-3 py-2"><FlagChips flags={c.flags} /></td>
+                          <td className="px-3 py-2"><FlagChips flags={c.flags} /><span className="block mt-1"><AiFlag analysis={analysisFor[c.supplier_id]} /></span></td>
                           <td className="px-3 py-2 text-right">
                             <Button disabled={picked || c.excluded || picks.length >= 3} onClick={() => add(c)} aria-label={`Add ${c.name}`}>
                               <Plus className="w-4 h-4" />
@@ -205,7 +245,7 @@ function RankingWorkspace({ request, onDone }) {
                         </tr>
                         {open && (
                           <tr className="bg-slate-50 border-b border-slate-200">
-                            <td colSpan={6} className="px-3 py-3"><CandidateEvidence candidate={c} /></td>
+                            <td colSpan={6} className="px-3 py-3"><AiAnalysis analysis={analysisFor[c.supplier_id]} /><CandidateEvidence candidate={c} /></td>
                           </tr>
                         )}
                       </React.Fragment>

@@ -1,8 +1,10 @@
 import React, { useEffect, useState } from 'react';
+import { Sparkles, Copy } from 'lucide-react';
 import procurementApi from '../api/procurementApi';
 import { useApi, useMutation } from '../hooks/useApi';
 import { Drawer, DetailList, Section, StatusBadge, Button, ErrorNote, Notice, Field, inputClass } from './ui';
 import Countdown from './Countdown';
+import { AiSource } from './AiPanels';
 import { date, dateTime, inr, num, REPLY_HOURS, PRIORITY_LABELS } from '../utils/format';
 
 const EDITABLE = ['draft', 'pending_approval', 'approved'];
@@ -48,7 +50,7 @@ export default function PurchaseOrderDrawer({ poId, onClose, onChanged, onOpenPo
 
           {EDITABLE.includes(po.status) ? <LinesEditor po={po} onSaved={refresh} /> : <LinesView po={po} />}
 
-          <PoActions key={po.id + po.status} po={po} onDone={refresh} onOpenPo={onOpenPo} />
+          <PoActions key={po.id + po.status} po={po} emailDraft={detail.data.ai_email_draft} onDone={refresh} onOpenPo={onOpenPo} />
         </>
       )}
     </Drawer>
@@ -132,11 +134,10 @@ function LinesEditor({ po, onSaved }) {
 }
 
 /** The one action that fits the PO's current status. */
-function PoActions({ po, onDone, onOpenPo }) {
+function PoActions({ po, emailDraft, onDone, onOpenPo }) {
   const [comment, setComment] = useState('');
   const approve = useMutation(() => procurementApi.approvePurchaseOrder(po.id, { comment: comment || null }));
   const reject = useMutation(() => procurementApi.rejectPurchaseOrder(po.id, { comment }));
-  const send = useMutation(() => procurementApi.markSent(po.id));
   const openAttempt = (po.dispatch_attempts || []).find(a => a.outcome === 'pending');
 
   const history = <DispatchHistory po={po} />;
@@ -144,16 +145,8 @@ function PoActions({ po, onDone, onOpenPo }) {
   if (['draft', 'approved'].includes(po.status) && po.approved_by) {
     return (
       <>
-        <Section title="Send to supplier">
-          <p className="text-sm text-slate-600 mb-3">
-            Send the PO to {po.supplier?.name || 'the supplier'} yourself (phone, WhatsApp, email), then mark it as sent.
-            The reply clock starts now: <b>{REPLY_HOURS[po.request?.priority] ?? REPLY_HOURS.medium} business hours</b> (9 AM–8 PM) for a {(PRIORITY_LABELS[po.request?.priority] || 'Normal').toLowerCase()}-priority request.
-          </p>
-          {send.error && <ErrorNote>{send.error}</ErrorNote>}
-          <Button variant="primary" busy={send.busy} disabled={!po.supplier_id} onClick={async () => (await send.run()) && onDone()}>
-            Mark as sent (sent outside the system)
-          </Button>
-        </Section>
+        {/* a changed order needs a new email, so the key follows the order's facts */}
+        <SendSection key={JSON.stringify([po.expected_delivery, po.lines.map(l => [l.quantity, l.unit_price])])} po={po} saved={emailDraft} onDone={onDone} />
         {history}
       </>
     );
@@ -200,6 +193,61 @@ function PoActions({ po, onDone, onOpenPo }) {
   return history;
 }
 
+/** Optional email (AI draft or by hand, always editable), then "Mark as sent". Nothing is emailed from here yet. */
+function SendSection({ po, saved, onDone }) {
+  const [email, setEmail] = useState(saved ? { subject: saved.subject, body: saved.body } : null);
+  const [source, setSource] = useState(saved);
+  const [copied, setCopied] = useState(false);
+  const draft = useMutation(() => procurementApi.draftEmail(po.id));
+  const send = useMutation(() => procurementApi.markSent(po.id, { email: email?.subject.trim() && email.body.trim() ? email : null }));
+  const set = k => e => { setCopied(false); setEmail(x => ({ ...x, [k]: e.target.value })); };
+
+  const onDraft = async () => {
+    const res = await draft.run();
+    if (res) {
+      setEmail({ subject: res.subject, body: res.body });
+      setSource(res);
+    } else {
+      setEmail(x => x || { subject: `Purchase Order ${po.po_number}`, body: '' }); // AI down: write it by hand
+    }
+  };
+  const copy = async () => {
+    try {
+      await navigator.clipboard.writeText(`${email.subject}\n\n${email.body}`);
+      setCopied(true);
+    } catch { /* clipboard blocked: the text can still be selected */ }
+  };
+
+  return (
+    <Section title="Send to supplier">
+      <p className="text-sm text-slate-600 mb-3">
+        Send the PO to {po.supplier?.name || 'the supplier'} yourself (phone, WhatsApp, email), then mark it as sent.
+        The reply clock starts then: <b>{REPLY_HOURS[po.request?.priority] ?? REPLY_HOURS.medium} business hours</b> (9 AM–8 PM) for a {(PRIORITY_LABELS[po.request?.priority] || 'Normal').toLowerCase()}-priority request.
+      </p>
+      <div className="space-y-3">
+        <div className="flex flex-wrap items-center gap-2">
+          <Button busy={draft.busy} onClick={onDraft}>{!draft.busy && <Sparkles className="w-4 h-4" />} {source ? 'Draft again with AI' : 'Draft email with AI'}</Button>
+          {source && <AiSource model={source.model} fake={source.fake} at={source.generated_at} />}
+        </div>
+        {draft.error && <Notice>{draft.error} {email?.body ? 'The text below was kept.' : 'You can write the email yourself below.'}</Notice>}
+        {email && (
+          <>
+            <Field label="Subject"><input value={email.subject} onChange={set('subject')} maxLength={200} className={inputClass} /></Field>
+            <Field label="Message" hint="Check and edit before sending. If you send it yourself, remove the line in [brackets]: the Confirm / Decline links come later.">
+              <textarea rows={14} value={email.body} onChange={set('body')} maxLength={10000} className={inputClass} />
+            </Field>
+            <Button onClick={copy} disabled={!email.body.trim()}><Copy className="w-4 h-4" /> {copied ? 'Copied' : 'Copy email'}</Button>
+          </>
+        )}
+        {send.error && <ErrorNote>{send.error}</ErrorNote>}
+        <Button variant="primary" busy={send.busy} disabled={!po.supplier_id} onClick={async () => (await send.run()) && onDone()}>
+          Mark as sent (sent outside the system)
+        </Button>
+      </div>
+    </Section>
+  );
+}
+
 /** Every time this PO was sent, with deadline and outcome. */
 function DispatchHistory({ po }) {
   const attempts = po.dispatch_attempts || [];
@@ -238,14 +286,28 @@ const INTENTS = [
   { value: 'question', label: 'Question / other' },
 ];
 
-/** Record the supplier's reply by hand, mark a timeout, or decide on a counter-offer. */
+/** Record the supplier's reply (by hand, or pre-filled by the AI from the pasted message), mark a timeout, or decide on a counter-offer. */
 function ReplyActions({ po, onDone, onOpenPo }) {
-  const [form, setForm] = useState({ intent: 'confirm', counter_price: '', counter_qty: '', notes: '' });
+  const [form, setForm] = useState({ intent: '', counter_price: '', counter_qty: '', notes: '' });
+  const [reading, setReading] = useState(null); // what the AI made of form.notes
   const [result, setResult] = useState(null);
   const record = useMutation(body => procurementApi.recordResponse(po.id, body));
   const timeout = useMutation(() => procurementApi.markTimedOut(po.id));
   const pendingDecision = (po.vendor_responses || []).find(r => ['counter', 'partial'].includes(r.intent) && !r.handled_at);
   const set = k => e => setForm(f => ({ ...f, [k]: e.target.value }));
+  const classify = useMutation(text => procurementApi.classifyReply(po.id, { text }));
+  const onClassify = async () => {
+    setReading(null);
+    const res = await classify.run(form.notes);
+    if (!res) return;
+    setReading(res);
+    setForm(f => ({
+      ...f,
+      intent: res.intent === 'unclear' ? '' : res.intent,
+      counter_price: res.counter_price ?? '',
+      counter_qty: res.counter_qty ?? '',
+    }));
+  };
 
   const finish = res => {
     if (!res) return;
@@ -259,6 +321,7 @@ function ReplyActions({ po, onDone, onOpenPo }) {
       notes: form.notes || null,
       counter_price: form.intent === 'counter' ? Number(form.counter_price) : null,
       counter_qty: form.intent === 'partial' ? Number(form.counter_qty) : null,
+      ai_classification_id: reading?.classification_id ?? null,
     }));
 
   if (result) return <FallbackResult result={result} onOpenPo={onOpenPo} />;
@@ -267,8 +330,31 @@ function ReplyActions({ po, onDone, onOpenPo }) {
   const orderedQty = po.lines.reduce((s, l) => s + Number(l.quantity), 0);
   return (
     <div className="mt-4 space-y-3 border-t border-slate-100 pt-4">
+      <Field label="Their message or your notes" error={record.fieldErrors.notes}>
+        {/* a reading belongs to the exact text it was made from */}
+        <textarea rows={4} maxLength={4000} value={form.notes} onChange={e => { set('notes')(e); setReading(null); }} placeholder="Paste the supplier's message, or note what they said" className={inputClass} />
+      </Field>
+      <div className="flex flex-wrap items-center gap-2">
+        <Button busy={classify.busy} disabled={!form.notes.trim()} onClick={onClassify}>{!classify.busy && <Sparkles className="w-4 h-4" />} Classify with AI</Button>
+        {reading && <AiSource model={reading.model} fake={reading.fake} />}
+      </div>
+      {classify.error && <Notice>{classify.error} Fill in the reply yourself below.</Notice>}
+      {reading && (
+        <Notice tone={reading.needs_review ? 'amber' : 'blue'}>
+          <p>{reading.summary} <span className="opacity-75">({Math.round(reading.confidence * 100)}% sure)</span></p>
+          {reading.new_delivery_date && <p className="mt-1">They propose delivery on <b>{date(reading.new_delivery_date)}</b> instead of {date(po.expected_delivery)}.</p>}
+          {reading.needs_review && (
+            <>
+              <p className="mt-1 font-semibold">Manager review: a manager has to check and record this reply.</p>
+              <ul className="list-disc pl-4">{reading.review_reasons.map(r => <li key={r}>{r}</li>)}</ul>
+            </>
+          )}
+          {!reading.needs_review && <p className="mt-1">The form below was filled in. Check it before recording.</p>}
+        </Notice>
+      )}
       <Field label="Supplier's reply" required error={record.fieldErrors.intent}>
         <select value={form.intent} onChange={set('intent')} className={inputClass}>
+          <option value="">Choose what they answered</option>
           {INTENTS.map(i => <option key={i.value} value={i.value}>{i.label}</option>)}
         </select>
       </Field>
@@ -282,12 +368,9 @@ function ReplyActions({ po, onDone, onOpenPo }) {
           <input type="number" min="0" step="any" value={form.counter_qty} onChange={set('counter_qty')} className={inputClass} />
         </Field>
       )}
-      <Field label="Notes" error={record.fieldErrors.notes}>
-        <textarea rows={2} value={form.notes} onChange={set('notes')} placeholder="What they said, who you spoke to" className={inputClass} />
-      </Field>
       {(record.error || timeout.error) && !Object.keys(record.fieldErrors).length && <ErrorNote>{record.error || timeout.error}</ErrorNote>}
       <div className="flex flex-wrap gap-2">
-        <Button variant="primary" busy={record.busy} onClick={submit}>Record reply</Button>
+        <Button variant="primary" busy={record.busy} disabled={!form.intent} onClick={submit}>Record reply</Button>
         <Button variant="danger" busy={timeout.busy} onClick={async () => finish(await timeout.run())}>Mark as timed out</Button>
       </div>
       <p className="text-xs text-slate-400">Declined or timed out → the next supplier in the approved top 3 gets a new PO.</p>
