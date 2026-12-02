@@ -278,7 +278,7 @@ Notes:
 | Issue | Detail |
 |---|---|
 | **GitHub Pages can't host the backend** | Pages serves static files only. Laravel, FastAPI/CrewAI, the scheduler, queues, Gmail polling and Reverb need real hosts: PHP (VPS with PHP-FPM, nginx, cron and a queue worker, or Forge / Railway / Render) and Python (a container on Render / Railway / Fly.io). React can stay on Pages using `VITE_API_URL` (CORS + HTTPS). |
-| **Wrong product name** | `Sidebar.jsx:50` says **"NEXUS ERP"** (the product is **AURA ERP**), and `App.jsx` uses a `nexus_sidebar_collapsed` key. Not changed (shared app shell). |
+| **Product name (fixed)** | The sidebar said "NEXUS ERP"; it now says **AURA ERP**, and the `App.jsx` storage key is `aura_sidebar_collapsed`. |
 
 ## Part 2 plan (not started; waiting for approval)
 
