@@ -1,7 +1,7 @@
-// Procurement calls to Laravel, built on lib/api.js. Every function maps to
+// Procurement calls to Laravel, built on lib/api.js (via cachedApi.js). Every function maps to
 // a route in backend/app/Modules/Procurement/routes.php (/api/procurement).
 // Each takes an optional last `opts` ({ signal }) for cancellation.
-import api from '@/lib/api';
+import api from './cachedApi';
 
 const BASE = '/api/procurement';
 

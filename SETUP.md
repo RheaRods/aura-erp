@@ -17,6 +17,8 @@ php artisan serve --port=8010
 - On WAMP, use WAMP's PHP 8.3 (e.g. `C:\wamp64\bin\php\php8.3.0\php.exe`) for every `php` and `composer` command.
 - Use any free port, and put the same one in `VITE_API_URL`. On some machines 8000 is taken (e.g. by Splunk).
 - `php artisan serve` on Windows handles **one request at a time**. While the AI is working (up to a minute), other pages wait.
+- It keeps its database connection open between requests, which saves about a second each time. Set `DB_PERSISTENT=false` in `.env` to turn that off.
+- A little faster still: run `$env:XDEBUG_MODE='off'` in the same terminal before `php artisan serve`.
 
 Tests: `php vendor/bin/phpunit` (no database, no AI).
 

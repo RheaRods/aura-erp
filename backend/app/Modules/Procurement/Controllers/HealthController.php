@@ -27,20 +27,13 @@ class HealthController extends Controller
         ]);
     }
 
-    /** Read-only probe: one SELECT inside a READ ONLY transaction, always rolled back. */
+    /** Read-only probe: one SELECT. */
     private function checkDatabase(): array
     {
         $start = microtime(true);
-        $connection = DB::connection();
 
         try {
-            $connection->beginTransaction();
-            try {
-                $connection->statement('SET TRANSACTION READ ONLY');
-                $connection->select('select 1 as ok');
-            } finally {
-                $connection->rollBack();
-            }
+            DB::select('select 1 as ok');
 
             return ['ok' => true, 'latency_ms' => (int) round((microtime(true) - $start) * 1000)];
         } catch (Throwable $e) {
