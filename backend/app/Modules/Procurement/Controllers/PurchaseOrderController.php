@@ -4,6 +4,7 @@ namespace App\Modules\Procurement\Controllers;
 
 use App\Http\Controllers\Controller;
 use App\Modules\Procurement\Models\PurchaseOrder;
+use App\Modules\Procurement\Models\VendorResponse;
 use App\Modules\Procurement\Requests\DecisionRequest;
 use App\Modules\Procurement\Requests\RecordVendorResponseRequest;
 use App\Modules\Procurement\Requests\StoreGoodsReceiptRequest;
@@ -57,6 +58,7 @@ class PurchaseOrderController extends Controller
             'request:id,request_number,priority,product_name,quantity,total_estimate,required_date,status,requested_by,request_type,category,brand,unit_of_measure,product_id',
             'dispatchAttempts', 'vendorResponses', 'goodsReceipts',
         ]);
+        VendorResponse::attachProposedDates($purchaseOrder->vendorResponses);
         $names = DB::table('user_profiles')
             ->whereIn('id', array_filter([$purchaseOrder->created_by, $purchaseOrder->approved_by]))
             ->pluck('full_name', 'id');

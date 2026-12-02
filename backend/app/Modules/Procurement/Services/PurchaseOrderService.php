@@ -251,6 +251,14 @@ class PurchaseOrderService
                 throw new ProcurementException('A partial quantity must be less than the ordered quantity.');
             }
 
+            $newDate = in_array($intent, VendorResponse::NEEDS_DECISION, true) ? ($data['new_delivery_date'] ?? null) : null;
+            if ($newDate === $po->expected_delivery?->toDateString()) {
+                $newDate = null; // the date already agreed
+            }
+            if ($intent === 'counter' && $newDate === null && empty($data['counter_price'])) {
+                throw new ProcurementException('That is the delivery date already ordered. Enter another date, or their price.');
+            }
+
             $needsDecision = in_array($intent, VendorResponse::NEEDS_DECISION, true);
             $response = VendorResponse::create([
                 'po_id' => $po->id,
@@ -258,7 +266,7 @@ class PurchaseOrderService
                 'channel' => $data['channel'] ?? 'manual',
                 'raw_text' => $data['notes'] ?? null,
                 'intent' => $intent,
-                'counter_price' => $intent === 'counter' ? $data['counter_price'] : null,
+                'counter_price' => $intent === 'counter' ? ($data['counter_price'] ?? null) : null, // null = only another date
                 'counter_qty' => $intent === 'partial' ? $data['counter_qty'] : null,
                 'confidence' => $read['confidence'] ?? null, // the AI's, if it read the reply
                 'handled_by' => $needsDecision ? null : $this->actingUser->id(),
@@ -269,6 +277,7 @@ class PurchaseOrderService
             $this->audit->log('VENDOR_REPLIED', 'purchase_order', $po->id, null, [
                 'response_id' => $response->id, 'intent' => $intent, 'channel' => $response->channel,
                 'counter_price' => $response->counter_price, 'counter_qty' => $response->counter_qty,
+                'new_delivery_date' => $newDate, // no column: decideResponse() reads it from here
                 'needs_manager_decision' => $needsDecision,
                 'ai_classification_id' => $data['ai_classification_id'] ?? null,
                 'ai_intent' => $read['intent'] ?? null,
@@ -285,7 +294,7 @@ class PurchaseOrderService
         });
     }
 
-    /** Manager accepts or rejects a counter-offer / partial quantity. */
+    /** Manager accepts or rejects a counter-offer (price and/or delivery date) or partial quantity. */
     public function decideResponse(VendorResponse $response, string $decision, ?string $comment): array
     {
         return DB::transaction(function () use ($response, $decision, $comment) {
@@ -298,12 +307,17 @@ class PurchaseOrderService
             $attempt = $this->openAttempt($po);
 
             $next = null;
+            $oldDate = $po->expected_delivery?->toDateString();
+            $newDate = VendorResponse::proposedDates([$po->id])[$response->id] ?? null;
             if ($decision === 'accept') {
                 $line = $po->lines->first();
-                if ($response->intent === 'counter') {
+                if ($response->intent === 'counter' && $response->counter_price !== null) {
                     $line->update(['unit_price' => $response->counter_price]);
-                } else {
+                } elseif ($response->intent === 'partial') {
                     $line->update(['quantity' => $response->counter_qty]);
+                }
+                if ($newDate) {
+                    $po->expected_delivery = $newDate;
                 }
                 $po->load('lines');
                 $po->total_amount = $this->linesTotal($po);
@@ -316,10 +330,10 @@ class PurchaseOrderService
             }
 
             $response->update(['handled_by' => $this->actingUser->id(), 'handled_at' => now()]);
-            $this->audit->log($decision === 'accept' ? 'COUNTER_ACCEPTED' : 'COUNTER_REJECTED', 'purchase_order', $po->id, null, [
+            $this->audit->log($decision === 'accept' ? 'COUNTER_ACCEPTED' : 'COUNTER_REJECTED', 'purchase_order', $po->id, $newDate ? ['expected_delivery' => $oldDate] : null, [
                 'response_id' => $response->id, 'intent' => $response->intent, 'comment' => $comment,
                 'total_amount' => (float) $po->total_amount,
-            ]);
+            ] + ($newDate ? ['proposed_delivery' => $newDate, 'expected_delivery' => $po->expected_delivery?->toDateString()] : []));
 
             return ['purchase_order' => $po->fresh(['lines']), 'fallback_po' => $next];
         });

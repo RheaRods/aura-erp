@@ -40,7 +40,7 @@ export function AiAnalysis({ analysis }) {
 export function AiRecommendation({ ai, names, busy, error, onRun, onUse }) {
   const rerun = (
     <Button busy={busy} onClick={onRun}>
-      {!busy && <Sparkles className="w-4 h-4" />} {ai ? 'Re-run AI' : 'Run AI'}
+      {!busy && <Sparkles className="w-4 h-4" />} {ai ? 'Re-run AI' : 'Run AI analysis'}
     </Button>
   );
   return (
@@ -83,7 +83,7 @@ export function AiRecommendation({ ai, names, busy, error, onRun, onUse }) {
             )}
           </>
         )}
-        {!ai && !busy && !error && <p className="text-slate-500">No AI analysis yet.</p>}
+        {!ai && !busy && !error && <p className="text-slate-500">Not analysed yet. Run the AI for supplier flags and a recommended top 3, or pick by hand below.</p>}
       </div>
     </section>
   );

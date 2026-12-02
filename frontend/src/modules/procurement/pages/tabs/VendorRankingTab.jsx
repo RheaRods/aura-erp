@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { ArrowUp, ArrowDown, X, Plus, Trophy } from 'lucide-react';
 import procurementApi from '../../api/procurementApi';
 import { useApi, useMutation } from '../../hooks/useApi';
@@ -82,7 +82,7 @@ function RankingWorkspace({ request, onDone }) {
   const [comment, setComment] = useState('');
   const [done, setDone] = useState(null);
 
-  // AI analysis: saved on the server, so it runs by itself only the first time.
+  // AI analysis: a saved one is shown right away; a new one only runs on request.
   // The result is kept apart from `data`, so a run never resets an unsaved pick.
   const [rerun, setRerun] = useState(null);
   const ai = rerun || data.data?.ai || null;
@@ -92,13 +92,6 @@ function RankingWorkspace({ request, onDone }) {
     const res = await analyse.run(force);
     if (res) setRerun(res.ai);
   };
-  const autoRan = useRef(false);
-  useEffect(() => {
-    if (autoRan.current || !data.data || data.data.ai || !data.data.suggested_top3.length) return;
-    autoRan.current = true;
-    runAi(false);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [data.data]);
 
   const savedMatches =
     proposed.length === picks.length &&
@@ -176,7 +169,7 @@ function RankingWorkspace({ request, onDone }) {
           names={Object.fromEntries(candidates.map(c => [c.supplier_id, c.name]))}
           busy={analyse.busy}
           error={analyse.error}
-          onRun={() => runAi(true)}
+          onRun={() => runAi(Boolean(ai))}
           onUse={applyAi}
         />
       )}

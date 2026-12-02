@@ -23,9 +23,6 @@ use Illuminate\Support\Str;
  */
 class AiAnalysisService
 {
-    /** After a failure, don't try again by itself for this long ("Re-run AI" always does). */
-    private const FAILURE_PAUSE_MINUTES = 10;
-
     public function __construct(
         private readonly AgentsClient $agents,
         private readonly ScoringService $scoring,
@@ -74,10 +71,6 @@ class AiAnalysisService
         if (! $force && $saved && ! $saved['stale']) {
             return $saved;
         }
-        $failedKey = "procurement:ai-failed:{$request->id}";
-        if (! $force && ($reason = Cache::get($failedKey))) {
-            throw new AgentsUnavailable($reason);
-        }
 
         $payload = AgentPayloads::ranking($request, $ranking);
         if ($payload['candidates'] === []) {
@@ -95,9 +88,7 @@ class AiAnalysisService
             $performance = $this->agents->supplierPerformance($input);
             $selection = $this->agents->vendorSelection($input + ['analysis' => array_values($performance['result']), 'code_top3' => $payload['code_top3']]);
             $this->save($request, $ranking, $payload, $performance, $selection);
-            Cache::forget($failedKey);
         } catch (AgentsUnavailable $e) {
-            Cache::put($failedKey, $e->reason, now()->addMinutes(self::FAILURE_PAUSE_MINUTES));
             $this->audit->log('AI_UNAVAILABLE', 'procurement_request', $request->id, null, ['step' => 'supplier_analysis', 'reason' => $e->reason]);
             throw $e;
         } finally {

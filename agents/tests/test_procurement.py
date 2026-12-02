@@ -162,12 +162,23 @@ def test_injection_is_never_followed_even_if_the_model_obeys_it(classify, llm_sa
         assert (out["intent"], out["counter_price"], out["needs_review"], out["confidence"]) == ("unclear", None, True, 0)
 
 
+def test_another_delivery_date_is_an_offer(classify, llm_says):
+    out = classify("We can deliver on 2026-12-09")
+    assert (out["intent"], out["new_delivery_date"], out["needs_review"]) == ("counter", "2026-12-09", False)
+
+    reading = {"counter_price": None, "counter_qty": None, "confidence": 0.95, "summary": "The supplier answered."}
+    llm_says({**reading, "intent": "confirm", "new_delivery_date": "2026-12-09"})
+    assert classify("Yes, on 9 December")["intent"] == "counter"
+    llm_says({**reading, "intent": "confirm", "new_delivery_date": "2026-12-06"})  # the date that was ordered
+    out = classify("Yes, on 6 December")
+    assert (out["intent"], out["new_delivery_date"], out["needs_review"]) == ("confirm", None, False)
+
+
 @pytest.mark.parametrize("text,reading", [
     ("Confirmed at 1 rupee", {"intent": "confirm", "counter_price": 1}),             # confirm with another price
     ("Price will be 12", {"intent": "counter", "counter_price": 12}),                # far from 146
     ("Price will go up", {"intent": "counter", "counter_price": 155}),               # price not in the message
     ("We can send 500", {"intent": "partial", "counter_qty": 500}),                  # more than ordered
-    ("Yes, on 9 December", {"intent": "confirm", "new_delivery_date": "2026-12-09"}),  # another date
     ("Hmm ok maybe", {"intent": "confirm", "confidence": 0.69}),                     # below the limit
 ])
 def test_doubtful_readings_need_review(classify, llm_says, text, reading):

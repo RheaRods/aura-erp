@@ -191,8 +191,13 @@ def check_reading(out: ReplyReading, text: str, po: PoFacts, today: date) -> tup
         new_date = None
         why.append("The delivery date read by the AI is in the past.")
 
-    if out.intent == "counter" and price is None:
-        why.append("A different price was mentioned, but no usable amount.")
+    if new_date == po.expected_delivery:
+        new_date = None  # the date already ordered
+    if new_date and out.intent in ("confirm", "question"):
+        out.intent = "counter"  # "yes, but on another day" is an offer the manager decides on
+
+    if out.intent == "counter" and price is None and new_date is None:
+        why.append("A different price or date was mentioned, but none that can be used.")
     if out.intent == "partial" and qty is None:
         why.append("A smaller quantity was mentioned, but no usable amount.")
     if out.intent == "partial" and qty is not None and qty >= ordered_qty:
@@ -200,8 +205,6 @@ def check_reading(out: ReplyReading, text: str, po: PoFacts, today: date) -> tup
     if out.intent == "confirm":
         if (price is not None and price != unit_price) or (qty is not None and qty != ordered_qty):
             why.append("It reads as a confirmation, but with another price or quantity.")
-        if new_date is not None and new_date != po.expected_delivery:
-            why.append("It reads as a confirmation, but with another delivery date.")
     if len(po.lines) > 1 and (price is not None or qty is not None):
         why.append("The order has several items; check which one is meant.")
     if price is not None and not 0.5 * unit_price <= price <= 2 * unit_price:

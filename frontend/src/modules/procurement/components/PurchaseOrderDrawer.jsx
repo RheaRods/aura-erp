@@ -5,7 +5,7 @@ import { useApi, useMutation } from '../hooks/useApi';
 import { Drawer, DetailList, Section, StatusBadge, Button, ErrorNote, Notice, Field, inputClass } from './ui';
 import Countdown from './Countdown';
 import { AiSource } from './AiPanels';
-import { date, dateTime, inr, num, REPLY_HOURS, PRIORITY_LABELS } from '../utils/format';
+import { date, dateTime, inr, num, offerOf, REPLY_HOURS, PRIORITY_LABELS } from '../utils/format';
 
 const EDITABLE = ['draft', 'pending_approval', 'approved'];
 
@@ -268,6 +268,7 @@ function DispatchHistory({ po }) {
               Reply ({r.channel}): <b>{r.intent}</b>
               {r.counter_price != null && ` · counter ${inr(r.counter_price)}/unit`}
               {r.counter_qty != null && ` · can supply ${num(r.counter_qty)}`}
+              {r.new_delivery_date && ` · delivery on ${date(r.new_delivery_date)}`}
               {r.raw_text && <span className="text-slate-500"> · “{r.raw_text}”</span>}
             </span>
             <span className="text-slate-400 whitespace-nowrap">{dateTime(r.received_at)}</span>
@@ -281,14 +282,14 @@ function DispatchHistory({ po }) {
 const INTENTS = [
   { value: 'confirm', label: 'Confirmed: will supply as ordered' },
   { value: 'decline', label: 'Declined: cannot supply' },
-  { value: 'counter', label: 'Counter-offer: different price' },
+  { value: 'counter', label: 'Counter-offer: different price or delivery date' },
   { value: 'partial', label: 'Partial: can supply less' },
   { value: 'question', label: 'Question / other' },
 ];
 
 /** Record the supplier's reply (by hand, or pre-filled by the AI from the pasted message), mark a timeout, or decide on a counter-offer. */
 function ReplyActions({ po, onDone, onOpenPo }) {
-  const [form, setForm] = useState({ intent: '', counter_price: '', counter_qty: '', notes: '' });
+  const [form, setForm] = useState({ intent: '', counter_price: '', counter_qty: '', new_delivery_date: '', notes: '' });
   const [reading, setReading] = useState(null); // what the AI made of form.notes
   const [result, setResult] = useState(null);
   const record = useMutation(body => procurementApi.recordResponse(po.id, body));
@@ -306,6 +307,7 @@ function ReplyActions({ po, onDone, onOpenPo }) {
       intent: res.intent === 'unclear' ? '' : res.intent,
       counter_price: res.counter_price ?? '',
       counter_qty: res.counter_qty ?? '',
+      new_delivery_date: res.new_delivery_date ?? '',
     }));
   };
 
@@ -319,8 +321,9 @@ function ReplyActions({ po, onDone, onOpenPo }) {
       intent: form.intent,
       channel: 'manual',
       notes: form.notes || null,
-      counter_price: form.intent === 'counter' ? Number(form.counter_price) : null,
+      counter_price: form.intent === 'counter' && form.counter_price !== '' ? Number(form.counter_price) : null,
       counter_qty: form.intent === 'partial' ? Number(form.counter_qty) : null,
+      new_delivery_date: (['counter', 'partial'].includes(form.intent) && form.new_delivery_date) || null,
       ai_classification_id: reading?.classification_id ?? null,
     }));
 
@@ -359,13 +362,18 @@ function ReplyActions({ po, onDone, onOpenPo }) {
         </select>
       </Field>
       {form.intent === 'counter' && (
-        <Field label="Their price per unit ₹" required error={record.fieldErrors.counter_price} hint={`Ordered at ${inr(po.lines[0]?.unit_price)} per unit. A manager decides.`}>
+        <Field label="Their price per unit ₹" error={record.fieldErrors.counter_price} hint={`Ordered at ${inr(po.lines[0]?.unit_price)} per unit. Leave empty if only the date changes. A manager decides.`}>
           <input type="number" min="0" step="0.01" value={form.counter_price} onChange={set('counter_price')} className={inputClass} />
         </Field>
       )}
       {form.intent === 'partial' && (
         <Field label="Quantity they can supply" required error={record.fieldErrors.counter_qty} hint={`Ordered ${num(orderedQty)}. A manager decides.`}>
           <input type="number" min="0" step="any" value={form.counter_qty} onChange={set('counter_qty')} className={inputClass} />
+        </Field>
+      )}
+      {['counter', 'partial'].includes(form.intent) && (
+        <Field label="Their delivery date" error={record.fieldErrors.new_delivery_date} hint={`Expected ${date(po.expected_delivery)}. Leave empty if it stays the same.`}>
+          <input type="date" value={form.new_delivery_date} onChange={set('new_delivery_date')} className={inputClass} />
         </Field>
       )}
       {(record.error || timeout.error) && !Object.keys(record.fieldErrors).length && <ErrorNote>{record.error || timeout.error}</ErrorNote>}
@@ -381,16 +389,14 @@ function ReplyActions({ po, onDone, onOpenPo }) {
 function CounterDecision({ response, po, onDone }) {
   const [comment, setComment] = useState('');
   const decide = useMutation(decision => procurementApi.decideResponse(response.id, { decision, comment: comment || null }));
-  const newTotal = response.intent === 'counter'
-    ? Number(response.counter_price) * Number(po.lines[0]?.quantity || 0)
-    : Number(po.lines[0]?.unit_price || 0) * Number(response.counter_qty);
+  const { newTotal } = offerOf(response, po.lines[0]);
 
   return (
     <div className="mt-4 space-y-3 border-t border-slate-100 pt-4">
       <Notice>
-        {response.intent === 'counter'
-          ? <>The supplier offered <b>{inr(response.counter_price)}</b> per unit instead of {inr(po.lines[0]?.unit_price)}.</>
-          : <>The supplier can supply only <b>{num(response.counter_qty)}</b> of {num(po.lines[0]?.quantity)}.</>}
+        {response.counter_price != null && <>The supplier offered <b>{inr(response.counter_price)}</b> per unit instead of {inr(po.lines[0]?.unit_price)}. </>}
+        {response.counter_qty != null && <>The supplier can supply only <b>{num(response.counter_qty)}</b> of {num(po.lines[0]?.quantity)}. </>}
+        {response.new_delivery_date && <>They can deliver on <b>{date(response.new_delivery_date)}</b> instead of {date(po.expected_delivery)}; accepting changes the expected delivery date.</>}
         {' '}New total if accepted: <b>{inr(newTotal)}</b> (approved amount {inr(po.request?.total_estimate)}).
       </Notice>
       <Field label="Comment" hint="Required to reject. Rejecting moves on to the next supplier.">

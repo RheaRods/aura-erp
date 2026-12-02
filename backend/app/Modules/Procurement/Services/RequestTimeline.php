@@ -87,6 +87,7 @@ class RequestTimeline
     private static function detail(string $action, array $v): ?string
     {
         $inr = fn ($x) => '₹'.number_format((float) $x, 2);
+        $day = fn (string $d) => date('j M Y', strtotime($d));
         $list = fn (array $rows, callable $f) => implode(' · ', array_map($f, $rows));
         $join = fn (?string ...$parts) => implode(' · ', array_filter($parts)) ?: null;
 
@@ -105,7 +106,8 @@ class RequestTimeline
             'PO_SENT' => isset($v['email']) ? "Email: {$v['email']['subject']}" : 'Sent outside the system',
             'AI_EMAIL_DRAFTED' => $v['output']['subject'] ?? null,
             'AI_REPLY_CLASSIFIED' => $join(($v['output']['intent'] ?? '').' ('.round(($v['output']['confidence'] ?? 0) * 100).'% sure)', ($v['output']['needs_review'] ?? false) ? 'manager review' : null),
-            'VENDOR_REPLIED' => $join($v['intent'] ?? null, isset($v['counter_price']) ? $inr($v['counter_price']).' per unit' : null, isset($v['counter_qty']) ? "can supply {$v['counter_qty']}" : null),
+            'VENDOR_REPLIED' => $join($v['intent'] ?? null, isset($v['counter_price']) ? $inr($v['counter_price']).' per unit' : null, isset($v['counter_qty']) ? "can supply {$v['counter_qty']}" : null, isset($v['new_delivery_date']) ? 'delivery on '.$day($v['new_delivery_date']) : null),
+            'COUNTER_ACCEPTED' => $join(isset($v['proposed_delivery']) ? 'delivery moved to '.$day($v['expected_delivery']) : null, $inr($v['total_amount'] ?? 0), $v['comment'] ?? null),
             'FALLBACK_AUTO_APPROVED', 'FALLBACK_NEEDS_APPROVAL' => $join($v['to_po'] ?? null, $inr($v['total'] ?? 0)),
             'DELIVERY_STATUS' => str_replace('_', ' ', $v['status'] ?? ''),
             'GOODS_RECEIVED' => $join("{$v['quantity_received']} received", str_replace('_', ' ', $v['condition'] ?? '')),

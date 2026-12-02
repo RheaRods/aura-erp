@@ -5,12 +5,15 @@ namespace App\Modules\Procurement\Models;
 use Illuminate\Database\Eloquent\Concerns\HasUuids;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Support\Collection;
 
 /**
  * vendor_responses (P1). Every supplier reply to a PO.
  * CHECKs: channel IN (button, email, manual);
  *         intent IN (confirm, decline, counter, partial, question).
  * A counter / partial reply with handled_at NULL is waiting for a manager.
+ * A counter can be about the price, the delivery date, or both. There is no
+ * column for the date: it is in the VENDOR_REPLIED audit entry of the reply.
  */
 class VendorResponse extends Model
 {
@@ -37,6 +40,22 @@ class VendorResponse extends Model
         'handled_at' => 'datetime',
         'received_at' => 'datetime',
     ];
+
+    /** Proposed delivery dates by response id (only replies that have one). */
+    public static function proposedDates(iterable $poIds): array
+    {
+        return AuditLog::query()->whereIn('entity_id', $poIds)->where('action', 'VENDOR_REPLIED')->get(['new_values'])
+            ->filter(fn ($a) => ! empty($a->new_values['new_delivery_date']))
+            ->mapWithKeys(fn ($a) => [$a->new_values['response_id'] => $a->new_values['new_delivery_date']])
+            ->all();
+    }
+
+    /** Adds new_delivery_date to each response, for API answers (never saved). */
+    public static function attachProposedDates(Collection $responses): void
+    {
+        $dates = $responses->isEmpty() ? [] : self::proposedDates($responses->pluck('po_id')->unique());
+        $responses->each(fn (self $r) => $r->setAttribute('new_delivery_date', $dates[$r->id] ?? null));
+    }
 
     public function purchaseOrder(): BelongsTo
     {

@@ -94,8 +94,10 @@ def classify_reply(data: dict) -> dict:
     elif qty:
         out.update(intent="partial", counter_qty=float(qty[1].replace(",", "")), confidence=0.9,
                    summary="The supplier can supply only part of the quantity.")
-    elif "?" in text or iso:
-        out.update(intent="question", confidence=0.85, summary="The supplier asks a question or proposes another date.")
+    elif iso:
+        out.update(intent="counter", confidence=0.9, summary="The supplier proposes another delivery date.")
+    elif "?" in text:
+        out.update(intent="question", confidence=0.85, summary="The supplier asks a question.")
     elif re.search(r"\b(confirm(ed)?|ok|okay|yes|will (deliver|supply|send)|accepted)\b", text):
         out.update(intent="confirm", confidence=0.95, summary="The supplier confirms the order as placed.")
     return out

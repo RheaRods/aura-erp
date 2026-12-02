@@ -98,10 +98,11 @@ Setup: [SETUP.md](SETUP.md). Code: `agents/procurement/`, `backend/app/Modules/P
 - **Invented facts:** a sentence with a number or link that isn't in the data is dropped. Unknown suppliers, extra fields or a wrong format reject the whole answer.
 - **Supplier replies are untrusted:** text that gives instructions to the software is never sent to the model and goes to a manager. So does anything unclear, below 0.7 confidence, or that doesn't match the order. A buyer can't record a reply the AI marked for review.
 - **Manual mode:** agents down, slow (30 s), refused or invalid → "AI unavailable – manual mode", and the P2 forms work as before.
-- **Saved, not repeated:** one `vendor_ai_scores` row per candidate per run (code scores in the columns; inputs, outputs, model and time in `evidence`), plus `audit_log`. The first visit to a request runs the AI once; later visits read the saved answer. If scores or prices change it is marked out of date, and "Re-run AI" refreshes it. After a failure it isn't retried automatically for 10 minutes.
+- **Saved, not repeated:** one `vendor_ai_scores` row per candidate per run (code scores in the columns; inputs, outputs, model and time in `evidence`), plus `audit_log`. The AI only runs when someone clicks "Run AI analysis"; a saved answer shows by itself. If scores or prices change it is marked out of date, and "Re-run AI" refreshes it.
 - **`created_via` / shortlist `source`** are `ai` only if the AI top 3 was saved unchanged. The manager still approves.
 - **Decision timeline** on each request, from `audit_log`: code score → AI flags → AI pick → approval → PO → reply → delivery.
-- **Not built:** a multi-item PO's reply can't be matched to a line (it goes to review), and a proposed delivery date is shown but has no column to be saved in (`vendor_responses`).
+- **Another delivery date** is a counter-offer (with or without a price). When the manager accepts it, `purchase_orders.expected_delivery` changes, audited with the old and new date. On-time delivery is then measured against the new date. `vendor_responses` has no date column, so the proposed date is kept in the `VENDOR_REPLIED` audit entry.
+- **Not built:** a multi-item PO's reply can't be matched to a line (it goes to review).
 
 ## P5: Email, links and timeouts
 

@@ -3,7 +3,7 @@ import { ChevronLeft, ChevronRight } from 'lucide-react';
 import procurementApi from '../../api/procurementApi';
 import { useApi, useMutation } from '../../hooks/useApi';
 import { Card, Button, StatusBadge, LoadState, ErrorNote, Drawer, Table, inputClass } from '../../components/ui';
-import { inr, num, dateTime } from '../../utils/format';
+import { inr, num, date, dateTime, offerOf } from '../../utils/format';
 
 const ENTITY_TYPES = ['', 'procurement_request', 'purchase_order', 'goods_receipt', 'procurement_shortlist', 'po_dispatch_attempt', 'vendor_response', 'vendor', 'vendor_evaluation'];
 
@@ -89,15 +89,17 @@ function PoApproval({ po, onDone }) {
 function CounterApproval({ response, onDone }) {
   const po = response.purchase_order;
   const line = po?.lines?.[0];
-  const newTotal = response.intent === 'counter' ? Number(response.counter_price) * Number(line?.quantity || 0) : Number(line?.unit_price || 0) * Number(response.counter_qty);
+  const { newTotal, kind } = offerOf(response, line);
   return (
     <DecisionRow
-      kind={response.intent === 'counter' ? 'Counter-offer' : 'Partial qty'}
+      kind={kind}
       title={`${po?.po_number} · ${response.supplier?.name || ''}`}
       approveLabel="Accept"
       detail={
         <>
-          {response.intent === 'counter' ? <>Offers {inr(response.counter_price)}/unit (was {inr(line?.unit_price)}).</> : <>Can supply {num(response.counter_qty)} of {num(line?.quantity)}.</>}
+          {response.counter_price != null && <>Offers {inr(response.counter_price)}/unit (was {inr(line?.unit_price)}). </>}
+          {response.counter_qty != null && <>Can supply {num(response.counter_qty)} of {num(line?.quantity)}. </>}
+          {response.new_delivery_date && <>Delivery on <b>{date(response.new_delivery_date)}</b> (was {date(po?.expected_delivery)}).</>}
           {' '}New total <b>{inr(newTotal)}</b> vs approved {inr(po?.request?.total_estimate)}.
         </>
       }
