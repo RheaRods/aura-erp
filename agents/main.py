@@ -1,14 +1,40 @@
-"""AURA ERP agents service (FastAPI).
+"""AURA ERP agents service (FastAPI + CrewAI).
 
-LLM reasoning only. Called by the Laravel backend, never by the React app.
-Run: uvicorn main:app --port 8001 --reload
+LLM judgment and language only. Called by the Laravel backend, never by the
+React app. It has no database access: Laravel sends the data, checks the JSON
+that comes back, and saves it.
+
+Run: uvicorn main:app --port 8001
 """
-from fastapi import FastAPI
+from fastapi import Depends, FastAPI, Request
+from fastapi.exceptions import RequestValidationError
+from fastapi.responses import JSONResponse
 
-app = FastAPI(title="AURA ERP Agents", version="0.1.0")
+from core.llm import AgentError
+from core.security import require_token
+from core.settings import get_settings
+
+# No /docs or /openapi.json: every route needs the shared token.
+app = FastAPI(title="AURA ERP Agents", version="0.4.0", docs_url=None, redoc_url=None, openapi_url=None, dependencies=[Depends(require_token)])
+
+
+@app.exception_handler(AgentError)
+def agent_error(_: Request, e: AgentError) -> JSONResponse:
+    return JSONResponse(status_code=502 if e.kind == "invalid_output" else 503, content={"error": e.kind, "message": e.message})
+
+
+@app.exception_handler(RequestValidationError)
+def bad_input(_: Request, e: RequestValidationError) -> JSONResponse:
+    # Field names and problems only; the input itself is not echoed back.
+    return JSONResponse(status_code=422, content={
+        "error": "invalid_input",
+        "message": "The request data is not valid.",
+        "fields": [{"field": ".".join(map(str, x["loc"])), "problem": x["msg"]} for x in e.errors()[:20]],
+    })
 
 
 @app.get("/health")
 def health() -> dict:
-    """Laravel health-checks this before calling any agent."""
-    return {"status": "ok"}
+    """Laravel checks this before offering AI. status is "ok" only if a model (or fake mode) is configured."""
+    s = get_settings()
+    return {"status": "unavailable" if s.problem else "ok", "fake": s.fake, "model": s.model_label, "problem": s.problem}
