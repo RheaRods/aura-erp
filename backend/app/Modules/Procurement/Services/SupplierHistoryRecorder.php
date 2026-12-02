@@ -11,8 +11,9 @@ use Carbon\CarbonImmutable;
  * Turns a goods receipt into ONE supplier_order_history row (flow step 16),
  * which feeds supplier scoring and flags next time.
  *
- * Writes only through the insert-only SupplierOrderHistoryWriter: the single
- * allowed write to a teammate's table. Never updates or deletes history.
+ * Writes only through the insert-only SupplierOrderHistoryWriter; never updates
+ * or deletes history. A new item's receipts are skipped until it is in
+ * item_master, then NewItemService records them.
  */
 class SupplierHistoryRecorder
 {
@@ -27,7 +28,7 @@ class SupplierHistoryRecorder
         if (! $po->supplier_id || ! $line->product_id) {
             $this->audit->log('SUPPLIER_HISTORY_SKIPPED', 'goods_receipt', $receipt->id, null, [
                 'reason' => $po->request?->request_type === 'new_item'
-                    ? 'New item: supplier_order_history.product_id is NOT NULL and the item is not in item_master yet'
+                    ? 'New item, not in item_master yet: written once a manager adds it'
                     : 'PO has no supplier_id or line has no product_id',
                 'po_number' => $po->po_number,
             ]);

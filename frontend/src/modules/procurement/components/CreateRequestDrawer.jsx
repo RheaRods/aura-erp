@@ -131,7 +131,7 @@ export default function CreateRequestDrawer({ open, prefill, onClose, onCreated 
             </div>
           </>
         ) : (
-            <Field label="Product" required error={err('product_id')} hint={selected ? `${selected.sku} · ${selected.category || 'Uncategorised'} · reorder level ${selected.reorder_level ?? '—'}` : undefined}>
+            <Field label="Product" required error={err('product_id')} hint={selected ? `${selected.sku} · ${selected.category || 'Uncategorised'} · reorder level ${selected.reorder_level ?? 'not set'}${selected.selling_price == null ? ' · selling price not set' : ''}` : undefined}>
               <select value={form.product_id} onChange={set('product_id')} className={inputClass} disabled={products.loading}>
                 <option value="">{products.loading ? 'Loading products…' : 'Choose a product'}</option>
                 {productList.map(p => (

@@ -41,7 +41,7 @@ class RequestService
     public function detail(ProcurementRequest $request): array
     {
         $request->load([
-            'product:product_id,sku,product_name,category,unit_of_measure,reorder_level',
+            'product:product_id,sku,product_name,category,unit_of_measure,selling_price,reorder_level',
             'supplier:supplier_id,name,city',
             'shortlist.supplier:supplier_id,name,city,rating',
             'purchaseOrders' => fn ($q) => $q->orderBy('created_at'),
@@ -121,7 +121,7 @@ class RequestService
         return ['product_id' => $product->product_id, 'product_name' => $product->product_name];
     }
 
-    /** A new item has no item_master row; procurement never creates one. */
+    /** A new item has no item_master row until its first delivery (see NewItemService). */
     private function newItemFields(array $data): array
     {
         $name = trim($data['product_name']);

@@ -6,7 +6,7 @@ use App\Modules\Procurement\Models\Concerns\ReadOnlyModel;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 
-/** item_master: master product table. READ-ONLY here. */
+/** item_master: master product table. READ-ONLY here (new items go through the insert-only ItemMasterWriter). */
 class ItemMaster extends Model
 {
     use ReadOnlyModel;

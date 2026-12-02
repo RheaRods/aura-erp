@@ -1,5 +1,6 @@
 import React, { useEffect } from 'react';
 import { X, Loader2, AlertCircle, CloudOff } from 'lucide-react';
+import { inr } from '../utils/format';
 
 // Small shared UI kit for the Procurement module (Tailwind, matches the app shell).
 
@@ -142,6 +143,11 @@ export function EmptyBlock({ icon: Icon, title, text, action }) {
 }
 
 /** Label/value rows inside drawers. */
+/** Selling price of an item master product; new items have none until the Inventory owner sets it. */
+export function SellingPrice({ product }) {
+  return product.selling_price == null ? <StatusBadge tone="amber" label="Selling price not set" /> : inr(product.selling_price);
+}
+
 export function DetailList({ items }) {
   return (
     <dl className="grid grid-cols-3 gap-x-3 gap-y-2 text-sm">

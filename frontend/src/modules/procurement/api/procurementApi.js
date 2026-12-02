@@ -19,6 +19,10 @@ export const procurementApi = {
   getRequest: (id, opts) => api.get(`${BASE}/requests/${id}`, opts),
   createRequest: data => api.post(`${BASE}/requests`, data),
 
+  // New item received: pre-filled item master confirm (inserts, or links an existing product)
+  getItemMasterPreview: (requestId, opts) => api.get(`${BASE}/requests/${requestId}/item-master`, opts),
+  addToItemMaster: requestId => api.post(`${BASE}/requests/${requestId}/item-master`, {}),
+
   // Forecast rows (Tanvi's module) not yet turned into requests
   listForecastItems: opts => api.get(`${BASE}/forecast-items`, opts),
 

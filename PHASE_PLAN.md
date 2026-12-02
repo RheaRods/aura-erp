@@ -116,17 +116,25 @@ The results pre-fill the P2 manual top-3 form; the human can still edit. **Exit:
 
 The app-wide login is a teammate's module (Sanctum token auth on **`users`**, pending team confirmation). Until then, `ActingUser` reads the acting user from `.env`. Because every procurement user column is **uuid → `user_profiles`** (finding 8), adopting `users` (integer) may need **integer user columns** in my tables (e.g. `requested_by_user_id` → `users.user_id`) or a `users` ↔ `user_profiles` mapping. That's decided when the login lands; `ActingUser` is the only place that changes.
 
+## Decisions made
+
+**New items and `item_master` (team decision, 2026-12-02): procurement adds new items on first delivery.**
+
+- After the first goods receipt of a `new_item` request, the delivery screen shows a pre-filled "Add to item master" confirm. A **manager or admin** confirms with one click.
+- **Duplicate check first:** same name + brand + unit (ignoring case and outer spaces) links the request to the existing product instead of inserting.
+- **Insert-only:** `ItemMasterWriter` has one insert method and no update or delete, like `SupplierOrderHistoryWriter`. The action is audited on the request as `ITEM_MASTER_ADDED` or `ITEM_MASTER_LINKED`.
+- Name, category, brand and unit come from the request. The **SKU** is the next `BB-<number>`, the format of 50 of the 58 existing rows.
+- **Status** is the column default `active`: the live table has no CHECK on status and no "needs setup" value. The confirm screen says so.
+- Then `product_id` is set on the request and its PO lines, and the receipts recorded so far are written to `supplier_order_history`. Later receipts write their own row. Until the confirm, receipts are audited as `SUPPLIER_HISTORY_SKIPPED`.
+- **The Inventory owner completes the item:** selling price, reorder level and barcode are left empty. Procurement shows "Selling price not set" until the price is there.
+
 ## Open decisions
 
-1. **New items and `item_master`.** When a `new_item` request is first received, who adds the product to `item_master`: procurement, the inventory owner, or an approval step? Until this is decided, procurement **doesn't write to `item_master`**; the delivery screen shows a disabled "Add to item master (pending team decision)". Consequences until then:
-   - the item can't be reordered (a reorder needs a `product_id`);
-   - its deliveries **can't be written to `supplier_order_history`**, because `product_id` is NOT NULL there. They're audited as `SUPPLIER_HISTORY_SKIPPED`, so they don't count in scoring, although the goods receipt itself does.
-   - Still to settle with it: who sets the SKU, selling price and reorder level, and whether earlier receipts are back-filled into history.
-2. Who owns the unused `purchase_order_status` enum, and should `purchase_orders.status` use it?
-3. Akancha's OK for procurement to **insert** `supplier_order_history` rows, and for the proposed `purchase_order_id` column.
-4. Tanvi's confirmation of the foreign keys from `procurement_requests` into her forecast tables.
-5. Stock source for the reorder fallback (inventory owner).
-6. Login: Sanctum on `users`, and the user-column strategy.
-7. `approval_thresholds` has two active `manager` rows (50,000 and 1,000,000). The code uses the higher one.
+1. Who owns the unused `purchase_order_status` enum, and should `purchase_orders.status` use it?
+2. Akancha's OK for procurement to **insert** `supplier_order_history` rows, and for the proposed `purchase_order_id` column.
+3. Tanvi's confirmation of the foreign keys from `procurement_requests` into her forecast tables.
+4. Stock source for the reorder fallback (inventory owner).
+5. Login: Sanctum on `users`, and the user-column strategy.
+6. `approval_thresholds` has two active `manager` rows (50,000 and 1,000,000). The code uses the higher one.
 
 Settled: P1, P2a, the old-data cleanup and the supermarket seed are applied (verified 2026-12-02). `enforce_po_approval_before_send` is on `purchase_orders` and only needs `approved_by` before draft → sent.
