@@ -3,6 +3,7 @@ import procurementApi from '../../api/procurementApi';
 import { useApi } from '../../hooks/useApi';
 import { Card, Table, StatusBadge, LoadState, inputClass } from '../../components/ui';
 import DeliveryDrawer from '../../components/DeliveryDrawer';
+import { InvoiceBadge } from '../../components/InvoiceSection';
 import { date, inr, receiptProgress } from '../../utils/format';
 
 const STATUSES = ['', 'confirmed', 'dispatched', 'out_for_delivery', 'delivered'];
@@ -25,6 +26,7 @@ export default function DeliveriesReceiptsTab() {
         <span className="inline-flex gap-1">
           <StatusBadge status={r.status} />
           {receiptProgress(r) === 'partial' && <StatusBadge tone="amber" label="partially received" />}
+          <InvoiceBadge status={r.invoice_status} />
         </span>
       ),
     },

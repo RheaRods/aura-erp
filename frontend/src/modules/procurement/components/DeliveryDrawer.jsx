@@ -3,6 +3,7 @@ import { Star, Check } from 'lucide-react';
 import procurementApi from '../api/procurementApi';
 import { useApi, useMutation } from '../hooks/useApi';
 import { Drawer, DetailList, Section, StatusBadge, Button, ErrorNote, Notice, Field, ItemStatus, SellingPrice, inputClass } from './ui';
+import InvoiceSection from './InvoiceSection';
 import { date, dateTime, inr, num, receiptProgress } from '../utils/format';
 
 const STEPS = ['confirmed', 'dispatched', 'out_for_delivery', 'delivered'];
@@ -76,6 +77,7 @@ export default function DeliveryDrawer({ poId, onClose, onChanged }) {
               </ul>
             )}
           </Section>
+          <InvoiceSection invoices={detail.data.invoices} />
           <p className="text-xs text-slate-400 mt-4">Created {dateTime(po.created_at)}</p>
         </>
       )}

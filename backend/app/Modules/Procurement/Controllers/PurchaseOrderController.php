@@ -11,6 +11,7 @@ use App\Modules\Procurement\Requests\RecordVendorResponseRequest;
 use App\Modules\Procurement\Requests\StoreGoodsReceiptRequest;
 use App\Modules\Procurement\Requests\UpdatePurchaseOrderRequest;
 use App\Modules\Procurement\Services\Agents\AiEmailService;
+use App\Modules\Procurement\Services\InvoiceLookup;
 use App\Modules\Procurement\Services\PurchaseOrderService;
 use App\Modules\Procurement\Services\ReceiptService;
 use App\Modules\Procurement\Services\SupplierMailer;
@@ -41,6 +42,7 @@ class PurchaseOrderController extends Controller
         $page = PurchaseOrder::query()
             ->with(['supplier:supplier_id,name,city', 'request:id,request_number,priority,product_name', 'dispatchAttempts', 'lines:id,po_id,quantity,received_quantity'])
             ->withCount(['vendorResponses as pending_decisions_count' => fn ($q) => $q->whereIn('intent', ['counter', 'partial'])->whereNull('handled_at')])
+            ->addSelect(['invoice_status' => InvoiceLookup::worstStatus()])
             ->when($v['status'] ?? null, fn ($q, $s) => $q->where('status', $s))
             ->when($v['stage'] ?? null, fn ($q, $st) => $q->whereIn('status', self::STAGES[$st]))
             ->orderByDesc('created_at')
@@ -52,7 +54,7 @@ class PurchaseOrderController extends Controller
         ]);
     }
 
-    public function show(PurchaseOrder $purchaseOrder, AiEmailService $ai, SupplierMailer $mailer): JsonResponse
+    public function show(PurchaseOrder $purchaseOrder, AiEmailService $ai, SupplierMailer $mailer, InvoiceLookup $invoices): JsonResponse
     {
         $purchaseOrder->load([
             'lines.product:product_id,sku,product_name,unit_of_measure,selling_price,reorder_level,status',
@@ -76,6 +78,7 @@ class PurchaseOrderController extends Controller
             ],
             'created_by_name' => $names[$purchaseOrder->created_by] ?? null,
             'approved_by_name' => $names[$purchaseOrder->approved_by] ?? null,
+            'invoices' => in_array($purchaseOrder->status, self::STAGES['deliveries'], true) ? $invoices->forOrder($purchaseOrder) : [],
             'ai_email_draft' => $unsent ? $ai->latestDraft($purchaseOrder) : null,
         ]);
     }
