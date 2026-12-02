@@ -56,7 +56,7 @@ uvicorn main:app --port 8001
 ```
 AGENTS_URL=http://127.0.0.1:8001
 AGENTS_API_TOKEN=<the same value as in agents/.env>
-PROCUREMENT_EMAIL_STORE_NAME="AURA Supermarket"
+PROCUREMENT_EMAIL_STORE_NAME="Varca Mart"
 PROCUREMENT_EMAIL_STORE_ADDRESS="<the store's full delivery address>"
 ```
 

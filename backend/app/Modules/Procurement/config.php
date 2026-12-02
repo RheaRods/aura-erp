@@ -68,7 +68,7 @@ return [
     'scoring' => [
         // The store, for distance (haversine). Varca, Goa.
         'store' => [
-            'name' => env('PROCUREMENT_STORE_NAME', 'AURA Supermarket, Varca'),
+            'name' => env('PROCUREMENT_STORE_NAME', 'Varca Mart, Varca'),
             'lat' => (float) env('PROCUREMENT_STORE_LAT', 15.2320),
             'lng' => (float) env('PROCUREMENT_STORE_LNG', 73.9437),
         ],
@@ -122,7 +122,7 @@ return [
 
     // Names used in purchase order emails.
     'email' => [
-        'store_name' => env('PROCUREMENT_EMAIL_STORE_NAME', 'AURA Supermarket'),
+        'store_name' => env('PROCUREMENT_EMAIL_STORE_NAME', 'Varca Mart'),
         'store_address' => env('PROCUREMENT_EMAIL_STORE_ADDRESS', 'Varca, Salcete, Goa, India'),
     ],
 

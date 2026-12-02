@@ -104,7 +104,7 @@ def test_fewer_than_three_candidates(client, selection_input):
 
 @pytest.fixture
 def draft_input(po):
-    return {"po": po, "priority": "high", "store_name": "AURA Supermarket", "store_address": "Varca, Salcete, Goa"}
+    return {"po": po, "priority": "high", "store_name": "Varca Mart", "store_address": "Varca, Salcete, Goa"}
 
 
 def test_draft_has_every_order_detail(client, draft_input):
