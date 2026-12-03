@@ -79,7 +79,7 @@ class OrderRulesTest extends TestCase
             'po_lines' => ['po_id', 'line_number:integer', 'item_description', 'product_id:integer', 'quantity:decimal', 'unit_price:decimal', 'received_quantity:decimal'],
             'po_dispatch_attempts' => ['po_id', 'supplier_id:integer', 'rank:integer', 'sent_at', 'deadline_at', 'reminder_sent_at', 'outcome'],
             'vendor_responses' => ['po_id', 'supplier_id:integer', 'channel', 'raw_text', 'intent', 'counter_price:decimal', 'counter_qty:decimal', 'confidence:decimal', 'handled_by', 'handled_at', 'received_at'],
-            'goods_receipts' => ['po_id'],
+            'goods_receipts' => ['po_id', 'po_line_id', 'quantity_received:decimal', 'quantity_accepted:decimal', 'damaged_qty:decimal', 'is_over_receipt:boolean', 'received_by', 'received_date', 'notes', 'condition', 'wrong_brand:boolean', 'rating:integer', 'review_comments'],
             'invoices' => ['invoice_id:integer', 'purchase_order_id', 'invoice_number', 'invoice_date', 'due_date', 'grand_total:decimal', 'total_amount:decimal', 'match_status', 'match_note', 'payment_status'],
             'invoice_line_items' => ['line_id:integer', 'invoice_id:integer', 'line_number:integer', 'item_name', 'quantity:decimal', 'unit_cost:decimal', 'po_line_id', 'po_quantity:decimal', 'received_quantity:decimal', 'po_rate:decimal', 'match_status', 'match_note'],
         ];
@@ -361,6 +361,37 @@ class OrderRulesTest extends TestCase
         $clock = new BusinessHours(['timezone' => 'Asia/Kolkata', 'start' => '09:00', 'end' => '20:00', 'days' => [1, 2, 3, 4, 5, 6]]);
         $end = $clock->addHours(CarbonImmutable::parse($from, 'Asia/Kolkata'), $hours);
         $this->assertSame($expected, $end->setTimezone('Asia/Kolkata')->format('Y-m-d H:i'));
+    }
+
+    // ---------------------------------------------------------------- receipts
+
+    /** @return array<string, array{array<string, mixed>, float|string}> accepted quantity, or the field that is wrong */
+    public static function receipts(): array
+    {
+        return [
+            'blank accepted, 2 damaged' => [['damaged_qty' => 2, 'condition' => 'partially_damaged'], 8.0],
+            'blank accepted, all good' => [['condition' => 'good'], 10.0],
+            'all damaged' => [['damaged_qty' => 10, 'condition' => 'damaged'], 0.0],
+            'accepted fewer for another reason' => [['quantity_accepted' => 5, 'damaged_qty' => 2, 'condition' => 'partially_damaged'], 5.0],
+            'damaged counted as accepted too' => [['quantity_accepted' => 10, 'damaged_qty' => 2, 'condition' => 'partially_damaged'], 'quantity_accepted'],
+            'damaged, but how many?' => [['damaged_qty' => 0, 'condition' => 'damaged'], 'damaged_qty'],
+        ];
+    }
+
+    #[DataProvider('receipts')]
+    public function test_damaged_goods_never_count_as_accepted(array $data, float|string $expected): void
+    {
+        $po = $this->sentOrder();
+        $po->update(['status' => 'confirmed']);
+        $response = $this->postJson("/api/procurement/purchase-orders/{$po->id}/receipts", $data + ['po_line_id' => $po->lines()->first()->id, 'quantity_received' => 10]);
+
+        if (is_string($expected)) {
+            $response->assertStatus(422)->assertJsonValidationErrors($expected);
+            $this->assertSame(0, DB::table('goods_receipts')->count());
+        } else {
+            $response->assertSuccessful();
+            $this->assertSame($expected, (float) DB::table('goods_receipts')->value('quantity_accepted'));
+        }
     }
 
     // ---------------------------------------------------------------- invoices
