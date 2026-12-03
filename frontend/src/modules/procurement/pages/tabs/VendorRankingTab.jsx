@@ -195,6 +195,9 @@ function RankingWorkspace({ request, onDone }) {
           onUse={applyAi}
         />
       )}
+      {candidates.length > 0 && suggested.length === 0 && (
+        <Notice>The AI and the suggested top 3 are off here: no supplier you can still pick is known to sell this product. You can pick by hand below.</Notice>
+      )}
 
       <div className="grid grid-cols-1 xl:grid-cols-[minmax(0,1fr)_24rem] gap-4 items-start">
         {/* Candidates */}
