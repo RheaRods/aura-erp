@@ -21,7 +21,7 @@ export default function RequestDrawer({ requestId, onClose }) {
       subtitle={r && <span className="inline-flex gap-1.5"><StatusBadge status={r.status} /><StatusBadge status={r.priority} /></span>}
     >
       {detail.error && <ErrorNote>{detail.error}</ErrorNote>}
-      {detail.loading && !r && <p className="text-sm text-slate-400">Loading…</p>}
+      {detail.loading && !r && <p className="text-sm text-ink-500">Loading…</p>}
       {r && (
         <>
           {d.needs_rediscovery && (
@@ -55,13 +55,13 @@ export default function RequestDrawer({ requestId, onClose }) {
               <ol className="space-y-1.5 text-sm">
                 {r.shortlist.map(s => (
                   <li key={s.id} className="flex items-center justify-between gap-2">
-                    <span><span className="text-slate-400 mr-1">#{s.rank}</span>{s.supplier?.name}</span>
+                    <span><span className="text-ink-500 mr-1">#{s.rank}</span>{s.supplier?.name}</span>
                     <StatusBadge status={s.status} />
                   </li>
                 ))}
               </ol>
             ) : (
-              <p className="text-sm text-slate-500">Not picked yet. Use the <b>Vendor Ranking</b> tab.</p>
+              <p className="text-sm text-ink-500">Not picked yet. Use the <b>Vendor Ranking</b> tab.</p>
             )}
           </Section>
 
@@ -76,7 +76,7 @@ export default function RequestDrawer({ requestId, onClose }) {
                 ))}
               </ul>
             ) : (
-              <p className="text-sm text-slate-500">A draft PO is created when the top 3 is approved.</p>
+              <p className="text-sm text-ink-500">A draft PO is created when the top 3 is approved.</p>
             )}
           </Section>
 

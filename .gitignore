@@ -13,3 +13,6 @@ __pycache__/
 
 # Build output
 frontend/dist/
+
+# Project map made by /graphify (rebuild it any time)
+graphify-out/

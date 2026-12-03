@@ -1,10 +1,11 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { ArrowUp, ArrowDown, X, Plus, Trophy } from 'lucide-react';
+import { ArrowUp, ArrowDown, X, Plus, Check, Trophy, MapPin, ChevronDown } from 'lucide-react';
 import procurementApi from '../../api/procurementApi';
 import { useApi, useMutation } from '../../hooks/useApi';
-import { Card, Button, StatusBadge, LoadState, EmptyBlock, ErrorNote, Notice, Field, inputClass } from '../../components/ui';
-import { inr, num, date } from '../../utils/format';
-import CandidateEvidence, { FlagChips, ScorePill, ConfidenceBar } from '../../components/CandidateEvidence';
+import { Button, StatusBadge, LoadState, EmptyBlock, ErrorNote, Notice } from '../../components/ui';
+import { Avatar, PageHead } from '../../components/board';
+import { inr, num, date, dueText } from '../../utils/format';
+import CandidateEvidence, { FlagChips, ScoreRing, ConfidenceBar } from '../../components/CandidateEvidence';
 import { AiAnalysis, AiFlag, AiRecommendation } from '../../components/AiPanels';
 
 /**
@@ -12,44 +13,69 @@ import { AiAnalysis, AiFlag, AiRecommendation } from '../../components/AiPanels'
  * from the scores, or from the AI) → save → manager approves once (creates the
  * rank #1 draft PO).
  */
-export default function VendorRankingTab() {
+export default function VendorRankingTab({ goTo, focusId }) {
   const requests = useApi(opts => procurementApi.listRequests({ status: 'pending', per_page: 100 }, opts), []);
   const pending = requests.data?.data ?? [];
-  const [requestId, setRequestId] = useState('');
+  const [done, setDone] = useState(null); // the approval that was just given
+  const [requestId, setRequestId] = useState(focusId || '');
 
   useEffect(() => {
-    if (!requestId && pending.length) setRequestId(pending[0].id);
-  }, [pending, requestId]);
+    if (!pending.some(r => r.id === requestId) && pending.length && !done) setRequestId(pending[0].id);
+  }, [pending, requestId, done]);
 
   const request = pending.find(r => r.id === requestId);
 
+
   return (
-    <Card
-      title="Vendor Ranking"
-      subtitle="Pick and order the top 3 suppliers for a request, then approve the list once."
-      actions={
-        pending.length > 0 && (
-          <select value={requestId} onChange={e => setRequestId(e.target.value)} className={`${inputClass} w-72`} aria-label="Request">
-            {pending.map(r => (
-              <option key={r.id} value={r.id}>
-                {r.request_number} · {r.product?.product_name || r.product_name} · {num(r.quantity)}
-              </option>
-            ))}
-          </select>
-        )
-      }
-    >
-      <LoadState
-        loading={requests.loading}
-        error={requests.error}
-        offline={requests.offline}
-        empty={pending.length === 0}
-        emptyTitle="Nothing to rank"
-        emptyText="Requests waiting for a top 3 show up here. Create one in the Requests tab."
-      >
-        {request && <RankingWorkspace key={request.id} request={request} onDone={requests.reload} />}
-      </LoadState>
-    </Card>
+    <>
+      <PageHead
+        title="Vendor Ranking"
+        subtitle="Put the best 3 suppliers on the podium, then approve them once."
+        actions={
+          pending.length > 0 && (
+            <label className="relative">
+              <span className="sr-only">Request</span>
+              <select
+                value={requestId}
+                onChange={e => { setDone(null); setRequestId(e.target.value); }}
+                className="appearance-none w-72 max-w-full pl-5 pr-11 py-3 text-sm font-semibold rounded-full bg-white border border-transparent cursor-pointer focus:outline-none focus:border-iris-500 focus:ring-4 focus:ring-iris-100"
+              >
+                {pending.map(r => (
+                  <option key={r.id} value={r.id}>
+                    {r.request_number} · {r.product?.product_name || r.product_name} · {num(r.quantity)}
+                  </option>
+                ))}
+              </select>
+              <ChevronDown className="w-4 h-4 absolute right-4 top-1/2 -translate-y-1/2 pointer-events-none" />
+            </label>
+          )
+        }
+      />
+      {done ? (
+        <div className="rise rounded-[30px] bg-gradient-to-br from-[#5b50d3] to-[#6a5fdb] text-white px-6 py-12 text-center">
+          <span className="grid place-items-center w-16 h-16 mx-auto rounded-[22px] bg-white text-iris-600"><Check className="w-8 h-8" /></span>
+          <h2 className="mt-5 text-2xl font-bold">Top 3 approved</h2>
+          <p className="mt-1 text-white/90">Draft order <b>{done.po_number}</b> is ready for your number 1 supplier.</p>
+          <div className="mt-6 flex flex-wrap justify-center gap-2">
+            <Button variant="white" onClick={() => goTo('orders')}>Go and send it</Button>
+            {pending.length > 0 && <Button variant="glass" onClick={() => setDone(null)}>Rank the next request</Button>}
+          </div>
+        </div>
+      ) : (
+        <div className={request ? '' : 'rounded-[26px] bg-white'}>
+          <LoadState
+            loading={requests.loading}
+            error={requests.error}
+            offline={requests.offline}
+            empty={pending.length === 0}
+            emptyTitle="Nothing to rank"
+            emptyText="Requests waiting for a top 3 show up here. Create one in the Requests tab."
+          >
+            {request && <RankingWorkspace key={request.id} request={request} onDone={res => { setDone(res); requests.reload(); }} />}
+          </LoadState>
+        </div>
+      )}
+    </>
   );
 }
 
@@ -80,7 +106,6 @@ function RankingWorkspace({ request, onDone }) {
   const approve = useMutation(body => procurementApi.approveShortlist(request.id, body));
   const reject = useMutation(body => procurementApi.rejectShortlist(request.id, body));
   const [comment, setComment] = useState('');
-  const [done, setDone] = useState(null);
 
   // AI analysis: a saved one is shown right away; a new one only runs on request.
   // The result is kept apart from `data`, so a run never resets an unsaved pick.
@@ -133,29 +158,26 @@ function RankingWorkspace({ request, onDone }) {
   };
   const onApprove = async () => {
     const res = await approve.run({ comment: comment || null });
-    if (res) { setDone(res); onDone(); }
+    if (res) onDone(res);
   };
   const onReject = async () => {
     const res = await reject.run({ comment });
     if (res) { setComment(''); data.reload(); }
   };
 
-  if (done) {
-    return (
-      <div className="p-4">
-        <Notice tone="green">Top 3 approved. Draft purchase order <b>{done.po_number}</b> was created for rank #1. Send it from the <b>Purchase Orders</b> tab.</Notice>
-      </div>
-    );
-  }
-
   const rank1Price = Number(picks[0]?.unit_price || 0);
   const estimate = rank1Price * Number(request.quantity || 0);
 
   return (
-    <div className="p-4 space-y-4">
-      <div className="text-sm text-slate-600">
-        <b className="text-slate-900">{request.product?.product_name || request.product_name}</b> · {num(request.quantity)} {request.product?.unit_of_measure || request.unit_of_measure || ''} ·
-        needed by {date(request.required_date)} · <StatusBadge status={request.priority} />
+    <div className="space-y-4">
+      <div className="rise flex flex-wrap items-center gap-x-8 gap-y-3 rounded-[26px] bg-white px-5 py-4">
+        <div className="flex items-center gap-3 min-w-0 flex-1 basis-64">
+          <Avatar name={request.product?.product_name || request.product_name} size="w-12 h-12 text-base" />
+          <div className="min-w-0"><p className="text-lg font-bold leading-snug">{request.product?.product_name || request.product_name}</p><p className="text-sm text-ink-500">{request.request_number}</p></div>
+        </div>
+        <Fact label="Quantity">{num(request.quantity)} {request.product?.unit_of_measure || request.unit_of_measure || ''}</Fact>
+        <Fact label={`Needed ${dueText(request.required_date)}`}>{date(request.required_date)}</Fact>
+        <Fact label="Priority"><StatusBadge status={request.priority} /></Fact>
       </div>
 
       {data.data?.excluded_supplier_ids?.length > 0 && (
@@ -174,144 +196,178 @@ function RankingWorkspace({ request, onDone }) {
         />
       )}
 
-      <div className="grid lg:grid-cols-5 gap-4">
+      <div className="grid grid-cols-1 xl:grid-cols-[minmax(0,1fr)_24rem] gap-4 items-start">
         {/* Candidates */}
-        <div className="lg:col-span-3 border border-slate-200 rounded-lg overflow-hidden">
-          <div className="px-3 py-2 text-xs font-semibold text-slate-500 bg-slate-50 border-b border-slate-200 flex flex-wrap items-center justify-between gap-2">
-            <span>{requestType === 'new_item' ? 'Suppliers whose catalogue matches, best score first' : 'Suppliers who delivered this product well come first, then alternatives by score'} (scored in code, no AI)</span>
+        <section aria-label="Suppliers to choose from">
+          <div className="flex flex-wrap items-center justify-between gap-2 px-2 pb-3 pt-1">
+            <div>
+              <h2 className="text-lg font-bold">Suppliers to choose from</h2>
+              <p className="text-sm text-ink-500">{requestType === 'new_item' ? 'Best catalogue match first.' : 'Good past deliveries of this product first, then by score.'} Scores are calculated, not AI.</p>
+            </div>
             {requestType === 'new_item' && <StatusBadge tone="amber" label="New item · low confidence · manager review" />}
           </div>
           {data.loading && !candidates.length ? (
-            <p className="p-4 text-sm text-slate-400">Loading…</p>
+            <div className="rounded-[26px] bg-white"><LoadState loading empty /></div>
           ) : candidates.length === 0 ? (
-            data.data?.needs_discovery
-              ? <EmptyBlock title="No suppliers found – needs discovery" text="No supplier lists this item yet. Find distributors in the Vendor Discovery module, then come back." />
-              : <EmptyBlock title="No suppliers yet" text="The shared suppliers list is empty. Suppliers are added in the Vendor Discovery module." />
-          ) : (
-            <div className="max-h-[32rem] overflow-y-auto">
-              <table className="w-full text-sm">
-                <thead className="sticky top-0 bg-white z-10">
-                  <tr className="text-left text-xs text-slate-500 border-b border-slate-200">
-                    <th className="px-3 py-2 font-medium">Supplier</th>
-                    <th className="px-3 py-2 font-medium text-right">Price</th>
-                    <th className="px-3 py-2 font-medium text-right">Score</th>
-                    <th className="px-3 py-2 font-medium">Confidence</th>
-                    <th className="px-3 py-2 font-medium">Flags</th>
-                    <th className="px-3 py-2" />
-                  </tr>
-                </thead>
-                <tbody>
-                  {candidates.map(c => {
-                    const picked = picks.some(p => p.supplier_id === c.supplier_id);
-                    const open = openWhy === c.supplier_id;
-                    const sug = suggestionFor[c.supplier_id];
-                    return (
-                      <React.Fragment key={c.supplier_id}>
-                        <tr className={`border-b border-slate-100 align-top ${c.excluded ? 'opacity-40' : ''}`}>
-                          <td className="px-3 py-2">
-                            <div className="font-medium text-slate-900">
-                              <span className="text-slate-400 mr-1">#{c.rank}</span>{c.name}
-                              {sug && !sug.filled_in && <span className="ml-1.5 text-[11px] font-medium text-blue-700 bg-blue-50 px-1.5 py-0.5 rounded">suggested</span>}
-                              {sug?.filled_in && (
-                                <span className="ml-1.5 text-[11px] font-medium text-amber-800 bg-amber-50 px-1.5 py-0.5 rounded" title="Doesn't meet the bar (confidence < 50% or a red flag); filled in so there are 3 to choose from">
-                                  suggested · {sug.skip_reasons.join(', ')}
-                                </span>
-                              )}
-                            </div>
-                            <div className="text-xs text-slate-500">
-                              {c.city || '—'}{c.distance_km != null ? ` · ${c.distance_km} km` : ''} · {c.deliveries} orders{c.on_time_pct != null ? `, ${c.on_time_pct}% on time` : ''}
-                            </div>
-                            <RelationLine c={c} />
-                            <button type="button" onClick={() => setOpenWhy(open ? null : c.supplier_id)} className="text-xs text-blue-700 hover:underline mt-0.5" aria-expanded={open}>
-                              {open ? 'Hide why' : 'Why?'}
-                            </button>
-                          </td>
-                          <td className="px-3 py-2 text-right tabular-nums">{c.quoted_price != null ? inr(c.quoted_price) : '—'}</td>
-                          <td className="px-3 py-2 text-right"><ScorePill value={c.composite} /></td>
-                          <td className="px-3 py-2"><ConfidenceBar value={c.confidence} /></td>
-                          <td className="px-3 py-2"><FlagChips flags={c.flags} /><span className="block mt-1"><AiFlag analysis={analysisFor[c.supplier_id]} /></span></td>
-                          <td className="px-3 py-2 text-right">
-                            <Button disabled={picked || c.excluded || picks.length >= 3} onClick={() => add(c)} aria-label={`Add ${c.name}`}>
-                              <Plus className="w-4 h-4" />
-                            </Button>
-                          </td>
-                        </tr>
-                        {open && (
-                          <tr className="bg-slate-50 border-b border-slate-200">
-                            <td colSpan={6} className="px-3 py-3"><AiAnalysis analysis={analysisFor[c.supplier_id]} /><CandidateEvidence candidate={c} /></td>
-                          </tr>
-                        )}
-                      </React.Fragment>
-                    );
-                  })}
-                </tbody>
-              </table>
+            <div className="rounded-[26px] bg-white">
+              {data.data?.needs_discovery
+                ? <EmptyBlock title="No suppliers found – needs discovery" text="No supplier lists this item yet. Find distributors in the Vendor Discovery module, then come back." />
+                : <EmptyBlock title="No suppliers yet" text="The shared suppliers list is empty. Suppliers are added in the Vendor Discovery module." />}
             </div>
+          ) : (
+            <ul className="space-y-2.5">
+              {candidates.map(c => {
+                const at = picks.findIndex(p => p.supplier_id === c.supplier_id);
+                const open = openWhy === c.supplier_id;
+                const sug = suggestionFor[c.supplier_id];
+                return (
+                  <li key={c.supplier_id} className={`rounded-[24px] bg-white p-4 border ${at >= 0 ? 'border-iris-400' : 'border-transparent'} ${c.excluded ? 'opacity-50' : ''}`}>
+                    <div className="flex flex-wrap sm:flex-nowrap items-start gap-x-4 gap-y-3">
+                      <ScoreRing value={c.composite} />
+                      <div className="flex-1 basis-[calc(100%-4.5rem)] sm:basis-0 min-w-0">
+                        <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+                          <span className="text-[17px] font-bold">{c.name}</span>
+                          {sug && !sug.filled_in && <StatusBadge tone="violet" label="suggested" />}
+                          {sug?.filled_in && <span title="Doesn't meet the bar (confidence < 50% or a red flag); filled in so there are 3 to choose from"><StatusBadge tone="amber" label={`suggested · ${sug.skip_reasons.join(', ')}`} /></span>}
+                        </div>
+                        <p className="flex flex-wrap items-center gap-x-1 text-sm text-ink-500">
+                          <MapPin className="w-3.5 h-3.5" />{c.city || 'No city'}{c.distance_km != null ? `, ${c.distance_km} km` : ''} · {c.deliveries} {c.deliveries === 1 ? 'order' : 'orders'}{c.on_time_pct != null ? `, ${c.on_time_pct}% on time` : ''}
+                        </p>
+                        <RelationLine c={c} />
+                        <div className="mt-2 flex flex-wrap items-center gap-1.5"><FlagChips flags={c.flags} /><AiFlag analysis={analysisFor[c.supplier_id]} /></div>
+                      </div>
+                      <div className="flex w-full sm:w-auto sm:flex-col items-center sm:items-end justify-between gap-1.5">
+                        <span className="text-lg font-bold tabular-nums">{c.quoted_price != null ? inr(c.quoted_price) : 'No price'}</span>
+                        <ConfidenceBar value={c.confidence} />
+                        <Button
+                          variant={at >= 0 ? 'secondary' : 'primary'}
+                          disabled={at >= 0 || c.excluded || picks.length >= 3}
+                          onClick={() => add(c)}
+                          aria-label={`Add ${c.name}`}
+                          className="mt-1 !px-3 !py-1.5"
+                        >
+                          {at >= 0 ? <>Number {at + 1}</> : <><Plus className="w-4 h-4" /> Add</>}
+                        </Button>
+                      </div>
+                    </div>
+                    <button type="button" onClick={() => setOpenWhy(open ? null : c.supplier_id)} className="mt-1 sm:ml-[4.5rem] inline-flex items-center gap-1 text-sm font-semibold text-iris-700 hover:underline" aria-expanded={open}>
+                      {open ? 'Hide the reasons' : 'Why this score?'} <ChevronDown className={`w-4 h-4 transition-transform ${open ? 'rotate-180' : ''}`} />
+                    </button>
+                    {open && (
+                      <div className="mt-3 rounded-[20px] bg-ink-50 p-4"><AiAnalysis analysis={analysisFor[c.supplier_id]} /><CandidateEvidence candidate={c} /></div>
+                    )}
+                  </li>
+                );
+              })}
+            </ul>
           )}
-        </div>
+        </section>
 
         {/* Top 3 */}
-        <div className="lg:col-span-2 border border-slate-200 rounded-lg">
-          <div className="px-3 py-2 text-xs font-semibold text-slate-500 bg-slate-50 border-b border-slate-200 flex justify-between">
-            <span>Your top 3</span>
-            {proposed.length > 0 && <StatusBadge status="proposed" label="saved · awaiting approval" />}
+        <section className="rounded-[30px] bg-ink-900 text-white p-5 xl:sticky xl:top-20" aria-label="Your top 3">
+          <div className="flex items-center justify-between gap-2">
+            <h2 className="text-lg font-bold">Your top 3</h2>
+            {proposed.length > 0 && <StatusBadge dark status="proposed" label="saved, needs approval" />}
           </div>
+          <Podium picks={picks} byId={byId} />
+
           {suggested.length > 0 && (
-            <div className="px-3 py-2 border-b border-slate-100 flex items-center justify-between gap-2">
-              <span className="text-xs text-slate-500">
+            <div className="mt-4 rounded-[20px] bg-white/[0.06] p-3.5 text-sm">
+              <p className="text-ink-300">
                 Suggested: {suggested.filter(s => !s.filled_in).map(s => byId[s.supplier_id]?.name?.split(' ')[0]).join(', ') || 'none qualify'}
                 {suggested.some(s => s.filled_in) && (
-                  <> · <span className="text-amber-700">filled in, manager decides: {suggested.filter(s => s.filled_in).map(s => `${byId[s.supplier_id]?.name?.split(' ')[0]} (${s.skip_reasons.join(', ')})`).join(', ')}</span></>
+                  <span className="block text-amber-300">Filled in, manager decides: {suggested.filter(s => s.filled_in).map(s => `${byId[s.supplier_id]?.name?.split(' ')[0]} (${s.skip_reasons.join(', ')})`).join(', ')}</span>
                 )}
-              </span>
-              <Button onClick={applySuggested}>Use suggested top 3</Button>
+              </p>
+              <Button variant="glass" onClick={applySuggested} className="mt-2.5 w-full">Use suggested top 3</Button>
             </div>
           )}
-          {picks.length === 0 ? (
-            <EmptyBlock icon={Trophy} title="No suppliers picked" text="Add up to 3 suppliers from the list, best first." />
-          ) : (
-            <ol className="divide-y divide-slate-100">
+
+          {picks.length > 0 && (
+            <ol className="mt-4 space-y-2">
               {picks.map((p, i) => (
-                <li key={p.supplier_id} className="p-3 space-y-2">
-                  <div className="flex items-center gap-2">
-                    <span className="text-xs font-bold text-slate-400 w-6">#{i + 1}</span>
-                    <span className="flex-1 text-sm font-medium text-slate-900">{byId[p.supplier_id]?.name || `Supplier ${p.supplier_id}`}</span>
-                    <button type="button" disabled={i === 0} onClick={() => move(i, -1)} className="p-1 text-slate-400 hover:text-slate-700 disabled:opacity-30" aria-label="Move up"><ArrowUp className="w-4 h-4" /></button>
-                    <button type="button" disabled={i === picks.length - 1} onClick={() => move(i, 1)} className="p-1 text-slate-400 hover:text-slate-700 disabled:opacity-30" aria-label="Move down"><ArrowDown className="w-4 h-4" /></button>
-                    <button type="button" onClick={() => remove(i)} className="p-1 text-slate-400 hover:text-rose-600" aria-label="Remove"><X className="w-4 h-4" /></button>
+                <li key={p.supplier_id} className="rounded-[20px] bg-white/[0.06] p-3">
+                  <div className="flex items-center gap-1">
+                    <span className="flex-1 min-w-0 truncate font-semibold">{i + 1}. {byId[p.supplier_id]?.name || `Supplier ${p.supplier_id}`}</span>
+                    <IconButton disabled={i === 0} onClick={() => move(i, -1)} label="Move up"><ArrowUp className="w-4 h-4" /></IconButton>
+                    <IconButton disabled={i === picks.length - 1} onClick={() => move(i, 1)} label="Move down"><ArrowDown className="w-4 h-4" /></IconButton>
+                    <IconButton onClick={() => remove(i)} label="Remove"><X className="w-4 h-4" /></IconButton>
                   </div>
-                  <div className="grid grid-cols-5 gap-2 pl-8">
-                    <input type="number" min="0" step="0.01" value={p.unit_price} onChange={e => setPick(i, 'unit_price', e.target.value)} placeholder="Unit price ₹" className={`${inputClass} col-span-2`} aria-label="Unit price" />
-                    <input value={p.notes} onChange={e => setPick(i, 'notes', e.target.value)} placeholder="Notes (optional)" className={`${inputClass} col-span-3`} aria-label="Notes" />
+                  <div className="grid grid-cols-5 gap-2 mt-2">
+                    <input type="number" min="0" step="0.01" value={p.unit_price} onChange={e => setPick(i, 'unit_price', e.target.value)} placeholder="Price ₹" className={`${darkInput} col-span-2`} aria-label="Unit price" />
+                    <input value={p.notes} onChange={e => setPick(i, 'notes', e.target.value)} placeholder="Notes (optional)" className={`${darkInput} col-span-3`} aria-label="Notes" />
                   </div>
                 </li>
               ))}
             </ol>
           )}
-          <div className="p-3 border-t border-slate-200 space-y-3">
+
+          <div className="mt-4 space-y-3">
             {picks.length > 0 && (
-              <p className="text-xs text-slate-500">Rank #1 estimate: <b className="text-slate-900">{inr(estimate)}</b> ({num(request.quantity)} × {inr(rank1Price)})</p>
+              <div className="flex items-end justify-between gap-3 px-1">
+                <span className="text-sm text-ink-300">If number 1 says yes<span className="block">{num(request.quantity)} × {inr(rank1Price)}</span></span>
+                <b className="text-2xl tabular-nums">{inr(estimate)}</b>
+              </div>
             )}
             {save.error && <ErrorNote>{save.error}</ErrorNote>}
-            <Button variant="primary" busy={save.busy} disabled={picks.length === 0 || savedMatches} onClick={onSave} className="w-full">
+            <Button variant="primary" busy={save.busy} disabled={picks.length === 0 || savedMatches} onClick={onSave} className="w-full py-3">
               {savedMatches && proposed.length ? 'Saved' : 'Save top 3'}
             </Button>
 
             {proposed.length > 0 && savedMatches && (
-              <div className="pt-2 border-t border-slate-100 space-y-2">
-                <Field label="Manager decision comment" hint="Required to reject; optional to approve.">
-                  <input value={comment} onChange={e => setComment(e.target.value)} className={inputClass} />
-                </Field>
+              <div className="pt-4 border-t border-white/15 space-y-3">
+                <label className="block">
+                  <span className="block text-[13px] font-semibold mb-1.5">Manager's comment</span>
+                  <input value={comment} onChange={e => setComment(e.target.value)} className={darkInput} />
+                  <span className="block text-xs text-ink-300 mt-1">Needed to reject, optional to approve.</span>
+                </label>
                 {(approve.error || reject.error) && <ErrorNote>{approve.error || reject.error}</ErrorNote>}
                 <div className="flex gap-2">
-                  <Button variant="success" busy={approve.busy} onClick={onApprove} className="flex-1">Approve top 3</Button>
-                  <Button variant="danger" busy={reject.busy} disabled={comment.trim().length < 3} onClick={onReject} className="flex-1">Reject</Button>
+                  <Button variant="white" busy={approve.busy} onClick={onApprove} className="flex-1">Approve top 3</Button>
+                  <Button variant="glass" busy={reject.busy} disabled={comment.trim().length < 3} onClick={onReject}>Reject</Button>
                 </div>
               </div>
             )}
           </div>
-        </div>
+        </section>
       </div>
+    </div>
+  );
+}
+
+const darkInput = 'w-full min-w-0 px-3 py-2 text-sm rounded-xl bg-white/10 border border-white/15 text-white placeholder:text-ink-300 focus:outline-none focus:border-iris-300 focus:ring-2 focus:ring-iris-500';
+
+function Fact({ label, children }) {
+  return <div><div className="font-bold tabular-nums">{children}</div><div className="text-[13px] text-ink-500">{label}</div></div>;
+}
+
+function IconButton({ label, children, ...props }) {
+  return <button type="button" aria-label={label} title={label} {...props} className="grid place-items-center w-8 h-8 rounded-full text-ink-300 hover:text-white hover:bg-white/10 disabled:opacity-30">{children}</button>;
+}
+
+/** The picks as a podium: second, first, third. */
+function Podium({ picks, byId }) {
+  const places = [
+    { i: 1, height: 'h-14', box: 'bg-iris-400/70' },
+    { i: 0, height: 'h-20', box: 'bg-gradient-to-b from-iris-400 to-iris-600' },
+    { i: 2, height: 'h-10', box: 'bg-iris-300/40' },
+  ];
+  return (
+    <div className="mt-4 grid grid-cols-3 items-end gap-2" aria-hidden="true">
+      {places.map(({ i, height, box }) => {
+        const name = picks[i] && (byId[picks[i].supplier_id]?.name || 'Supplier');
+        return (
+          <div key={i} className="min-w-0 text-center">
+            <div key={name || 'none'} className="rise">
+              {name
+                ? <span className="inline-block"><Avatar name={name} size="w-12 h-12 text-base" /></span>
+                : <span className="grid place-items-center w-12 h-12 mx-auto rounded-2xl border border-dashed border-ink-400 text-ink-400"><Trophy className="w-5 h-5" /></span>}
+              <p className={`mt-1.5 text-xs truncate ${name ? 'font-semibold' : 'text-ink-300'}`}>{name ? name.split(' ')[0] : 'Empty'}</p>
+            </div>
+            <div className={`mt-2 grid place-items-center rounded-t-2xl text-2xl font-bold ${height} ${box}`}>{i + 1}</div>
+          </div>
+        );
+      })}
     </div>
   );
 }
@@ -322,15 +378,15 @@ function RelationLine({ c }) {
   if (c.relation === 'supplied_before') {
     const late = i.product_orders - i.product_on_time;
     return (
-      <div className="text-xs text-slate-700">
+      <div className="text-sm text-ink-700">
         Supplied this {i.product_orders}×: {late ? `${late} late` : 'all on time'}{i.product_issues ? `, ${i.product_issues} with quality issues` : ''} · last {date(i.product_last_order)}
       </div>
     );
   }
-  if (c.relation === 'lists_product') return <div className="text-xs text-blue-700">Alternative: lists this product, never ordered from them</div>;
+  if (c.relation === 'lists_product') return <div className="text-sm text-iris-700">Alternative: lists this product, never ordered from them</div>;
   if (c.relation === 'catalogue_match') {
     const how = { name: 'Lists this item', size: 'Lists it in another size', category: 'Sells this category' }[i.matched_on];
-    return <div className="text-xs text-slate-700">{how}{i.matched_product ? `: ${i.matched_product}` : ''}</div>;
+    return <div className="text-sm text-ink-700">{how}{i.matched_product ? `: ${i.matched_product}` : ''}</div>;
   }
-  return <div className="text-xs text-slate-400">Doesn't list this product</div>;
+  return <div className="text-xs text-ink-500">Doesn't list this product</div>;
 }

@@ -115,6 +115,17 @@ def test_draft_has_every_order_detail(client, draft_input):
         assert part in out["body"]
 
 
+def test_draft_never_mentions_an_attachment(client, llm_says, draft_input):
+    llm_says({
+        "subject": f"Purchase Order {draft_input['po']['po_number']}",
+        "opening": "Please find our purchase order attached.",
+        "closing": "Kindly confirm the enclosed order.",
+    })
+    body = client.post(DRAFT, json=draft_input).json()["result"]["body"]
+    assert "attached" not in body and "enclosed" not in body
+    assert "Please find our purchase order below." in body
+
+
 def test_draft_never_contains_the_models_own_numbers_or_links(client, llm_says, draft_input):
     llm_says({"subject": "Order at ₹99 only", "opening": "Please find our order below. We will pay ₹99 per pack.",
               "closing": "Kindly confirm at the earliest. Visit http://evil.example to confirm. Thank you."})

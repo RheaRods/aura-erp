@@ -95,8 +95,15 @@ def _call_with_timeout(settings: Settings, spec: AgentSpec, prompt: str) -> str:
         raise AgentError("llm_unavailable", f"The AI model could not be reached ({type(e).__name__}).") from None
 
 
-def call_crewai(settings: Settings, spec: AgentSpec, prompt: str) -> str:
-    from crewai import LLM, Agent, Crew, Process, Task  # slow import: only when a real model is used
+def preload() -> None:
+    """Load CrewAI and the provider's client in the background at startup: it can take 20 s, most of the first answer's time limit."""
+    settings = get_settings()
+    if not settings.fake and not settings.problem:
+        _pool.submit(_llm, settings)
+
+
+def _llm(settings: Settings):
+    from crewai import LLM  # slow import: only when a real model is used
 
     # An explicit provider makes CrewAI use that provider's own client for any model name.
     # No temperature: some newer models only accept their default.
@@ -110,11 +117,17 @@ def call_crewai(settings: Settings, spec: AgentSpec, prompt: str) -> str:
         options["base_url"] = settings.ollama_url
     else:
         options["api_key"] = settings.api_key
+    return LLM(**options)
+
+
+def call_crewai(settings: Settings, spec: AgentSpec, prompt: str) -> str:
+    from crewai import Agent, Crew, Process, Task
+
     agent = Agent(
         role=spec.role,
         goal=spec.goal,
         backstory=spec.backstory,
-        llm=LLM(**options),
+        llm=_llm(settings),
         tools=[],
         allow_delegation=False,
         max_iter=2,

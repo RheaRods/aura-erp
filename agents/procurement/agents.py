@@ -73,6 +73,7 @@ quantities, prices, total, delivery date, address), the Confirm/Decline note and
 - closing: 1 to 3 sentences: ask them to confirm price, quantity and delivery date, or to tell us soon if anything can't
   be met, and thank them.
 
+Nothing is attached: the order details are in the email itself, below your opening. Never say attached or enclosed.
 Don't write any price, quantity, date, phone number, link or email address, and don't promise payment terms.
 """
 

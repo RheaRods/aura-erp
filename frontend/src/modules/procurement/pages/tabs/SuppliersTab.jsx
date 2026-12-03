@@ -1,14 +1,11 @@
 import React, { useEffect, useState } from 'react';
-import { Building2, Search, ChevronLeft, ChevronRight, RefreshCw, Check, CloudOff } from 'lucide-react';
+import { Building2, Search, ChevronLeft, ChevronRight, RefreshCw, MapPin, Star, Handshake } from 'lucide-react';
 import useSuppliers from '../../hooks/useSuppliers';
-import EmptyTab from '../../components/EmptyTab';
+import { Button, LoadState, StatusBadge } from '../../components/ui';
+import { Avatar, PageHead } from '../../components/board';
 import SupplierDrawer from '../../components/SupplierDrawer';
 
-const PER_PAGE = 25;
-const SOURCE_STYLES = {
-  existing: 'bg-slate-100 text-slate-700',
-  discovered: 'bg-sky-50 text-sky-700',
-};
+const PER_PAGE = 24;
 
 /** Read-only list of distributors from the `suppliers` table (via Laravel). */
 export default function SuppliersTab() {
@@ -31,136 +28,81 @@ export default function SuppliersTab() {
   const lastPage = meta?.last_page ?? 1;
 
   return (
-    <div className="bg-white border border-slate-200 rounded-lg">
-      <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-3 border-b border-slate-200">
-        <div>
-          <h2 className="text-sm font-semibold text-slate-900">Suppliers</h2>
-          <p className="text-xs text-slate-500">Read-only, from the shared suppliers list.</p>
-        </div>
-        <div className="flex items-center gap-2">
-          <label className="relative">
-            <span className="sr-only">Search suppliers</span>
-            <Search className="w-4 h-4 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2" />
-            <input
-              value={searchInput}
-              onChange={e => setSearchInput(e.target.value)}
-              placeholder="Search name or city"
-              className="pl-8 pr-3 py-1.5 text-sm border border-slate-300 rounded-lg w-56 focus:outline-none focus:ring-2 focus:ring-blue-500"
-            />
-          </label>
-          <button
-            type="button"
-            onClick={reload}
-            className="p-2 rounded-lg border border-slate-200 text-slate-500 hover:text-slate-800"
-            title="Reload"
-          >
-            <RefreshCw className={`w-4 h-4 ${loading ? 'animate-spin' : ''}`} />
-          </button>
-        </div>
+    <>
+      <PageHead
+        title="Suppliers"
+        subtitle="Everyone the store can buy from. Tap one to see how well they deliver."
+        actions={
+          <>
+            <label className="relative">
+              <span className="sr-only">Search suppliers</span>
+              <Search className="w-4 h-4 text-ink-500 absolute left-4 top-1/2 -translate-y-1/2" />
+              <input
+                value={searchInput}
+                onChange={e => setSearchInput(e.target.value)}
+                placeholder="Search name or city"
+                className="w-64 pl-11 pr-4 py-3 text-sm rounded-full bg-white border border-transparent placeholder:text-ink-500 focus:outline-none focus:border-iris-500 focus:ring-4 focus:ring-iris-100"
+              />
+            </label>
+            <Button onClick={reload} aria-label="Reload" title="Reload" className="w-11 h-11 !p-0"><RefreshCw className={`w-4 h-4 ${loading ? 'animate-spin' : ''}`} /></Button>
+          </>
+        }
+      />
+
+      <div className={rows.length ? '' : 'bg-white rounded-[26px]'}>
+        <LoadState
+          loading={loading}
+          error={error && `Couldn't load suppliers: ${error}`}
+          offline={offline}
+          empty={rows.length === 0}
+          emptyTitle={search ? 'No suppliers match your search' : 'No suppliers yet'}
+          emptyText={search ? 'Try a different name or city.' : 'The shared suppliers list is empty. Distributors appear here once they are added in the Vendor Discovery module.'}
+        >
+          <ul className={`rise grid sm:grid-cols-2 xl:grid-cols-3 gap-3 ${loading ? 'opacity-50' : ''}`}>
+            {rows.map(s => (
+              <li key={s.supplier_id}>
+                <button
+                  type="button"
+                  onClick={() => setOpenId(s.supplier_id)}
+                  className="group w-full h-full flex flex-col text-left rounded-[26px] bg-white p-5 border border-transparent hover:border-iris-300 transition-colors"
+                >
+                  <span className="flex items-start gap-3">
+                    <Avatar name={s.name} size="w-12 h-12 text-base" />
+                    <span className="flex-1 min-w-0">
+                      <span className="block text-[17px] leading-snug font-bold text-ink-900 group-hover:text-iris-700">{s.name}</span>
+                      <span className="flex items-center gap-1 text-sm text-ink-500"><MapPin className="w-3.5 h-3.5" />{s.city || 'No city'}</span>
+                    </span>
+                    {s.rating != null && (
+                      <span className="inline-flex items-center gap-1 rounded-full bg-amber-100 px-2.5 py-1 text-sm font-bold text-amber-900 tabular-nums" title="Rating out of 5">
+                        <Star className="w-3.5 h-3.5 fill-amber-500 text-amber-500" />{Number(s.rating).toFixed(1)}
+                      </span>
+                    )}
+                  </span>
+                  <span className="mt-auto pt-4 flex flex-wrap items-center gap-2">
+                    {s.is_previous_supplier
+                      ? <span className="inline-flex items-center gap-1.5 text-sm font-semibold text-emerald-800"><Handshake className="w-4 h-4" /> Bought from before</span>
+                      : <span className="text-sm text-ink-500">Never ordered from</span>}
+                    <span className="ml-auto"><StatusBadge tone={s.source === 'discovered' ? 'violet' : 'slate'} label={s.source} /></span>
+                  </span>
+                </button>
+              </li>
+            ))}
+          </ul>
+        </LoadState>
       </div>
 
-      {offline ? (
-        <div className="p-4">
-          <EmptyTab
-            icon={CloudOff}
-            title="Supplier data isn't available here yet"
-            description="This list comes from the procurement backend, which isn't connected to this site yet. It shows live suppliers when the app runs with the backend."
-          />
-        </div>
-      ) : error ? (
-        <div className="m-4 text-sm text-rose-700 bg-rose-50 border border-rose-200 rounded-lg px-4 py-3">
-          Couldn't load suppliers: {error}
-        </div>
-      ) : !loading && rows.length === 0 ? (
-        <div className="p-4">
-          <EmptyTab
-            icon={Building2}
-            title={search ? 'No suppliers match your search' : 'No suppliers yet'}
-            description={
-              search
-                ? 'Try a different name or city.'
-                : 'The shared suppliers list is empty. Distributors appear here once they are added in the Vendor Discovery module.'
-            }
-          />
-        </div>
-      ) : (
-        <div className="overflow-x-auto">
-          <table className="w-full text-sm">
-            <thead>
-              <tr className="text-left text-xs text-slate-500 border-b border-slate-200">
-                <th className="px-4 py-2.5 font-medium">Name</th>
-                <th className="px-4 py-2.5 font-medium">City</th>
-                <th className="px-4 py-2.5 font-medium text-right">Rating</th>
-                <th className="px-4 py-2.5 font-medium">Source</th>
-                <th className="px-4 py-2.5 font-medium">Previous supplier</th>
-              </tr>
-            </thead>
-            <tbody className={loading ? 'opacity-50' : ''}>
-              {rows.map(s => (
-                <tr
-                  key={s.supplier_id}
-                  onClick={() => setOpenId(s.supplier_id)}
-                  className="border-b border-slate-100 last:border-0 cursor-pointer hover:bg-slate-50"
-                >
-                  <td className="px-4 py-2.5 font-medium text-slate-900">{s.name}</td>
-                  <td className="px-4 py-2.5 text-slate-600">{s.city || '—'}</td>
-                  <td className="px-4 py-2.5 text-right tabular-nums text-slate-700">
-                    {s.rating == null ? '—' : Number(s.rating).toFixed(1)}
-                  </td>
-                  <td className="px-4 py-2.5">
-                    <span className={`text-xs font-medium px-2 py-0.5 rounded-full capitalize ${SOURCE_STYLES[s.source] || 'bg-slate-100 text-slate-700'}`}>
-                      {s.source}
-                    </span>
-                  </td>
-                  <td className="px-4 py-2.5 text-slate-600">
-                    {s.is_previous_supplier ? (
-                      <span className="inline-flex items-center gap-1 text-emerald-700">
-                        <Check className="w-4 h-4" /> Yes
-                      </span>
-                    ) : (
-                      'No'
-                    )}
-                  </td>
-                </tr>
-              ))}
-              {loading && rows.length === 0 && (
-                <tr>
-                  <td colSpan={5} className="px-4 py-8 text-center text-slate-400">Loading suppliers…</td>
-                </tr>
-              )}
-            </tbody>
-          </table>
-        </div>
-      )}
-
       {total > 0 && (
-        <div className="flex items-center justify-between px-4 py-2.5 border-t border-slate-200 text-xs text-slate-500">
-          <span>
-            {total} supplier{total === 1 ? '' : 's'} · page {meta.current_page} of {lastPage}
-          </span>
-          <div className="flex gap-1">
-            <button
-              type="button"
-              disabled={page <= 1 || loading}
-              onClick={() => setPage(p => p - 1)}
-              className="p-1.5 rounded border border-slate-200 disabled:opacity-40"
-              aria-label="Previous page"
-            >
-              <ChevronLeft className="w-4 h-4" />
-            </button>
-            <button
-              type="button"
-              disabled={page >= lastPage || loading}
-              onClick={() => setPage(p => p + 1)}
-              className="p-1.5 rounded border border-slate-200 disabled:opacity-40"
-              aria-label="Next page"
-            >
-              <ChevronRight className="w-4 h-4" />
-            </button>
-          </div>
+        <div className="flex items-center justify-between mt-4 px-2 text-sm text-ink-500">
+          <span className="inline-flex items-center gap-2"><Building2 className="w-4 h-4" />{total} supplier{total === 1 ? '' : 's'} · page {meta.current_page} of {lastPage}</span>
+          {lastPage > 1 && (
+            <span className="flex gap-1.5">
+              <Button disabled={page <= 1 || loading} onClick={() => setPage(p => p - 1)} aria-label="Previous page"><ChevronLeft className="w-4 h-4" /></Button>
+              <Button disabled={page >= lastPage || loading} onClick={() => setPage(p => p + 1)} aria-label="Next page"><ChevronRight className="w-4 h-4" /></Button>
+            </span>
+          )}
         </div>
       )}
       <SupplierDrawer supplierId={openId} onClose={() => setOpenId(null)} />
-    </div>
+    </>
   );
 }

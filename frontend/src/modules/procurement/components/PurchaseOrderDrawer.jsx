@@ -32,7 +32,7 @@ export default function PurchaseOrderDrawer({ poId, onClose, onChanged, onOpenPo
       subtitle={po && <span className="inline-flex gap-1.5"><StatusBadge status={po.status} /><StatusBadge status={po.request?.priority} /></span>}
     >
       {detail.error && <ErrorNote>{detail.error}</ErrorNote>}
-      {detail.loading && !po && <p className="text-sm text-slate-400">Loading…</p>}
+      {detail.loading && !po && <p className="text-sm text-ink-500">Loading…</p>}
       {po && (
         <>
           <Section title="Order">
@@ -64,10 +64,10 @@ function LinesView({ po }) {
   return (
     <Section title="Lines">
       <table className="w-full text-sm">
-        <thead><tr className="text-left text-xs text-slate-500"><th className="py-1">Item</th><th className="py-1 text-right">Qty</th><th className="py-1 text-right">Unit price</th><th className="py-1 text-right">Total</th><th className="py-1 text-right">Received</th></tr></thead>
+        <thead><tr className="text-left text-xs text-ink-500"><th className="py-1">Item</th><th className="py-1 text-right">Qty</th><th className="py-1 text-right">Unit price</th><th className="py-1 text-right">Total</th><th className="py-1 text-right">Received</th></tr></thead>
         <tbody>
           {po.lines.map(l => (
-            <tr key={l.id} className="border-t border-slate-100">
+            <tr key={l.id} className="border-t border-ink-100">
               <td className="py-1.5">{l.item_description}</td>
               <td className="py-1.5 text-right tabular-nums">{num(l.quantity)}</td>
               <td className="py-1.5 text-right tabular-nums">{inr(l.unit_price)}</td>
@@ -107,7 +107,7 @@ function LinesEditor({ po, onSaved }) {
       <div className="space-y-2">
         {lines.map((l, i) => (
           <div key={l.id} className="grid grid-cols-6 gap-2 items-end">
-            <div className="col-span-2 text-sm text-slate-900 pb-2">{l.item}</div>
+            <div className="col-span-2 text-sm text-ink-900 pb-2">{l.item}</div>
             <Field label="Qty" error={save.fieldErrors[`lines.${i}.quantity`]}>
               <input type="number" min="0" step="any" value={l.quantity} onChange={e => setLines(ls => ls.map((x, j) => (j === i ? { ...x, quantity: e.target.value } : x)))} className={inputClass} />
             </Field>
@@ -163,8 +163,8 @@ function PoActions({ po, mail, emailDraft, onDone, onOpenPo }) {
     return (
       <>
         <Section title="Waiting for the supplier's reply">
-          {openAttempt ? <Countdown deadline={openAttempt.deadline_at} /> : <p className="text-sm text-slate-500">No open dispatch attempt.</p>}
-          <p className="text-xs text-slate-500 mt-1">
+          {openAttempt ? <Countdown deadline={openAttempt.deadline_at} /> : <p className="text-sm text-ink-500">No open dispatch attempt.</p>}
+          <p className="text-xs text-ink-500 mt-1">
             {mail?.automation && mail.emailed_attempt_ids.includes(openAttempt?.id)
               ? `${openAttempt.reminder_sent_at ? `Reminder sent ${dateTime(openAttempt.reminder_sent_at)}.` : 'The supplier gets a reminder halfway.'} With no reply by the deadline, the next supplier is tried automatically.`
               : 'Nothing happens automatically at the deadline. If they don\'t answer, mark it as timed out.'}
@@ -237,7 +237,7 @@ function SendSection({ po, mail, saved, onDone }) {
 
   return (
     <Section title="Send to supplier">
-      <p className="text-sm text-slate-600 mb-3">
+      <p className="text-sm text-ink-600 mb-3">
         Email the PO to {po.supplier?.name || 'the supplier'} from here, or send it yourself (phone, WhatsApp) and mark it as sent.
         The reply clock starts then: <b>{REPLY_HOURS[po.request?.priority] ?? REPLY_HOURS.medium} business hours</b> (9 AM–8 PM) for a {(PRIORITY_LABELS[po.request?.priority] || 'Normal').toLowerCase()}-priority request.
       </p>
@@ -295,9 +295,9 @@ function DispatchHistory({ po }) {
               {r.counter_price != null && ` · counter ${inr(r.counter_price)}/unit`}
               {r.counter_qty != null && ` · can supply ${num(r.counter_qty)}`}
               {r.new_delivery_date && ` · delivery on ${date(r.new_delivery_date)}`}
-              {r.raw_text && <span className="text-slate-500"> · “{r.raw_text}”</span>}
+              {r.raw_text && <span className="text-ink-500"> · “{r.raw_text}”</span>}
             </span>
-            <span className="text-slate-400 whitespace-nowrap">{dateTime(r.received_at)}</span>
+            <span className="text-ink-500 whitespace-nowrap">{dateTime(r.received_at)}</span>
           </li>
         ))}
       </ul>
@@ -358,7 +358,7 @@ function ReplyActions({ po, onDone, onOpenPo }) {
 
   const orderedQty = po.lines.reduce((s, l) => s + Number(l.quantity), 0);
   return (
-    <div className="mt-4 space-y-3 border-t border-slate-100 pt-4">
+    <div className="mt-4 space-y-3 border-t border-ink-100 pt-4">
       <Field label="Their message or your notes" error={record.fieldErrors.notes}>
         {/* a reading belongs to the exact text it was made from */}
         <textarea rows={4} maxLength={4000} value={form.notes} onChange={e => { set('notes')(e); setReading(null); }} placeholder="Paste the supplier's message, or note what they said" className={inputClass} />
@@ -407,7 +407,7 @@ function ReplyActions({ po, onDone, onOpenPo }) {
         <Button variant="primary" busy={record.busy} disabled={!form.intent} onClick={submit}>Record reply</Button>
         <Button variant="danger" busy={timeout.busy} onClick={async () => finish(await timeout.run())}>Mark as timed out</Button>
       </div>
-      <p className="text-xs text-slate-400">Declined or timed out → the next supplier in the approved top 3 gets a new PO.</p>
+      <p className="text-xs text-ink-500">Declined or timed out → the next supplier in the approved top 3 gets a new PO.</p>
     </div>
   );
 }
@@ -418,7 +418,7 @@ function CounterDecision({ response, po, onDone }) {
   const { newTotal } = offerOf(response, po.lines[0]);
 
   return (
-    <div className="mt-4 space-y-3 border-t border-slate-100 pt-4">
+    <div className="mt-4 space-y-3 border-t border-ink-100 pt-4">
       <Notice>
         {response.counter_price != null && <>The supplier offered <b>{inr(response.counter_price)}</b> per unit instead of {inr(po.lines[0]?.unit_price)}. </>}
         {response.counter_qty != null && <>The supplier can supply only <b>{num(response.counter_qty)}</b> of {num(po.lines[0]?.quantity)}. </>}

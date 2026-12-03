@@ -1,68 +1,142 @@
 import React, { useState } from 'react';
-import { Plus } from 'lucide-react';
+import { Plus, PackageSearch, CalendarDays, Flame, Sparkles } from 'lucide-react';
 import procurementApi from '../../api/procurementApi';
 import { useApi } from '../../hooks/useApi';
-import { Card, Button, Table, StatusBadge, LoadState, inputClass } from '../../components/ui';
+import { useStatusList } from '../../hooks/useStatusList';
+import { Card, Button, StatusBadge, LoadState } from '../../components/ui';
+import { Avatar, Bars, Board, FilterPills, Journey, PageHead, PanelButton, PanelFoot, PanelHead, Shelf, Split, StatCard, StatRow, Tiles } from '../../components/board';
 import RequestDrawer from '../../components/RequestDrawer';
 import CreateRequestDrawer from '../../components/CreateRequestDrawer';
-import { date, num } from '../../utils/format';
+import { daysUntil, dueText, num, shortDate } from '../../utils/format';
 
 const STATUSES = ['', 'pending', 'approved', 'fulfilled', 'rejected', 'draft'];
+const OPEN = ['draft', 'pending', 'approved'];
+const STEPS = ['Requested', 'Pick suppliers', 'Order', 'In store'];
+const STEP_AT = { draft: 0, pending: 1, approved: 2, fulfilled: 3 };
+const NEXT = {
+  draft: 'This request is still a draft.',
+  pending: 'Next: pick the top 3 suppliers.',
+  approved: 'Suppliers are approved. The order is on its way through.',
+  fulfilled: 'Done. The goods have arrived.',
+  rejected: 'This request was rejected.',
+};
 
-/** Requests: list with status filter → row opens a detail drawer; "New request" opens the form. */
-export default function RequestsTab() {
+const nameOf = r => r.product?.product_name || r.product_name || r.title;
+const unitOf = r => r.product?.unit_of_measure || r.unit_of_measure || '';
+
+/** Requests: number cards, then the board with a status filter; "New request" opens the form. */
+export default function RequestsTab({ goTo }) {
   const [status, setStatus] = useState('');
   const [openId, setOpenId] = useState(null);
   const [creating, setCreating] = useState(false);
   const [prefill, setPrefill] = useState(null); // forecast row being turned into a request
 
-  const list = useApi(opts => procurementApi.listRequests({ status: status || undefined, per_page: 50 }, opts), [status], { live: true });
-  const rows = list.data?.data ?? [];
+  const { list, rows, allRows, scope, count, reload } = useStatusList(
+    (s, opts) => procurementApi.listRequests({ status: s || undefined, per_page: 50 }, opts),
+    status,
+  );
   const forecast = useApi(opts => procurementApi.listForecastItems(opts), []);
+  const ideas = forecast.data?.data ?? [];
   const openForm = row => {
     setPrefill(row);
     setCreating(true);
   };
 
-  const columns = [
-    { key: 'no', label: 'Request', render: r => <span className="font-medium text-slate-900">{r.request_number}</span> },
-    { key: 'product', label: 'Product', render: r => r.product?.product_name || r.product_name || r.title },
-    { key: 'type', label: 'Type', render: r => <TypeBadge type={r.request_type} /> },
-    { key: 'qty', label: 'Qty', align: 'right', render: r => `${num(r.quantity)} ${r.product?.unit_of_measure || r.unit_of_measure || ''}` },
-    { key: 'priority', label: 'Priority', render: r => <StatusBadge status={r.priority} /> },
-    { key: 'needed', label: 'Needed by', render: r => date(r.required_date) },
-    { key: 'status', label: 'Status', render: r => <StatusBadge status={r.status} /> },
-  ];
+  const open = allRows.filter(r => OPEN.includes(r.status));
+  const pending = allRows.filter(r => r.status === 'pending').length;
+  const late = open.filter(r => daysUntil(r.required_date) < 0).length;
+  const week = Array.from({ length: 7 }, (_, i) => {
+    const day = new Date();
+    day.setDate(day.getDate() + i);
+    const value = open.filter(r => r.required_date && daysUntil(r.required_date) === i).length;
+    return { label: day.toLocaleDateString('en-IN', { weekday: 'short' }).slice(0, 2), value, title: `${shortDate(day)}: ${value} needed` };
+  });
+  const by = (...p) => open.filter(r => p.includes(r.priority)).length;
+  const ready = Boolean(list.data);
 
   return (
     <>
-      <div className="space-y-5">
-        <Card
-          title="Requests"
-          subtitle="Reorders and new items waiting for suppliers, approval or delivery."
-          actions={
-            <>
-              <select value={status} onChange={e => setStatus(e.target.value)} className={`${inputClass} w-40`} aria-label="Filter by status">
-                {STATUSES.map(s => <option key={s} value={s}>{s ? s[0].toUpperCase() + s.slice(1) : 'All statuses'}</option>)}
-              </select>
-              <Button variant="primary" onClick={() => openForm(null)}><Plus className="w-4 h-4" /> New request</Button>
-            </>
-          }
-        >
-          <LoadState
-            loading={list.loading}
-            error={list.error}
-            offline={list.offline}
-            empty={rows.length === 0}
-            emptyTitle={status ? `No ${status} requests` : 'No requests yet'}
-            emptyText="Create a request to top up a product, or to bring in a new one."
-          >
-            <Table columns={columns} rows={rows} rowKey={r => r.id} onRowClick={r => setOpenId(r.id)} dim={list.loading} />
-          </LoadState>
-        </Card>
+      <PageHead
+        title="Requests"
+        subtitle="What the store needs, and how far each one has come."
+        actions={<Button variant="primary" onClick={() => openForm(null)} className="px-5 py-3"><Plus className="w-4 h-4" /> New request</Button>}
+      />
 
-        <ForecastList forecast={forecast} onCreate={openForm} />
-      </div>
+      <StatRow>
+        <StatCard label="Waiting for suppliers" icon={PackageSearch} tone="amber" value={ready ? pending : '–'} unit={pending === 1 ? 'request' : 'requests'} note={scope || (pending ? 'Gaps on the shelf to fill' : 'Every shelf is taken care of')}>
+          <Shelf waiting={pending} />
+        </StatCard>
+        <StatCard label="Needed this week" icon={CalendarDays} value={ready ? week.reduce((s, d) => s + d.value, 0) : '–'} unit="open" note={late ? `${late} more past the date` : scope || 'None past the date'}>
+          <Bars items={week} />
+        </StatCard>
+        <StatCard label="Urgent and high" icon={Flame} tone="red" value={ready ? by('urgent', 'high') : '–'} unit={`of ${open.length} open`} note={scope}>
+          <Split
+            parts={[
+              { label: 'Urgent', value: by('urgent'), className: 'bg-rose-500' },
+              { label: 'High', value: by('high'), className: 'bg-amber-400' },
+              { label: 'Other', value: open.length - by('urgent', 'high'), className: 'bg-iris-300' },
+            ]}
+          />
+        </StatCard>
+        <StatCard label="Ideas from forecasting" icon={Sparkles} value={forecast.data ? ideas.length : '–'} unit={ideas.length === 1 ? 'idea' : 'ideas'} note={ideas.length ? 'Turn one into a request' : 'Nothing new right now'}>
+          <div className="flex items-end gap-2 px-5">
+            {ideas.slice(0, 3).map((f, i) => (
+              <button
+                key={f.key}
+                type="button"
+                onClick={() => openForm(f)}
+                title={f.product_name}
+                className={`flex-1 min-w-0 text-left rounded-t-2xl px-3 pt-2.5 pb-3 text-xs font-semibold transition-transform hover:-translate-y-1 ${i === 0 ? 'bg-gradient-to-b from-iris-600 to-iris-500 text-white h-[4.5rem]' : 'bg-ink-100 text-ink-700 h-14'}`}
+              >
+                <span className="block truncate">{f.product_name || 'Idea'}</span>
+                <span className="block font-medium">{num(f.quantity)} {f.unit_of_measure || ''}</span>
+              </button>
+            ))}
+          </div>
+        </StatCard>
+      </StatRow>
+
+      <Board
+        title="All requests"
+        filters={<FilterPills label="Filter by status" value={status} onChange={setStatus} options={STATUSES.map(s => ({ value: s, label: s || 'All', count: count(s) }))} />}
+        list={list}
+        rows={rows}
+        rowKey={r => r.id}
+        onOpen={r => setOpenId(r.id)}
+        emptyTitle={status ? `No ${status} requests` : 'No requests yet'}
+        emptyText="Create a request to top up a product, or to bring in a new one."
+        row={r => ({
+          name: nameOf(r),
+          sub: `${r.request_number} · needed ${dueText(r.required_date)}`,
+          value: `${num(r.quantity)} ${unitOf(r)}`,
+          badge: <StatusBadge dark status={r.status} />,
+        })}
+        detail={r => (
+          <>
+            <PanelHead
+              over={<span className="font-semibold">{r.request_number}</span>}
+              badges={<><StatusBadge dark status={r.status} /><TypeBadge dark type={r.request_type} /></>}
+              title={nameOf(r)}
+            />
+            <Tiles
+              items={[
+                ['Quantity', `${num(r.quantity)} ${unitOf(r)}`],
+                ['Priority', r.priority],
+                [`Needed ${dueText(r.required_date)}`, shortDate(r.required_date)],
+                ['Where', r.location || 'Store'],
+              ]}
+            />
+            {r.status !== 'rejected' && <Journey steps={STEPS} at={STEP_AT[r.status] ?? 0} done={r.status === 'fulfilled'} />}
+            {r.reason && <p className="mt-5 text-[15px] text-white/90 line-clamp-2">“{r.reason}”</p>}
+            <PanelFoot text={NEXT[r.status]}>
+              <PanelButton ghost={r.status === 'pending'} onClick={() => setOpenId(r.id)}>See details</PanelButton>
+              {r.status === 'pending' && <PanelButton onClick={() => goTo('ranking', r.id)}>Pick suppliers</PanelButton>}
+            </PanelFoot>
+          </>
+        )}
+      />
+
+      <div className="mt-5"><ForecastList forecast={forecast} rows={ideas} onCreate={openForm} /></div>
 
       <RequestDrawer requestId={openId} onClose={() => setOpenId(null)} />
       <CreateRequestDrawer
@@ -71,7 +145,7 @@ export default function RequestsTab() {
         onClose={() => setCreating(false)}
         onCreated={created => {
           setCreating(false);
-          list.reload();
+          reload();
           forecast.reload();
           setOpenId(created.request.id);
         }}
@@ -80,21 +154,12 @@ export default function RequestsTab() {
   );
 }
 
-function TypeBadge({ type }) {
-  return type === 'new_item' ? <StatusBadge tone="violet" label="new item" /> : <StatusBadge tone="slate" label="reorder" />;
+function TypeBadge({ type, dark }) {
+  return type === 'new_item' ? <StatusBadge dark={dark} tone="violet" label="new item" /> : <StatusBadge dark={dark} tone="slate" label="reorder" />;
 }
 
 /** Forecast rows that haven't become a request yet. "Create request" opens the form pre-filled. */
-function ForecastList({ forecast, onCreate }) {
-  const rows = forecast.data?.data ?? [];
-  const columns = [
-    { key: 'product', label: 'Product', render: f => <span className="font-medium text-slate-900">{f.product_name || '—'}</span> },
-    { key: 'type', label: 'Type', render: f => <TypeBadge type={f.request_type} /> },
-    { key: 'qty', label: 'Suggested qty', align: 'right', render: f => `${num(f.quantity)} ${f.unit_of_measure || ''}` },
-    { key: 'priority', label: 'Priority', render: f => <StatusBadge status={f.priority} /> },
-    { key: 'reason', label: 'Why', render: f => <span className="text-slate-600">{f.reason || '—'}</span> },
-    { key: 'action', label: '', align: 'right', render: f => <Button onClick={() => onCreate(f)}>Create request</Button> },
-  ];
+function ForecastList({ forecast, rows, onCreate }) {
   return (
     <Card title="From forecasting" subtitle="Suggestions from the forecasting module that aren't requests yet.">
       <LoadState
@@ -105,7 +170,24 @@ function ForecastList({ forecast, onCreate }) {
         emptyTitle="No new suggestions"
         emptyText="Reorder recommendations and new-item ideas show up here once the forecasting module produces them."
       >
-        <Table columns={columns} rows={rows} rowKey={f => f.key} dim={forecast.loading} />
+        <ul className={`grid md:grid-cols-2 xl:grid-cols-3 gap-3 p-5 pt-2 ${forecast.loading ? 'opacity-50' : ''}`}>
+          {rows.map(f => (
+            <li key={f.key} className="flex flex-col rounded-3xl bg-ink-50 p-4">
+              <div className="flex items-center gap-3">
+                <Avatar name={f.product_name} />
+                <div className="min-w-0">
+                  <p className="font-bold text-ink-900 truncate">{f.product_name || '—'}</p>
+                  <p className="text-sm text-ink-500">Suggested: {num(f.quantity)} {f.unit_of_measure || ''}</p>
+                </div>
+              </div>
+              <p className="my-3 text-sm text-ink-600">{f.reason || 'No reason given.'}</p>
+              <div className="mt-auto flex flex-wrap items-center justify-between gap-2">
+                <span className="flex gap-1.5"><TypeBadge type={f.request_type} /><StatusBadge status={f.priority} /></span>
+                <Button onClick={() => onCreate(f)}>Create request</Button>
+              </div>
+            </li>
+          ))}
+        </ul>
       </LoadState>
     </Card>
   );

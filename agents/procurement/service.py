@@ -119,6 +119,10 @@ def _day(d: date) -> str:
     return f"{d.day} {d:%B %Y}"
 
 
+# The order is in the email itself, so a supplier must not be sent looking for a file.
+ATTACHMENT = re.compile(r"\b(attach|enclos)", re.IGNORECASE)
+
+
 def draft_po_email(data: DraftInput) -> tuple[EmailDraft, int]:
     """The agent writes the words. Everything with a number in it is filled in here."""
     prose = run_agent(agents.EMAIL, agents.DRAFT_TASK, data.model_dump(mode="json"), EmailProse, fake.email_prose)
@@ -129,6 +133,10 @@ def draft_po_email(data: DraftInput) -> tuple[EmailDraft, int]:
     closing, b = ground(prose.closing, allowed)
     if not opening or not closing:
         raise _invalid("The AI draft contained details that aren't in the purchase order.")
+    if ATTACHMENT.search(opening):
+        opening, a = "Please find our purchase order below.", a + 1
+    if ATTACHMENT.search(closing):
+        closing, b = "Please confirm the price, quantity and delivery date. Thank you.", b + 1
     subject = " ".join(prose.subject.split())
     if not numbers_in(subject) <= allowed or CONTACT.search(subject) or po.po_number not in subject:
         subject, b = f"Purchase Order {po.po_number}", b + 1
