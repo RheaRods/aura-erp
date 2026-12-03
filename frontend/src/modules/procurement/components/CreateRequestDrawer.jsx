@@ -21,6 +21,7 @@ const fromForecast = f => ({
   product_id: f.product_id ?? '',
   product_name: f.request_type === 'new_item' ? f.product_name || '' : '',
   category: f.category || '',
+  unit_of_measure: f.unit_of_measure || '',
   quantity: f.quantity ?? '',
   priority: f.priority,
   reason: f.reason || '',
@@ -50,7 +51,10 @@ export default function CreateRequestDrawer({ open, prefill, onClose, onCreated 
   const categories = useMemo(() => [...new Set(productList.map(p => p.category).filter(Boolean))].sort(), [productList]);
   const selected = useMemo(() => productList.find(p => String(p.product_id) === String(form.product_id)), [productList, form.product_id]);
   const unit = isNew ? form.unit_of_measure : selected?.unit_of_measure;
-  const set = key => e => setForm(f => ({ ...f, [key]: e.target.value }));
+  const set = key => e => {
+    setForm(f => ({ ...f, [key]: e.target.value }));
+    save.clearField(key);
+  };
   const err = key => save.fieldErrors[key];
 
   const submit = async e => {

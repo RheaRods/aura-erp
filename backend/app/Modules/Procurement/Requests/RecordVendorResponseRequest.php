@@ -18,11 +18,11 @@ class RecordVendorResponseRequest extends FormRequest
     {
         return [
             'intent' => ['required', Rule::in(VendorResponse::INTENTS)],
-            'channel' => ['nullable', Rule::in(VendorResponse::CHANNELS)],
+            'channel' => ['nullable', Rule::in(['email', 'manual'])], // 'button' is only the supplier's own click
             // Another date is an offer a manager decides on: 'counter' (with or without a price) or 'partial'.
             'new_delivery_date' => ['prohibited_unless:intent,counter,partial', 'nullable', 'date_format:Y-m-d', 'after_or_equal:today'],
             'ai_classification_id' => ['nullable', 'uuid'],
-            'notes' => ['nullable', 'string', 'max:4000'],
+            'notes' => ['required_if:intent,confirm,decline', 'nullable', 'string', 'min:3', 'max:4000'],
             'counter_price' => [Rule::requiredIf(fn () => $this->input('intent') === 'counter' && ! $this->filled('new_delivery_date')), 'nullable', 'numeric', 'gt:0', 'max:10000000'],
             'counter_qty' => ['required_if:intent,partial', 'nullable', 'numeric', 'gt:0', 'max:1000000'],
         ];
@@ -31,6 +31,7 @@ class RecordVendorResponseRequest extends FormRequest
     public function messages(): array
     {
         return [
+            'notes.required_if' => 'Paste their message, or write what they said and how (phone, WhatsApp…).',
             'counter_price.required' => 'Enter their price, their delivery date, or both.',
             'new_delivery_date.prohibited_unless' => 'For another delivery date, choose "Counter-offer" or "Partial".',
         ];

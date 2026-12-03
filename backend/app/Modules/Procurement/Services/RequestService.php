@@ -75,7 +75,7 @@ class RequestService
 
         $newItem = $data['request_type'] === 'new_item';
         $item = $newItem ? $this->newItemFields($data) : $this->reorderFields($data);
-        $sourceColumn = $newItem ? 'source_opportunity_id' : 'source_recommendation_id';
+        $sourceColumn = isset($data['source_opportunity_id']) ? 'source_opportunity_id' : 'source_recommendation_id';
         $sourceId = $data[$sourceColumn] ?? null;
 
         return DB::transaction(function () use ($data, $item, $sourceColumn, $sourceId) {

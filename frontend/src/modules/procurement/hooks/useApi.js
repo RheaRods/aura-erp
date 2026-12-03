@@ -103,5 +103,7 @@ export function useMutation(action) {
   );
 
   const reset = useCallback(() => setState({ busy: false, error: null, fieldErrors: {} }), []);
-  return { ...state, run, reset };
+  /** The field was changed, so its message no longer applies. */
+  const clearField = useCallback(key => setState(s => (s.fieldErrors[key] ? { ...s, fieldErrors: { ...s.fieldErrors, [key]: undefined } } : s)), []);
+  return { ...state, run, reset, clearField };
 }

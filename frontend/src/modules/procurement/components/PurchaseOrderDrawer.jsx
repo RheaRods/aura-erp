@@ -169,7 +169,7 @@ function PoActions({ po, mail, emailDraft, onDone, onOpenPo }) {
               ? `${openAttempt.reminder_sent_at ? `Reminder sent ${dateTime(openAttempt.reminder_sent_at)}.` : 'The supplier gets a reminder halfway.'} With no reply by the deadline, the next supplier is tried automatically.`
               : 'Nothing happens automatically at the deadline. If they don\'t answer, mark it as timed out.'}
           </p>
-          <ReplyActions po={po} onDone={onDone} onOpenPo={onOpenPo} />
+          <ReplyActions po={po} mail={mail} deadline={openAttempt?.deadline_at} onDone={onDone} onOpenPo={onOpenPo} />
         </Section>
         {history}
       </>
@@ -177,7 +177,7 @@ function PoActions({ po, mail, emailDraft, onDone, onOpenPo }) {
   }
 
   if (po.status === 'confirmed') {
-    return <><Section title="Next"><Notice tone="green">Confirmed by the supplier. Track delivery in <b>Deliveries &amp; Receipts</b>.</Notice></Section>{history}</>;
+    return <><ConfirmedSection po={po} onDone={onDone} />{history}</>;
   }
 
   if (po.status === 'pending_approval') {
@@ -274,6 +274,51 @@ function SendSection({ po, mail, saved, onDone }) {
   );
 }
 
+/** Was the yes or no that staff typed in true? */
+const CHECKS = {
+  waiting: ['amber', 'not checked yet'],
+  supplier: ['green', 'the supplier pressed the same button'],
+  mismatch: ['red', 'the supplier pressed the other button'],
+  manager: ['green', 'checked by a manager'],
+  wrong: ['red', 'not true'],
+  none: ['amber', 'typed in by hand, never checked'],
+};
+
+/** Who confirmed it? A yes that was only typed in can be taken back. */
+function ConfirmedSection({ po, onDone }) {
+  const [comment, setComment] = useState('');
+  const [asking, setAsking] = useState(false);
+  const reopen = useMutation(() => procurementApi.reopen(po.id, { comment }));
+  const yes = (po.vendor_responses || []).filter(r => r.intent === 'confirm');
+  const own = yes.some(r => r.channel === 'button');
+  const last = yes[yes.length - 1];
+  return (
+    <Section title="Next">
+      {own || !last
+        ? <Notice tone="green">{own ? 'The supplier confirmed this themselves, through the email link.' : 'Confirmed.'} Track delivery in <b>Deliveries &amp; Receipts</b>.</Notice>
+        : (
+          <div className="space-y-3">
+            <Notice tone={last.check === 'manager' ? 'green' : 'amber'}>
+              {last.check === 'manager' ? 'Confirmed: a manager checked it.' : 'Confirmed only because someone typed it in. The supplier never pressed Confirm.'} Track delivery in <b>Deliveries &amp; Receipts</b>.
+            </Notice>
+            {!asking ? <Button onClick={() => setAsking(true)}>This isn't true</Button> : (
+              <>
+                <Field label="What is wrong?" required hint="The order goes back to waiting for the supplier's answer.">
+                  <input autoFocus value={comment} onChange={e => setComment(e.target.value)} maxLength={1000} className={inputClass} />
+                </Field>
+                {reopen.error && <ErrorNote>{reopen.error}</ErrorNote>}
+                <div className="flex gap-2">
+                  <Button variant="danger" busy={reopen.busy} disabled={comment.trim().length < 3} onClick={async () => (await reopen.run()) && onDone()}>Set back to waiting</Button>
+                  <Button onClick={() => setAsking(false)}>Cancel</Button>
+                </div>
+              </>
+            )}
+          </div>
+        )}
+    </Section>
+  );
+}
+
 /** Every time this PO was sent, with deadline and outcome. */
 function DispatchHistory({ po }) {
   const attempts = po.dispatch_attempts || [];
@@ -296,6 +341,7 @@ function DispatchHistory({ po }) {
               {r.counter_qty != null && ` · can supply ${num(r.counter_qty)}`}
               {r.new_delivery_date && ` · delivery on ${date(r.new_delivery_date)}`}
               {r.raw_text && <span className="text-ink-500"> · “{r.raw_text}”</span>}
+              {CHECKS[r.check] && <span className="block mt-0.5"><StatusBadge tone={CHECKS[r.check][0]} label={CHECKS[r.check][1]} />{r.check_comment && <span className="text-ink-500"> {r.check_comment}</span>}</span>}
             </span>
             <span className="text-ink-500 whitespace-nowrap">{dateTime(r.received_at)}</span>
           </li>
@@ -313,15 +359,61 @@ const INTENTS = [
   { value: 'question', label: 'Question / other' },
 ];
 
+/** A typed-in yes or no waits here until the supplier presses the button or a manager checks it. */
+function ReplyCheck({ response, po, mail, onDone }) {
+  const [comment, setComment] = useState('');
+  const decide = useMutation(decision => procurementApi.decideResponse(response.id, { decision, comment }));
+  const ask = useMutation(() => procurementApi.askSupplier(po.id));
+  const said = response.intent === 'confirm' ? 'yes' : 'no';
+  return (
+    <div className="mt-4 space-y-4 border-t border-ink-100 pt-4">
+      <Notice>
+        Someone typed in that the supplier said <b>{said}</b>{response.raw_text && <>: “{response.raw_text}”</>}. The order stays <b>sent</b> until this is checked.
+        {response.ai_intent && response.ai_intent !== response.intent && <p className="mt-1 font-semibold">The AI read that message differently: {response.ai_intent}.</p>}
+      </Notice>
+      <div>
+        <h4 className="text-sm font-bold">1. Let the supplier answer (best)</h4>
+        <p className="text-sm text-ink-600 mt-0.5 mb-2">They press Confirm or Decline in the email, and this page updates by itself.</p>
+        {mail?.ready
+          ? <Button busy={ask.busy} onClick={async () => onDone(await ask.run())}><Mail className="w-4 h-4" /> {mail.asked_at ? 'Email them again' : 'Email them to press the button'}</Button>
+          : <p className="text-sm text-ink-600">{mail?.problem || 'Emailing from here is not set up.'}</p>}
+        {mail?.asked_at && <p className="text-xs text-ink-500 mt-1.5">Asked {dateTime(mail.asked_at)}{mail.mode === 'test' && ` (test inbox ${mail.to})`}.</p>}
+        {ask.error && <ErrorNote>{ask.error}</ErrorNote>}
+      </div>
+      <div>
+        <h4 className="text-sm font-bold">2. Or a manager checks it</h4>
+        <div className="mt-2 space-y-2">
+          <Field label="How did you check it?" required>
+            <input value={comment} onChange={e => setComment(e.target.value)} maxLength={1000} placeholder="e.g. called them, or saw their email" className={inputClass} />
+          </Field>
+          {decide.error && <ErrorNote>{decide.error}</ErrorNote>}
+          <div className="flex flex-wrap gap-2">
+            <Button variant="success" busy={decide.busy} disabled={comment.trim().length < 3} onClick={async () => onDone(await decide.run('accept'))}>It's true, they said {said}</Button>
+            <Button variant="danger" busy={decide.busy} disabled={comment.trim().length < 3} onClick={async () => onDone(await decide.run('reject'))}>Not true, keep waiting</Button>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+const EMPTY_REPLY = { intent: '', counter_price: '', counter_qty: '', new_delivery_date: '', notes: '' };
+
 /** Record the supplier's reply (by hand, or pre-filled by the AI from the pasted message), mark a timeout, or decide on a counter-offer. */
-function ReplyActions({ po, onDone, onOpenPo }) {
-  const [form, setForm] = useState({ intent: '', counter_price: '', counter_qty: '', new_delivery_date: '', notes: '' });
+function ReplyActions({ po, mail, deadline, onDone, onOpenPo }) {
+  const [form, setForm] = useState(EMPTY_REPLY);
+  const [differs, setDiffers] = useState(false); // the AI read something else than what was chosen
   const [reading, setReading] = useState(null); // what the AI made of form.notes
   const [result, setResult] = useState(null);
   const record = useMutation(body => procurementApi.recordResponse(po.id, body));
   const timeout = useMutation(() => procurementApi.markTimedOut(po.id));
   const pendingDecision = (po.vendor_responses || []).find(r => ['counter', 'partial'].includes(r.intent) && !r.handled_at);
-  const set = k => e => setForm(f => ({ ...f, [k]: e.target.value }));
+  const pendingCheck = (po.vendor_responses || []).find(r => r.check === 'waiting');
+  const set = k => e => {
+    setForm(f => ({ ...f, [k]: e.target.value }));
+    setDiffers(false);
+    record.clearField(k);
+  };
   const classify = useMutation(text => procurementApi.classifyReply(po.id, { text }));
   const onClassify = async () => {
     setReading(null);
@@ -339,10 +431,25 @@ function ReplyActions({ po, onDone, onOpenPo }) {
 
   const finish = res => {
     if (!res) return;
-    setResult(res);
+    if (res.purchase_order?.status === 'sent') { // still open: back to the form, or to the check
+      setForm(EMPTY_REPLY);
+      setReading(null);
+    } else {
+      setResult(res);
+    }
     onDone();
   };
-  const submit = async () =>
+  const submit = async () => {
+    // A yes or no: first see if the AI reads the same in the message. AI down = carry on, it gets checked anyway.
+    let read = reading;
+    if (['confirm', 'decline'].includes(form.intent) && form.notes.trim().length >= 3 && !differs) {
+      read = read || (await classify.run(form.notes)) || null;
+      setReading(read);
+      if (read && read.intent !== form.intent) {
+        setDiffers(true);
+        return;
+      }
+    }
     finish(await record.run({
       intent: form.intent,
       channel: 'manual',
@@ -350,10 +457,12 @@ function ReplyActions({ po, onDone, onOpenPo }) {
       counter_price: form.intent === 'counter' && form.counter_price !== '' ? Number(form.counter_price) : null,
       counter_qty: form.intent === 'partial' ? Number(form.counter_qty) : null,
       new_delivery_date: (['counter', 'partial'].includes(form.intent) && form.new_delivery_date) || null,
-      ai_classification_id: reading?.classification_id ?? null,
+      ai_classification_id: read?.classification_id ?? null,
     }));
+  };
 
   if (result) return <FallbackResult result={result} onOpenPo={onOpenPo} />;
+  if (pendingCheck) return <ReplyCheck response={pendingCheck} po={po} mail={mail} onDone={finish} />;
   if (pendingDecision) return <CounterDecision response={pendingDecision} po={po} onDone={finish} />;
 
   const orderedQty = po.lines.reduce((s, l) => s + Number(l.quantity), 0);
@@ -378,7 +487,7 @@ function ReplyActions({ po, onDone, onOpenPo }) {
               <ul className="list-disc pl-4">{reading.review_reasons.map(r => <li key={r}>{r}</li>)}</ul>
             </>
           )}
-          {!reading.needs_review && <p className="mt-1">The form below was filled in. Check it before recording.</p>}
+          {!reading.needs_review && !differs && <p className="mt-1">The form below was filled in. Check it before recording.</p>}
         </Notice>
       )}
       <Field label="Supplier's reply" required error={record.fieldErrors.intent}>
@@ -403,11 +512,13 @@ function ReplyActions({ po, onDone, onOpenPo }) {
         </Field>
       )}
       {(record.error || timeout.error) && !Object.keys(record.fieldErrors).length && <ErrorNote>{record.error || timeout.error}</ErrorNote>}
+      {differs && <Notice>You chose <b>{INTENTS.find(i => i.value === form.intent)?.label.split(':')[0].toLowerCase()}</b>, but the AI doesn't read that in the message. Change it, or record it anyway.</Notice>}
+      {['confirm', 'decline'].includes(form.intent) && <p className="text-sm text-ink-600">This doesn't change the order yet. The supplier or a manager has to check it first.</p>}
       <div className="flex flex-wrap gap-2">
-        <Button variant="primary" busy={record.busy} disabled={!form.intent} onClick={submit}>Record reply</Button>
-        <Button variant="danger" busy={timeout.busy} onClick={async () => finish(await timeout.run())}>Mark as timed out</Button>
+        <Button variant="primary" busy={record.busy || classify.busy} disabled={!form.intent} onClick={submit}>{differs ? 'Record it anyway' : 'Record reply'}</Button>
+        <Button variant="danger" busy={timeout.busy} disabled={Boolean(deadline) && new Date(deadline) > new Date()} title="Only after the deadline" onClick={async () => finish(await timeout.run())}>Mark as timed out</Button>
       </div>
-      <p className="text-xs text-ink-500">Declined or timed out → the next supplier in the approved top 3 gets a new PO.</p>
+      <p className="text-xs text-ink-500">You can mark it as timed out after the deadline. Declined or timed out → the next supplier in the approved top 3 gets a new PO.</p>
     </div>
   );
 }

@@ -30,13 +30,14 @@ export default function ApprovalsAuditTab() {
           offline={approvals.offline}
           empty={!a || a.total === 0}
           emptyTitle="All clear"
-          emptyText="No top-3 lists, purchase orders or counter-offers are waiting for a decision."
+          emptyText="No top-3 lists, purchase orders, counter-offers or typed-in replies are waiting for a decision."
         >
           {a && (
             <div className={`grid grid-cols-1 gap-3 ${a.total > 1 ? 'xl:grid-cols-2' : ''}`}>
               {a.shortlists.map(s => <ShortlistApproval key={s.request.id} item={s} onDone={changed} />)}
               {a.purchase_orders.map(po => <PoApproval key={po.id} po={po} onDone={changed} />)}
               {a.counter_offers.map(r => <CounterApproval key={r.id} response={r} onDone={changed} />)}
+              {(a.reply_checks ?? []).map(r => <ReplyCheckApproval key={r.id} response={r} onDone={changed} />)}
             </div>
           )}
         </LoadState>
@@ -46,7 +47,7 @@ export default function ApprovalsAuditTab() {
   );
 }
 
-function DecisionRow({ kind, title, detail, onApprove, onReject, approveLabel = 'Approve' }) {
+function DecisionRow({ kind, title, detail, onApprove, onReject, approveLabel = 'Approve', rejectLabel = 'Reject', hint = 'Comment (required to reject)', needsComment = false }) {
   const [comment, setComment] = useState('');
   const approve = useMutation(onApprove);
   const reject = useMutation(onReject);
@@ -57,10 +58,10 @@ function DecisionRow({ kind, title, detail, onApprove, onReject, approveLabel = 
       <div className="mt-1 mb-4 text-sm text-ink-600">{detail}</div>
       {(approve.error || reject.error) && <div className="mb-3"><ErrorNote>{approve.error || reject.error}</ErrorNote></div>}
       <div className="mt-auto space-y-2.5">
-        <input value={comment} onChange={e => setComment(e.target.value)} placeholder="Comment (required to reject)" className={inputClass} aria-label="Comment" />
+        <input value={comment} onChange={e => setComment(e.target.value)} placeholder={hint} className={inputClass} aria-label="Comment" />
         <div className="flex gap-2">
-          <Button variant="primary" busy={approve.busy} className="flex-1" onClick={() => approve.run(comment)}>{approveLabel}</Button>
-          <Button variant="danger" busy={reject.busy} className="flex-1" disabled={comment.trim().length < 3} onClick={() => reject.run(comment)}>Reject</Button>
+          <Button variant="primary" busy={approve.busy} className="flex-1" disabled={needsComment && comment.trim().length < 3} onClick={() => approve.run(comment)}>{approveLabel}</Button>
+          <Button variant="danger" busy={reject.busy} className="flex-1" disabled={comment.trim().length < 3} onClick={() => reject.run(comment)}>{rejectLabel}</Button>
         </div>
       </div>
     </div>
@@ -111,6 +112,24 @@ function CounterApproval({ response, onDone }) {
       }
       onApprove={async c => { const r = await procurementApi.decideResponse(response.id, { decision: 'accept', comment: c || null }); onDone(); return r; }}
       onReject={async c => { const r = await procurementApi.decideResponse(response.id, { decision: 'reject', comment: c }); onDone(); return r; }}
+    />
+  );
+}
+
+/** A yes or no that staff typed in. It only counts once someone has checked it. */
+function ReplyCheckApproval({ response, onDone }) {
+  const decide = decision => async c => { const r = await procurementApi.decideResponse(response.id, { decision, comment: c }); onDone(); return r; };
+  return (
+    <DecisionRow
+      kind="Check reply"
+      title={`${response.purchase_order?.po_number} · ${response.supplier?.name || ''}`}
+      detail={<>Staff typed in that the supplier said <b>{response.intent === 'confirm' ? 'yes' : 'no'}</b>: “{response.raw_text}”. The supplier hasn't pressed the button. Is it true?</>}
+      hint="How did you check it? e.g. called them"
+      needsComment
+      approveLabel="It's true"
+      rejectLabel="Not true"
+      onApprove={decide('accept')}
+      onReject={decide('reject')}
     />
   );
 }
