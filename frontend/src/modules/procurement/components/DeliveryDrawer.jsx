@@ -190,8 +190,14 @@ function ReceiptForm({ po, onDone }) {
   const [f, setF] = useState({ quantity_received: '', quantity_accepted: '', condition: 'good', damaged_qty: '0', wrong_brand: false, rating: 0, review_comments: '' });
   useEffect(() => setF(x => ({ ...x, quantity_received: outstanding ? String(outstanding) : '' })), [lineId, outstanding]);
   const save = useMutation(body => procurementApi.recordReceipt(po.id, body));
-  const set = k => e => setF(x => ({ ...x, [k]: e.target.type === 'checkbox' ? e.target.checked : e.target.value }));
+  const set = k => e => {
+    setF(x => ({ ...x, [k]: e.target.type === 'checkbox' ? e.target.checked : e.target.value }));
+    ['quantity_received', 'quantity_accepted', 'damaged_qty', 'condition'].includes(k) // these are checked together
+      ? ['quantity_received', 'quantity_accepted', 'damaged_qty', 'condition'].forEach(save.clearField)
+      : save.clearField(k);
+  };
   const err = k => save.fieldErrors[k];
+  const good = Math.max(0, Number(f.quantity_received || 0) - Number(f.damaged_qty || 0)); // what a blank "accepted" means
 
   const submit = async () => {
     const res = await save.run({
@@ -224,7 +230,7 @@ function ReceiptForm({ po, onDone }) {
           <Field label="Qty received" required error={err('quantity_received')}>
             <input type="number" min="0" step="any" value={f.quantity_received} onChange={set('quantity_received')} className={inputClass} />
           </Field>
-          <Field label="Qty accepted" error={err('quantity_accepted')} hint="Blank = all received">
+          <Field label="Qty accepted" error={err('quantity_accepted')} hint={`Blank = ${num(good)} (received minus damaged)`}>
             <input type="number" min="0" step="any" value={f.quantity_accepted} onChange={set('quantity_accepted')} className={inputClass} />
           </Field>
           <Field label="Damaged qty" error={err('damaged_qty')}>

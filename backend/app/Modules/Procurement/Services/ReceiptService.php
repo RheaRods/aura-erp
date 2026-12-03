@@ -36,13 +36,17 @@ class ReceiptService
                 ?? throw new ProcurementException('That line does not belong to this PO.');
 
             $received = (float) $data['quantity_received'];
-            $accepted = (float) ($data['quantity_accepted'] ?? $received);
             $damaged = (float) ($data['damaged_qty'] ?? 0);
-            if ($accepted > $received) {
-                throw new ProcurementException('Accepted quantity cannot be more than the quantity received.');
-            }
             if ($damaged > $received) {
                 throw new ProcurementException('Damaged quantity cannot be more than the quantity received.');
+            }
+            // Accounts pays for what was accepted, so damaged goods never count as accepted.
+            $accepted = (float) ($data['quantity_accepted'] ?? round($received - $damaged, 4));
+            if (round($accepted + $damaged - $received, 4) > 0) {
+                throw new ProcurementException('Accepted and damaged together cannot be more than the quantity received.');
+            }
+            if ($data['condition'] !== 'good' && $damaged <= 0) {
+                throw new ProcurementException('Enter how many are damaged.');
             }
             $outstanding = max(0, (float) $line->quantity - (float) $line->received_quantity);
 
