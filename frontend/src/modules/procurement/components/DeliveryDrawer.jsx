@@ -32,11 +32,11 @@ export default function DeliveryDrawer({ poId, onClose, onChanged }) {
       )}
     >
       {detail.error && <ErrorNote>{detail.error}</ErrorNote>}
-      {detail.loading && !po && <p className="text-sm text-slate-600">Loading…</p>}
+      {detail.loading && !po && <p className="text-sm text-ink-500">Loading…</p>}
       {po && (
         <>
           <Section title="Delivery">
-            <Journey steps={STEPS.map(s => s[0].toUpperCase() + s.slice(1).replace(/_/g, ' '))} at={STEPS.indexOf(po.status)} done={po.status === 'delivered'} />
+            <Journey dark={false} steps={STEPS.map(s => s[0].toUpperCase() + s.slice(1).replace(/_/g, ' '))} at={STEPS.indexOf(po.status)} done={po.status === 'delivered'} />
             {receiptProgress(po) === 'partial' && (
               <div className="mt-3">
                 <Notice>
@@ -57,29 +57,29 @@ export default function DeliveryDrawer({ poId, onClose, onChanged }) {
 
           <Section title="Receipts">
             {(po.goods_receipts || []).length === 0 ? (
-              <p className="text-sm text-slate-600">Nothing received yet.</p>
+              <p className="text-sm text-ink-500">Nothing received yet.</p>
             ) : (
               <ul className="space-y-2 text-sm">
                 {po.goods_receipts.map(g => (
-                  <li key={g.id} className="border border-slate-900 p-3">
+                  <li key={g.id} className="border border-ink-200 rounded-2xl p-3">
                     <div className="flex justify-between gap-2">
                       <span><b>{num(g.quantity_received)}</b> received · {num(g.quantity_accepted)} accepted{Number(g.damaged_qty) > 0 && ` · ${num(g.damaged_qty)} damaged`}</span>
-                      <span className="text-slate-600">{date(g.received_date)}</span>
+                      <span className="text-ink-500">{date(g.received_date)}</span>
                     </div>
                     <div className="mt-1 flex flex-wrap gap-1.5 items-center">
                       <StatusBadge status={g.condition} tone={g.condition === 'good' ? 'green' : 'amber'} label={g.condition?.replace('_', ' ')} />
                       {g.wrong_brand && <StatusBadge tone="red" label="wrong brand" />}
                       {g.is_over_receipt && <StatusBadge tone="amber" label="over-receipt" />}
-                      {g.rating && <span className="text-xs text-slate-600">{'★'.repeat(g.rating)}{'☆'.repeat(5 - g.rating)}</span>}
+                      {g.rating && <span className="text-xs text-ink-600">{'★'.repeat(g.rating)}{'☆'.repeat(5 - g.rating)}</span>}
                     </div>
-                    {g.review_comments && <p className="text-slate-600 mt-1">“{g.review_comments}”</p>}
+                    {g.review_comments && <p className="text-ink-600 mt-1">“{g.review_comments}”</p>}
                   </li>
                 ))}
               </ul>
             )}
           </Section>
           <InvoiceSection invoices={detail.data.invoices} />
-          <p className="text-xs text-slate-600 mt-4">Created {dateTime(po.created_at)}</p>
+          <p className="text-xs text-ink-500 mt-4">Created {dateTime(po.created_at)}</p>
         </>
       )}
     </Drawer>
@@ -107,7 +107,7 @@ function NewItemSection({ po, onDone }) {
           ]}
         />
         {(product.selling_price == null || product.reorder_level == null) && (
-          <p className="text-xs text-slate-600 mt-2">The Inventory owner still has to complete this item.</p>
+          <p className="text-xs text-ink-500 mt-2">The Inventory owner still has to complete this item.</p>
         )}
       </Section>
     );
@@ -119,7 +119,7 @@ function NewItemSection({ po, onDone }) {
   return (
     <Section title={link ? 'Link to item master' : 'Add to item master'}>
       {preview.error && <ErrorNote>{preview.error}</ErrorNote>}
-      {preview.loading && !p && <p className="text-sm text-slate-600">Loading…</p>}
+      {preview.loading && !p && <p className="text-sm text-ink-500">Loading…</p>}
       {p && (
         <div className="space-y-3">
           <Notice tone="blue">
@@ -143,7 +143,7 @@ function NewItemSection({ po, onDone }) {
           <Button variant="primary" busy={add.busy} disabled={!p.can_confirm} onClick={async () => (await add.run()) && onDone()}>
             {link ? 'Link to this item' : 'Add to item master'}
           </Button>
-          {!p.can_confirm && <p className="text-xs text-slate-600">A manager has to confirm this.</p>}
+          {!p.can_confirm && <p className="text-xs text-ink-500">A manager has to confirm this.</p>}
         </div>
       )}
     </Section>
@@ -176,7 +176,7 @@ function DeliveryActions({ po, onDone }) {
           </Button>
         ))}
       </div>
-      {locked && <p id="receipt-lock-note" className="text-xs text-slate-600">{RECEIPT_LOCK}: goods have been received, so the status updates from the receipts.</p>}
+      {locked && <p id="receipt-lock-note" className="text-xs text-ink-500">{RECEIPT_LOCK}: goods have been received, so the status updates from the receipts.</p>}
     </div>
   );
 }
@@ -219,7 +219,7 @@ function ReceiptForm({ po, onDone }) {
             </select>
           </Field>
         )}
-        <p className="text-sm text-slate-600">{line.item_description}: ordered {num(line.quantity)}, received so far {num(line.received_quantity)}.</p>
+        <p className="text-sm text-ink-600">{line.item_description}: ordered {num(line.quantity)}, received so far {num(line.received_quantity)}.</p>
         <div className="grid grid-cols-3 gap-3">
           <Field label="Qty received" required error={err('quantity_received')}>
             <input type="number" min="0" step="any" value={f.quantity_received} onChange={set('quantity_received')} className={inputClass} />
@@ -239,7 +239,7 @@ function ReceiptForm({ po, onDone }) {
               <option value="damaged">Damaged</option>
             </select>
           </Field>
-          <label className="flex items-center gap-2 text-sm text-slate-700 pb-2">
+          <label className="flex items-center gap-2 text-sm text-ink-700 pb-2">
             <input type="checkbox" checked={f.wrong_brand} onChange={set('wrong_brand')} className="w-4 h-4" /> Wrong brand delivered
           </label>
         </div>
@@ -247,7 +247,7 @@ function ReceiptForm({ po, onDone }) {
           <div className="flex gap-1" role="radiogroup" aria-label="Rating">
             {[1, 2, 3, 4, 5].map(n => (
               <button key={n} type="button" role="radio" aria-checked={f.rating === n} onClick={() => setF(x => ({ ...x, rating: x.rating === n ? 0 : n }))} className="p-0.5" aria-label={`${n} star${n > 1 ? 's' : ''}`}>
-                <Star className={`w-6 h-6 ${n <= f.rating ? 'fill-amber-400 text-amber-400' : 'text-slate-300'}`} />
+                <Star className={`w-6 h-6 ${n <= f.rating ? 'fill-amber-400 text-amber-400' : 'text-ink-300'}`} />
               </button>
             ))}
           </div>

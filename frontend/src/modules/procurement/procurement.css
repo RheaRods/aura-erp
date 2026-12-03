@@ -1,35 +1,44 @@
-/* Look of the Procurement module only: square boxes, strong lines, heavy condensed type.
-   Colours are the app's own navy (slate) and blue, plus a little yellow. */
+/* Look of the Procurement module only. Colours (ink, iris) are in tailwind.config.js. */
 
 .procurement {
+  --page: #f1f0fb;
   contain: inline-size; /* wide tables and menus scroll inside; they never widen the app */
-  font-family: 'Archivo Variable', ui-sans-serif, system-ui, sans-serif;
+  font-family: 'Urbanist Variable', ui-sans-serif, system-ui, sans-serif;
   font-size: 15px;
-  color: #0f172a;
-  accent-color: #0f172a;
+  color: #1b1d31;
+  accent-color: #5546e0;
 }
-.procurement :is(button, input, select, textarea) {
+.procurement button,
+.procurement input,
+.procurement select,
+.procurement textarea {
   font-family: inherit;
-  border-radius: 0;
 }
 .procurement :is(button, a, summary, [tabindex]):focus-visible {
-  outline: 3px solid #2563eb;
+  outline: 2px solid #7a6ff0;
   outline-offset: 2px;
 }
 
-/* Headlines and big numbers */
-.disp {
-  font-stretch: 62%;
-  font-weight: 800;
-  text-transform: uppercase;
-  line-height: 0.95;
+/* The filter strip that hangs into the dark board, with rounded inner corners. */
+.board-notch {
+  background: var(--page);
+  border-radius: 0 0 26px 26px;
 }
-/* Small labels, buttons, tabs */
-.lbl {
-  font-stretch: 78%;
-  font-weight: 700;
-  text-transform: uppercase;
-  letter-spacing: 0.02em;
+.board-notch::before,
+.board-notch::after {
+  content: '';
+  position: absolute;
+  top: 0;
+  width: 20px;
+  height: 20px;
+}
+.board-notch::before {
+  left: -20px;
+  background: radial-gradient(circle at 0 100%, transparent 19.5px, var(--page) 20px);
+}
+.board-notch::after {
+  right: -20px;
+  background: radial-gradient(circle at 100% 100%, transparent 19.5px, var(--page) 20px);
 }
 
 .no-scrollbar::-webkit-scrollbar {
@@ -38,14 +47,30 @@
 .no-scrollbar {
   scrollbar-width: none;
 }
+.dark-scroll::-webkit-scrollbar-track {
+  background: transparent;
+}
+.dark-scroll::-webkit-scrollbar-thumb {
+  background: #3c4061;
+}
 
 @media (prefers-reduced-motion: no-preference) {
+  .rise {
+    animation: rise 0.35s ease-out backwards;
+  }
   .slide-in {
-    animation: slide-in 0.2s ease-out backwards;
+    animation: slide-in 0.28s cubic-bezier(0.2, 0.8, 0.2, 1) backwards;
+  }
+}
+@keyframes rise {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
   }
 }
 @keyframes slide-in {
   from {
     transform: translateX(48px);
+    opacity: 0;
   }
 }

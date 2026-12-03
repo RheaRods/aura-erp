@@ -2,7 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { Building2, Search, ChevronLeft, ChevronRight, RefreshCw, MapPin, Star, Handshake } from 'lucide-react';
 import useSuppliers from '../../hooks/useSuppliers';
 import { Button, LoadState, StatusBadge } from '../../components/ui';
-import { Mark, PageHead } from '../../components/board';
+import { Avatar, PageHead } from '../../components/board';
 import SupplierDrawer from '../../components/SupplierDrawer';
 
 const PER_PAGE = 24;
@@ -36,12 +36,12 @@ export default function SuppliersTab() {
           <>
             <label className="relative">
               <span className="sr-only">Search suppliers</span>
-              <Search className="w-4 h-4 text-slate-600 absolute left-3 top-1/2 -translate-y-1/2" />
+              <Search className="w-4 h-4 text-ink-500 absolute left-4 top-1/2 -translate-y-1/2" />
               <input
                 value={searchInput}
                 onChange={e => setSearchInput(e.target.value)}
                 placeholder="Search name or city"
-                className="w-64 pl-10 pr-3 py-2.5 text-sm bg-white border border-slate-900 placeholder:text-slate-500 focus:outline-none focus:ring-2 focus:ring-blue-600"
+                className="w-64 pl-11 pr-4 py-3 text-sm rounded-full bg-white border border-transparent placeholder:text-ink-500 focus:outline-none focus:border-iris-500 focus:ring-4 focus:ring-iris-100"
               />
             </label>
             <Button onClick={reload} aria-label="Reload" title="Reload" className="w-11 h-11 !p-0"><RefreshCw className={`w-4 h-4 ${loading ? 'animate-spin' : ''}`} /></Button>
@@ -49,7 +49,7 @@ export default function SuppliersTab() {
         }
       />
 
-      <div className="bg-white border border-slate-900">
+      <div className={rows.length ? '' : 'bg-white rounded-[26px]'}>
         <LoadState
           loading={loading}
           error={error && `Couldn't load suppliers: ${error}`}
@@ -58,30 +58,30 @@ export default function SuppliersTab() {
           emptyTitle={search ? 'No suppliers match your search' : 'No suppliers yet'}
           emptyText={search ? 'Try a different name or city.' : 'The shared suppliers list is empty. Distributors appear here once they are added in the Vendor Discovery module.'}
         >
-          <ul className={`grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 -mr-px -mb-px ${loading ? 'opacity-50' : ''}`}>
+          <ul className={`rise grid sm:grid-cols-2 xl:grid-cols-3 gap-3 ${loading ? 'opacity-50' : ''}`}>
             {rows.map(s => (
-              <li key={s.supplier_id} className="border-r border-b border-slate-900">
+              <li key={s.supplier_id}>
                 <button
                   type="button"
                   onClick={() => setOpenId(s.supplier_id)}
-                  className="w-full h-full min-h-[11rem] flex flex-col text-left p-4 hover:bg-yellow-300 transition-colors -outline-offset-4"
+                  className="group w-full h-full flex flex-col text-left rounded-[26px] bg-white p-5 border border-transparent hover:border-iris-300 transition-colors"
                 >
                   <span className="flex items-start gap-3">
-                    <Mark name={s.name} />
+                    <Avatar name={s.name} size="w-12 h-12 text-base" />
                     <span className="flex-1 min-w-0">
-                      <span className="disp block text-3xl">{s.name}</span>
-                      <span className="flex items-center gap-1 mt-1 text-sm"><MapPin className="w-3.5 h-3.5" />{s.city || 'No city'}</span>
+                      <span className="block text-[17px] leading-snug font-bold text-ink-900 group-hover:text-iris-700">{s.name}</span>
+                      <span className="flex items-center gap-1 text-sm text-ink-500"><MapPin className="w-3.5 h-3.5" />{s.city || 'No city'}</span>
                     </span>
                     {s.rating != null && (
-                      <span className="lbl inline-flex items-center gap-1 bg-slate-900 px-2 py-1 text-sm text-white tabular-nums" title="Rating out of 5">
-                        <Star className="w-3.5 h-3.5 fill-yellow-300 text-yellow-300" />{Number(s.rating).toFixed(1)}
+                      <span className="inline-flex items-center gap-1 rounded-full bg-amber-100 px-2.5 py-1 text-sm font-bold text-amber-900 tabular-nums" title="Rating out of 5">
+                        <Star className="w-3.5 h-3.5 fill-amber-500 text-amber-500" />{Number(s.rating).toFixed(1)}
                       </span>
                     )}
                   </span>
                   <span className="mt-auto pt-4 flex flex-wrap items-center gap-2">
                     {s.is_previous_supplier
-                      ? <span className="inline-flex items-center gap-1.5 text-sm font-semibold"><Handshake className="w-4 h-4" /> Bought from before</span>
-                      : <span className="text-sm">Never ordered from</span>}
+                      ? <span className="inline-flex items-center gap-1.5 text-sm font-semibold text-emerald-800"><Handshake className="w-4 h-4" /> Bought from before</span>
+                      : <span className="text-sm text-ink-500">Never ordered from</span>}
                     <span className="ml-auto"><StatusBadge tone={s.source === 'discovered' ? 'violet' : 'slate'} label={s.source} /></span>
                   </span>
                 </button>
@@ -92,7 +92,7 @@ export default function SuppliersTab() {
       </div>
 
       {total > 0 && (
-        <div className="flex items-center justify-between mt-4 px-2 text-sm text-slate-600">
+        <div className="flex items-center justify-between mt-4 px-2 text-sm text-ink-500">
           <span className="inline-flex items-center gap-2"><Building2 className="w-4 h-4" />{total} supplier{total === 1 ? '' : 's'} · page {meta.current_page} of {lastPage}</span>
           {lastPage > 1 && (
             <span className="flex gap-1.5">

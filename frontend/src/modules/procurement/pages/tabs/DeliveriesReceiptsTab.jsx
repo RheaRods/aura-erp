@@ -1,8 +1,9 @@
 import React, { useState } from 'react';
+import { Truck, CalendarClock, PackageCheck, IndianRupee } from 'lucide-react';
 import procurementApi from '../../api/procurementApi';
 import { useStatusList } from '../../hooks/useStatusList';
 import { StatusBadge } from '../../components/ui';
-import { Area, Bars, Board, FilterTabs, Journey, PageHead, SheetButton, SheetFoot, SheetHead, Split, StatCard, StatRow, Facts } from '../../components/board';
+import { Area, Bars, Board, FilterPills, Journey, PageHead, PanelButton, PanelFoot, PanelHead, Ring, Split, StatCard, StatRow, Tiles } from '../../components/board';
 import DeliveryDrawer from '../../components/DeliveryDrawer';
 import { InvoiceBadge } from '../../components/InvoiceSection';
 import { daysUntil, dueText, inr, inrWhole, num, receiptProgress, shortDate } from '../../utils/format';
@@ -43,28 +44,30 @@ export default function DeliveriesReceiptsTab({ focusId }) {
       <PageHead title="Deliveries & Receipts" subtitle="See what's on the way, and record what arrived." />
 
       <StatRow>
-        <StatCard label="On the way" value={ready ? coming.length : '–'} unit={coming.length === 1 ? 'delivery' : 'deliveries'} note={late ? `${late} later than planned` : scope || 'None running late'}>
+        <StatCard label="On the way" icon={Truck} value={ready ? coming.length : '–'} unit={coming.length === 1 ? 'delivery' : 'deliveries'} note={late ? `${late} later than planned` : scope || 'None running late'}>
           <Split
             parts={[
-              { label: 'Preparing', value: coming.filter(r => r.status === 'confirmed').length, className: 'bg-white' },
-              { label: 'Moving', value: coming.filter(r => r.status !== 'confirmed').length, className: 'bg-slate-900' },
+              { label: 'Preparing', value: coming.filter(r => r.status === 'confirmed').length, className: 'bg-iris-300' },
+              { label: 'Moving', value: coming.filter(r => r.status !== 'confirmed').length, className: 'bg-iris-600' },
             ]}
           />
         </StatCard>
-        <StatCard label="Next to arrive" value={next ? shortDate(next.expected_delivery) : '–'} note={next ? `${next.request?.product_name || next.po_number}, ${dueText(next.expected_delivery)}` : 'Nothing planned'}>
+        <StatCard label="Next to arrive" icon={CalendarClock} tone="amber" value={next ? shortDate(next.expected_delivery) : '–'} note={next ? `${next.request?.product_name || next.po_number}, ${dueText(next.expected_delivery)}` : 'Nothing planned'}>
           <Bars items={week} />
         </StatCard>
-        <StatCard label="Fully received" value={ready ? full : '–'} unit={`of ${allRows.length}`} note={scope}>
-          <Split parts={[{ label: 'Received', value: full, className: 'bg-blue-600' }, { label: 'Still open', value: allRows.length - full, className: 'bg-white' }]} />
+        <StatCard label="Fully received" icon={PackageCheck} tone="green" value={ready ? full : '–'} unit={`of ${allRows.length}`} note={scope}>
+          <div className="flex justify-end px-5 pb-4">
+            <Ring value={allRows.length ? full / allRows.length : 0} size={72} stroke={9} color="#2f9272"><b className="text-sm tabular-nums">{allRows.length ? Math.round((full / allRows.length) * 100) : 0}%</b></Ring>
+          </div>
         </StatCard>
-        <StatCard label="Value on the way" value={ready ? inrWhole(coming.reduce((s, r) => s + Number(r.total_amount || 0), 0)) : '–'} note={scope}>
+        <StatCard label="Value on the way" icon={IndianRupee} value={ready ? inrWhole(coming.reduce((s, r) => s + Number(r.total_amount || 0), 0)) : '–'} note={scope}>
           <Area values={[...coming].reverse().map(r => Number(r.total_amount || 0))} label="Order totals, oldest to newest" />
         </StatCard>
       </StatRow>
 
       <Board
         title="Deliveries"
-        filters={<FilterTabs label="Filter by status" value={status} onChange={setStatus} options={STATUSES.map(s => ({ value: s, label: s.replace(/_/g, ' ') || 'All', count: count(s) }))} />}
+        filters={<FilterPills label="Filter by status" value={status} onChange={setStatus} options={STATUSES.map(s => ({ value: s, label: s.replace(/_/g, ' ') || 'All', count: count(s) }))} />}
         list={list}
         rows={rows}
         rowKey={r => r.id}
@@ -75,7 +78,7 @@ export default function DeliveriesReceiptsTab({ focusId }) {
           name: r.request?.product_name || r.po_number,
           sub: `${r.supplier?.name || 'No supplier'} · ${r.po_number}`,
           value: shortDate(r.expected_delivery),
-          badge: receiptProgress(r) === 'partial' ? <StatusBadge tone="amber" label="partly received" /> : <StatusBadge status={r.status} />,
+          badge: receiptProgress(r) === 'partial' ? <StatusBadge dark tone="amber" label="partly received" /> : <StatusBadge dark status={r.status} />,
         })}
         detail={r => {
           const ordered = sum(r, 'quantity');
@@ -83,15 +86,15 @@ export default function DeliveriesReceiptsTab({ focusId }) {
           const complete = receiptProgress(r) === 'full';
           return (
             <>
-              <SheetHead
-                over={r.po_number}
-                badges={<><StatusBadge status={r.status} /><InvoiceBadge status={r.invoice_status} /></>}
+              <PanelHead
+                over={<span className="font-semibold">{r.po_number}</span>}
+                badges={<><StatusBadge dark status={r.status} /><InvoiceBadge status={r.invoice_status} /></>}
                 title={r.request?.product_name || r.po_number}
                 name={r.supplier?.name || 'No supplier'}
                 side={r.supplier?.city}
               />
-              <div className="p-6"><Journey steps={STEPS} at={Math.max(0, ['confirmed', 'dispatched', 'out_for_delivery', 'delivered'].indexOf(r.status))} done={r.status === 'delivered'} /></div>
-              <Facts
+              <Journey steps={STEPS} at={Math.max(0, ['confirmed', 'dispatched', 'out_for_delivery', 'delivered'].indexOf(r.status))} done={r.status === 'delivered'} />
+              <Tiles
                 items={[
                   ['Ordered', num(ordered)],
                   ['Received', num(received)],
@@ -99,13 +102,13 @@ export default function DeliveriesReceiptsTab({ focusId }) {
                   ['Total', inr(r.total_amount)],
                 ]}
               />
-              <div className="p-6">
-                <div className="h-4 border border-slate-900"><div className="h-full bg-blue-600" style={{ width: `${ordered ? Math.min(100, (received / ordered) * 100) : 0}%` }} /></div>
-                <p className="mt-2 text-sm">{complete ? 'Everything is in the store.' : `${num(Math.max(0, ordered - received))} still to come.`}</p>
+              <div className="mt-5">
+                <div className="h-3 rounded-full bg-white/20 overflow-hidden"><div className="h-full rounded-full bg-white" style={{ width: `${ordered ? Math.min(100, (received / ordered) * 100) : 0}%` }} /></div>
+                <p className="mt-2 text-sm text-white/90">{complete ? 'Everything is in the store.' : `${num(Math.max(0, ordered - received))} still to come.`}</p>
               </div>
-              <SheetFoot text={complete ? 'All received. Open it to see the receipts and the invoice.' : NEXT[r.status]}>
-                <SheetButton onClick={() => setOpenId(r.id)}>{complete ? 'See receipts' : 'Track or receive'}</SheetButton>
-              </SheetFoot>
+              <PanelFoot text={complete ? 'All received. Open it to see the receipts and the invoice.' : NEXT[r.status]}>
+                <PanelButton onClick={() => setOpenId(r.id)}>{complete ? 'See receipts' : 'Track or receive'}</PanelButton>
+              </PanelFoot>
             </>
           );
         }}

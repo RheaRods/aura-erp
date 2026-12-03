@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import '@fontsource-variable/archivo/wdth.css';
+import '@fontsource-variable/urbanist';
 import '../procurement.css';
 import { FileText, Trophy, ClipboardList, Truck, Building2, ShieldCheck } from 'lucide-react';
 import { useCurrentUser } from '@/lib/auth/CurrentUserContext';
@@ -37,11 +37,11 @@ export function ProcurementPage() {
   const locked = useLocked();
 
   return (
-    <div className="procurement">
+    <div className="procurement -mx-2 md:-mx-4 -my-1 md:-my-4 rounded-[32px] bg-[#f1f0fb] p-3 sm:p-5 md:p-6">
       {locked ? <AccessCodeForm /> : (
         <>
-          <div className="flex flex-wrap items-center justify-between gap-3 mb-8">
-            <div ref={tabs} role="tablist" aria-label="Procurement" className="no-scrollbar relative flex max-w-full overflow-x-auto border border-slate-900 bg-white">
+          <div className="flex flex-wrap items-center justify-between gap-3 mb-7">
+            <div ref={tabs} role="tablist" aria-label="Procurement" className="no-scrollbar relative flex gap-1 max-w-full overflow-x-auto rounded-full bg-ink-900 p-1.5">
               {TABS.map(({ id, label, icon: Icon }) => {
                 const selected = id === active;
                 return (
@@ -50,17 +50,17 @@ export function ProcurementPage() {
                     role="tab"
                     aria-selected={selected}
                     onClick={() => goTo(id)}
-                    className={`lbl flex items-center gap-2 px-4 py-3 text-[13px] whitespace-nowrap border-r border-slate-900 last:border-r-0 -outline-offset-4 ${
-                      selected ? 'bg-slate-900 text-white' : 'hover:bg-yellow-300'
+                    className={`flex items-center gap-2 px-4 py-2 rounded-full text-sm font-semibold whitespace-nowrap transition-colors ${
+                      selected ? 'bg-gradient-to-r from-iris-600 to-iris-500 text-white' : 'text-ink-300 hover:text-white hover:bg-white/10'
                     }`}
                   >
-                    <Icon className="w-4 h-4" aria-hidden="true" />
+                    {selected && <Icon className="w-4 h-4" />}
                     {label}
                   </button>
                 );
               })}
             </div>
-            <div className="flex items-center gap-3 text-sm text-slate-600">
+            <div className="flex items-center gap-3 text-sm text-ink-500">
               {profile && <span>{profile.full_name || 'User'} · <span className="capitalize">{profile.role}</span></span>}
               <HealthChip />
             </div>

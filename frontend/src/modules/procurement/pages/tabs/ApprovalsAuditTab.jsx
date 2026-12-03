@@ -18,12 +18,13 @@ export default function ApprovalsAuditTab() {
   return (
     <>
       <PageHead title="Approvals & Audit" subtitle="Decide what's waiting, and look up who did what." />
-      <section className="border border-slate-900 bg-white mb-6">
-        <div className="flex items-center gap-3 px-4 py-3 bg-slate-900 text-white">
-          <h2 className="disp text-2xl">Waiting for your decision</h2>
-          {a?.total > 0 && <span className="lbl bg-yellow-300 px-2 leading-6 text-slate-900 tabular-nums">{a.total}</span>}
+      <section className="rise rounded-[30px] bg-ink-900 text-white p-4 md:p-5 mb-5">
+        <div className="flex items-center gap-3 px-1 pb-4">
+          <h2 className="text-lg font-bold">Waiting for your decision</h2>
+          {a?.total > 0 && <span className="min-w-[1.75rem] px-2 rounded-full bg-gradient-to-r from-iris-600 to-iris-500 text-center text-sm leading-7 font-bold tabular-nums">{a.total}</span>}
         </div>
         <LoadState
+          dark
           loading={approvals.loading}
           error={approvals.error}
           offline={approvals.offline}
@@ -32,7 +33,7 @@ export default function ApprovalsAuditTab() {
           emptyText="No top-3 lists, purchase orders or counter-offers are waiting for a decision."
         >
           {a && (
-            <div className={`grid grid-cols-1 -mr-px -mb-px ${a.total > 1 ? 'xl:grid-cols-2' : ''}`}>
+            <div className={`grid grid-cols-1 gap-3 ${a.total > 1 ? 'xl:grid-cols-2' : ''}`}>
               {a.shortlists.map(s => <ShortlistApproval key={s.request.id} item={s} onDone={changed} />)}
               {a.purchase_orders.map(po => <PoApproval key={po.id} po={po} onDone={changed} />)}
               {a.counter_offers.map(r => <CounterApproval key={r.id} response={r} onDone={changed} />)}
@@ -50,10 +51,10 @@ function DecisionRow({ kind, title, detail, onApprove, onReject, approveLabel = 
   const approve = useMutation(onApprove);
   const reject = useMutation(onReject);
   return (
-    <div className="flex flex-col p-5 border-r border-b border-slate-900">
+    <div className="flex flex-col rounded-[24px] bg-white text-ink-900 p-5">
       <div><StatusBadge tone="violet" label={kind} /></div>
-      <h3 className="disp mt-3 text-3xl">{title}</h3>
-      <div className="mt-1 mb-4 text-sm text-slate-600">{detail}</div>
+      <h3 className="mt-2 text-lg font-bold leading-snug">{title}</h3>
+      <div className="mt-1 mb-4 text-sm text-ink-600">{detail}</div>
       {(approve.error || reject.error) && <div className="mb-3"><ErrorNote>{approve.error || reject.error}</ErrorNote></div>}
       <div className="mt-auto space-y-2.5">
         <input value={comment} onChange={e => setComment(e.target.value)} placeholder="Comment (required to reject)" className={inputClass} aria-label="Comment" />
@@ -123,8 +124,8 @@ function AuditTrail() {
   const meta = audit.data?.meta;
 
   const columns = [
-    { key: 'when', label: 'When', render: r => <span className="whitespace-nowrap text-slate-600">{dateTime(r.created_at)}</span> },
-    { key: 'action', label: 'Action', render: r => <span className="font-medium text-slate-900">{r.action.replace(/_/g, ' ').toLowerCase()}</span> },
+    { key: 'when', label: 'When', render: r => <span className="whitespace-nowrap text-ink-600">{dateTime(r.created_at)}</span> },
+    { key: 'action', label: 'Action', render: r => <span className="font-medium text-ink-900">{r.action.replace(/_/g, ' ').toLowerCase()}</span> },
     { key: 'entity', label: 'On', render: r => <StatusBadge tone="slate" label={(r.entity_type || '—').replace(/_/g, ' ')} /> },
     { key: 'who', label: 'By', render: r => r.user_name || (r.user_id ? 'User' : 'System') },
   ];
@@ -142,7 +143,7 @@ function AuditTrail() {
       <LoadState loading={audit.loading} error={audit.error} offline={audit.offline} empty={rows.length === 0} emptyTitle="No audit entries" emptyText="Actions appear here as soon as anything happens.">
         <Table columns={columns} rows={rows} rowKey={r => r.id} onRowClick={setOpen} dim={audit.loading} />
         {meta && meta.last_page > 1 && (
-          <div className="flex items-center justify-between px-4 py-2.5 border-t border-slate-900 text-xs text-slate-600">
+          <div className="flex items-center justify-between px-4 py-2.5 border-t border-ink-200 text-xs text-ink-500">
             <span>{meta.total} entries · page {meta.current_page} of {meta.last_page}</span>
             <div className="flex gap-1">
               <Button disabled={page <= 1} onClick={() => setPage(p => p - 1)} aria-label="Previous page"><ChevronLeft className="w-4 h-4" /></Button>
@@ -154,7 +155,7 @@ function AuditTrail() {
       <Drawer open={Boolean(open)} onClose={() => setOpen(null)} title={open ? open.action.replace(/_/g, ' ').toLowerCase() : ''} subtitle={open && `${dateTime(open.created_at)} · ${open.user_name || 'System'}`}>
         {open && (
           <div className="space-y-4 text-sm">
-            <div><span className="text-slate-600">On:</span> {open.entity_type} <code className="text-xs text-slate-600">{open.entity_id}</code></div>
+            <div><span className="text-ink-500">On:</span> {open.entity_type} <code className="text-xs text-ink-500">{open.entity_id}</code></div>
             {open.old_values && <JsonBlock title="Before" value={open.old_values} />}
             {open.new_values && <JsonBlock title="After" value={open.new_values} />}
           </div>
@@ -167,8 +168,8 @@ function AuditTrail() {
 function JsonBlock({ title, value }) {
   return (
     <div>
-      <div className="lbl text-[13px] mb-1">{title}</div>
-      <pre className="text-xs bg-slate-50 border border-slate-900 p-3 overflow-x-auto whitespace-pre-wrap break-words">{JSON.stringify(value, null, 2)}</pre>
+      <div className="text-xs font-semibold uppercase tracking-wide text-ink-500 mb-1">{title}</div>
+      <pre className="text-xs bg-ink-50 border border-ink-200 rounded-2xl p-3 overflow-x-auto whitespace-pre-wrap break-words">{JSON.stringify(value, null, 2)}</pre>
     </div>
   );
 }

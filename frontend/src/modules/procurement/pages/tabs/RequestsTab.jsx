@@ -1,10 +1,10 @@
 import React, { useState } from 'react';
-import { ArrowRight, Plus } from 'lucide-react';
+import { Plus, PackageSearch, CalendarDays, Flame, Sparkles } from 'lucide-react';
 import procurementApi from '../../api/procurementApi';
 import { useApi } from '../../hooks/useApi';
 import { useStatusList } from '../../hooks/useStatusList';
 import { Card, Button, StatusBadge, LoadState } from '../../components/ui';
-import { Bars, Board, FilterTabs, Journey, PageHead, SheetButton, SheetFoot, SheetHead, Split, StatCard, StatRow, Facts } from '../../components/board';
+import { Avatar, Bars, Board, FilterPills, Journey, PageHead, PanelButton, PanelFoot, PanelHead, Shelf, Split, StatCard, StatRow, Tiles } from '../../components/board';
 import RequestDrawer from '../../components/RequestDrawer';
 import CreateRequestDrawer from '../../components/CreateRequestDrawer';
 import { daysUntil, dueText, num, shortDate } from '../../utils/format';
@@ -59,49 +59,46 @@ export default function RequestsTab({ goTo }) {
       <PageHead
         title="Requests"
         subtitle="What the store needs, and how far each one has come."
-        actions={<Button variant="primary" onClick={() => openForm(null)} className="px-6 py-4"><Plus className="w-4 h-4" /> New request</Button>}
+        actions={<Button variant="primary" onClick={() => openForm(null)} className="px-5 py-3"><Plus className="w-4 h-4" /> New request</Button>}
       />
 
       <StatRow>
-        <StatCard onClick={() => setStatus('pending')} label="Waiting for suppliers" value={ready ? pending : '–'} unit={pending === 1 ? 'request' : 'requests'} note={scope || (pending ? 'Pick a top 3 for each' : 'Nothing is waiting')}>
-          <Split
-            parts={[
-              { label: 'Waiting', value: pending, className: 'bg-yellow-300' },
-              { label: 'Approved', value: allRows.filter(r => r.status === 'approved').length, className: 'bg-slate-900' },
-            ]}
-          />
+        <StatCard label="Waiting for suppliers" icon={PackageSearch} tone="amber" value={ready ? pending : '–'} unit={pending === 1 ? 'request' : 'requests'} note={scope || (pending ? 'Gaps on the shelf to fill' : 'Every shelf is taken care of')}>
+          <Shelf waiting={pending} />
         </StatCard>
-        <StatCard label="Needed this week" value={ready ? week.reduce((s, d) => s + d.value, 0) : '–'} unit="open" note={late ? `${late} more past the date` : scope || 'None past the date'}>
+        <StatCard label="Needed this week" icon={CalendarDays} value={ready ? week.reduce((s, d) => s + d.value, 0) : '–'} unit="open" note={late ? `${late} more past the date` : scope || 'None past the date'}>
           <Bars items={week} />
         </StatCard>
-        <StatCard label="Urgent and high" value={ready ? by('urgent', 'high') : '–'} unit={`of ${open.length} open`} note={scope}>
+        <StatCard label="Urgent and high" icon={Flame} tone="red" value={ready ? by('urgent', 'high') : '–'} unit={`of ${open.length} open`} note={scope}>
           <Split
             parts={[
-              { label: 'Urgent', value: by('urgent'), className: 'bg-slate-900' },
-              { label: 'High', value: by('high'), className: 'bg-yellow-300' },
-              { label: 'Other', value: open.length - by('urgent', 'high'), className: 'bg-white' },
+              { label: 'Urgent', value: by('urgent'), className: 'bg-rose-500' },
+              { label: 'High', value: by('high'), className: 'bg-amber-400' },
+              { label: 'Other', value: open.length - by('urgent', 'high'), className: 'bg-iris-300' },
             ]}
           />
         </StatCard>
-        <StatCard label="Ideas from forecasting" value={forecast.data ? ideas.length : '–'} unit={ideas.length === 1 ? 'idea' : 'ideas'} note={ideas.length ? 'Turn one into a request' : 'Nothing new right now'}>
-          {ideas.slice(0, 2).map(f => (
-            <button
-              key={f.key}
-              type="button"
-              onClick={() => openForm(f)}
-              className="w-full flex items-center gap-2 border-t border-slate-900 py-2 text-left text-sm hover:bg-yellow-300"
-            >
-              <span className="flex-1 min-w-0 truncate font-semibold">{f.product_name || 'Idea'}</span>
-              <span className="tabular-nums whitespace-nowrap">{num(f.quantity)} {f.unit_of_measure || ''}</span>
-              <ArrowRight className="w-4 h-4 flex-shrink-0" aria-hidden="true" />
-            </button>
-          ))}
+        <StatCard label="Ideas from forecasting" icon={Sparkles} value={forecast.data ? ideas.length : '–'} unit={ideas.length === 1 ? 'idea' : 'ideas'} note={ideas.length ? 'Turn one into a request' : 'Nothing new right now'}>
+          <div className="flex items-end gap-2 px-5">
+            {ideas.slice(0, 3).map((f, i) => (
+              <button
+                key={f.key}
+                type="button"
+                onClick={() => openForm(f)}
+                title={f.product_name}
+                className={`flex-1 min-w-0 text-left rounded-t-2xl px-3 pt-2.5 pb-3 text-xs font-semibold transition-transform hover:-translate-y-1 ${i === 0 ? 'bg-gradient-to-b from-iris-600 to-iris-500 text-white h-[4.5rem]' : 'bg-ink-100 text-ink-700 h-14'}`}
+              >
+                <span className="block truncate">{f.product_name || 'Idea'}</span>
+                <span className="block font-medium">{num(f.quantity)} {f.unit_of_measure || ''}</span>
+              </button>
+            ))}
+          </div>
         </StatCard>
       </StatRow>
 
       <Board
         title="All requests"
-        filters={<FilterTabs label="Filter by status" value={status} onChange={setStatus} options={STATUSES.map(s => ({ value: s, label: s || 'All', count: count(s) }))} />}
+        filters={<FilterPills label="Filter by status" value={status} onChange={setStatus} options={STATUSES.map(s => ({ value: s, label: s || 'All', count: count(s) }))} />}
         list={list}
         rows={rows}
         rowKey={r => r.id}
@@ -112,16 +109,16 @@ export default function RequestsTab({ goTo }) {
           name: nameOf(r),
           sub: `${r.request_number} · needed ${dueText(r.required_date)}`,
           value: `${num(r.quantity)} ${unitOf(r)}`,
-          badge: <StatusBadge status={r.status} />,
+          badge: <StatusBadge dark status={r.status} />,
         })}
         detail={r => (
           <>
-            <SheetHead
-              over={r.request_number}
-              badges={<><StatusBadge status={r.status} /><TypeBadge type={r.request_type} /></>}
+            <PanelHead
+              over={<span className="font-semibold">{r.request_number}</span>}
+              badges={<><StatusBadge dark status={r.status} /><TypeBadge dark type={r.request_type} /></>}
               title={nameOf(r)}
             />
-            <Facts
+            <Tiles
               items={[
                 ['Quantity', `${num(r.quantity)} ${unitOf(r)}`],
                 ['Priority', r.priority],
@@ -129,17 +126,17 @@ export default function RequestsTab({ goTo }) {
                 ['Where', r.location || 'Store'],
               ]}
             />
-            {r.status !== 'rejected' && <div className="p-6"><Journey steps={STEPS} at={STEP_AT[r.status] ?? 0} done={r.status === 'fulfilled'} /></div>}
-            {r.reason && <p className="px-6 pb-6 line-clamp-2 text-slate-600">Why: {r.reason}</p>}
-            <SheetFoot text={NEXT[r.status]}>
-              <SheetButton quiet={r.status === 'pending'} onClick={() => setOpenId(r.id)}>See details</SheetButton>
-              {r.status === 'pending' && <SheetButton onClick={() => goTo('ranking', r.id)}>Pick suppliers</SheetButton>}
-            </SheetFoot>
+            {r.status !== 'rejected' && <Journey steps={STEPS} at={STEP_AT[r.status] ?? 0} done={r.status === 'fulfilled'} />}
+            {r.reason && <p className="mt-5 text-[15px] text-white/90 line-clamp-2">“{r.reason}”</p>}
+            <PanelFoot text={NEXT[r.status]}>
+              <PanelButton ghost={r.status === 'pending'} onClick={() => setOpenId(r.id)}>See details</PanelButton>
+              {r.status === 'pending' && <PanelButton onClick={() => goTo('ranking', r.id)}>Pick suppliers</PanelButton>}
+            </PanelFoot>
           </>
         )}
       />
 
-      <div className="mt-6"><ForecastList forecast={forecast} rows={ideas} onCreate={openForm} /></div>
+      <div className="mt-5"><ForecastList forecast={forecast} rows={ideas} onCreate={openForm} /></div>
 
       <RequestDrawer requestId={openId} onClose={() => setOpenId(null)} />
       <CreateRequestDrawer
@@ -157,13 +154,12 @@ export default function RequestsTab({ goTo }) {
   );
 }
 
-function TypeBadge({ type }) {
-  return type === 'new_item' ? <StatusBadge tone="violet" label="new item" /> : <StatusBadge tone="slate" label="reorder" />;
+function TypeBadge({ type, dark }) {
+  return type === 'new_item' ? <StatusBadge dark={dark} tone="violet" label="new item" /> : <StatusBadge dark={dark} tone="slate" label="reorder" />;
 }
 
 /** Forecast rows that haven't become a request yet. "Create request" opens the form pre-filled. */
 function ForecastList({ forecast, rows, onCreate }) {
-  const [all, setAll] = useState(false);
   return (
     <Card title="From forecasting" subtitle="Suggestions from the forecasting module that aren't requests yet.">
       <LoadState
@@ -174,14 +170,17 @@ function ForecastList({ forecast, rows, onCreate }) {
         emptyTitle="No new suggestions"
         emptyText="Reorder recommendations and new-item ideas show up here once the forecasting module produces them."
       >
-        <ul className={`grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 -mr-px -mb-px ${forecast.loading ? 'opacity-50' : ''}`}>
-          {(all ? rows : rows.slice(0, 6)).map(f => (
-            <li key={f.key} className="flex flex-col p-4 border-r border-b border-slate-900">
-              <div className="flex items-start justify-between gap-3">
-                <p className="text-lg leading-tight font-bold">{f.product_name || '—'}</p>
-                <p className="disp text-2xl whitespace-nowrap">{num(f.quantity)} {f.unit_of_measure || ''}</p>
+        <ul className={`grid md:grid-cols-2 xl:grid-cols-3 gap-3 p-5 pt-2 ${forecast.loading ? 'opacity-50' : ''}`}>
+          {rows.map(f => (
+            <li key={f.key} className="flex flex-col rounded-3xl bg-ink-50 p-4">
+              <div className="flex items-center gap-3">
+                <Avatar name={f.product_name} />
+                <div className="min-w-0">
+                  <p className="font-bold text-ink-900 truncate">{f.product_name || '—'}</p>
+                  <p className="text-sm text-ink-500">Suggested: {num(f.quantity)} {f.unit_of_measure || ''}</p>
+                </div>
               </div>
-              <p className="my-3 text-sm text-slate-600">{f.reason || 'No reason given.'}</p>
+              <p className="my-3 text-sm text-ink-600">{f.reason || 'No reason given.'}</p>
               <div className="mt-auto flex flex-wrap items-center justify-between gap-2">
                 <span className="flex gap-1.5"><TypeBadge type={f.request_type} /><StatusBadge status={f.priority} /></span>
                 <Button onClick={() => onCreate(f)}>Create request</Button>
@@ -189,9 +188,6 @@ function ForecastList({ forecast, rows, onCreate }) {
             </li>
           ))}
         </ul>
-        {rows.length > 6 && !all && (
-          <Button onClick={() => setAll(true)} className="w-full py-4 !border-0 !border-t !border-slate-900 -outline-offset-4">Show all {rows.length}<ArrowRight className="w-4 h-4" /></Button>
-        )}
       </LoadState>
     </Card>
   );
