@@ -89,6 +89,21 @@ class SupplierMailer
             ."[Confirm / Decline links]\n\nWarm regards,\nProcurement Team\n".config('procurement.email.store_name'));
     }
 
+    /**
+     * Staff noted a yes or no outside the system: ask the supplier to press the button too.
+     *
+     * @throws ProcurementException
+     */
+    public function sendCheck(PurchaseOrder $po, PoDispatchAttempt $attempt, string $intent): array
+    {
+        $po->loadMissing('supplier');
+        $noted = $intent === 'confirm' ? 'you will supply' : "you can't supply";
+
+        return $this->send($po, $attempt, "Please check: Purchase Order {$po->po_number}",
+            "Dear {$po->supplier?->name} team,\n\nWe noted that {$noted} purchase order {$po->po_number}. Please press the right button below, so we know we understood you correctly.\n\n"
+            ."[Confirm / Decline links]\n\nWarm regards,\nProcurement Team\n".config('procurement.email.store_name'));
+    }
+
     /** Signed, so it can't be guessed or changed. It opens a page; only the button there answers. */
     public function link(PoDispatchAttempt $attempt, string $intent): string
     {

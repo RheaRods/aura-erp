@@ -2,6 +2,7 @@
 
 namespace App\Modules\Procurement\Services;
 
+use App\Modules\Procurement\Models\AuditLog;
 use App\Modules\Procurement\Models\GoodsReceipt;
 use App\Modules\Procurement\Models\PoDispatchAttempt;
 use App\Modules\Procurement\Models\PoLine;
@@ -271,8 +272,9 @@ class PurchaseOrderService
     // ---------------------------------------------------------------- replies
 
     /**
-     * Record the supplier's reply. The form may have been filled from an AI
+     * Staff type in the supplier's reply. The form may have been filled from an AI
      * reading (ai_classification_id); if that one needs review, a manager records it.
+     * A typed yes or no doesn't change the order: see VendorResponse::NEEDS_CHECK.
      */
     public function recordResponse(PurchaseOrder $po, array $data): array
     {
@@ -281,7 +283,8 @@ class PurchaseOrderService
         return DB::transaction(function () use ($po, $data) {
             $po = $this->lock($po);
             $this->assertStatus($po, [S::SENT]);
-            $attempt = $this->openAttempt($po);
+            $this->openAttempt($po);
+            $this->assertNothingToCheck($po);
             $intent = $data['intent'];
             $read = isset($data['ai_classification_id']) ? $this->ai->classification($po, $data['ai_classification_id']) : null;
             if ($read['needs_review'] ?? false) {
@@ -301,6 +304,8 @@ class PurchaseOrderService
             }
 
             $needsDecision = in_array($intent, VendorResponse::NEEDS_DECISION, true);
+            $needsCheck = in_array($intent, VendorResponse::NEEDS_CHECK, true);
+            $open = $needsDecision || $needsCheck;
             $response = VendorResponse::create([
                 'po_id' => $po->id,
                 'supplier_id' => $po->supplier_id,
@@ -310,8 +315,8 @@ class PurchaseOrderService
                 'counter_price' => $intent === 'counter' ? ($data['counter_price'] ?? null) : null, // null = only another date
                 'counter_qty' => $intent === 'partial' ? $data['counter_qty'] : null,
                 'confidence' => $read['confidence'] ?? null, // the AI's, if it read the reply
-                'handled_by' => $needsDecision ? null : $this->actingUser->id(),
-                'handled_at' => $needsDecision ? null : now(),
+                'handled_by' => $open ? null : $this->actingUser->id(),
+                'handled_at' => $open ? null : now(),
                 'received_at' => now(),
             ]);
 
@@ -319,19 +324,12 @@ class PurchaseOrderService
                 'response_id' => $response->id, 'intent' => $intent, 'channel' => $response->channel,
                 'counter_price' => $response->counter_price, 'counter_qty' => $response->counter_qty,
                 'new_delivery_date' => $newDate, // no column: decideResponse() reads it from here
-                'needs_manager_decision' => $needsDecision,
+                'needs_manager_decision' => $needsDecision, 'needs_check' => $needsCheck,
                 'ai_classification_id' => $data['ai_classification_id'] ?? null,
                 'ai_intent' => $read['intent'] ?? null,
             ]);
 
-            $next = null;
-            if ($intent === 'confirm') {
-                $this->confirm($po, $attempt);
-            } elseif ($intent === 'decline') {
-                $next = $this->closeAsDeclined($po, $attempt, 'declined', 'Supplier declined');
-            }
-
-            return ['purchase_order' => $po->fresh(['lines']), 'response' => $response, 'fallback_po' => $next];
+            return ['purchase_order' => $po->fresh(['lines']), 'response' => $response, 'fallback_po' => null];
         });
     }
 
@@ -351,6 +349,14 @@ class PurchaseOrderService
                 'response_id' => $response->id, 'intent' => $intent, 'channel' => 'button', 'decided_by' => 'supplier',
                 'needs_manager_decision' => false,
             ]);
+            // Their own answer settles what staff typed in before, right or wrong.
+            foreach ($po->vendorResponses()->awaitingCheck()->get() as $typed) {
+                $typed->update(['handled_at' => now()]);
+                $this->audit->log('REPLY_CHECKED', 'purchase_order', $po->id, null, [
+                    'response_id' => $typed->id, 'intent' => $typed->intent, 'decided_by' => 'supplier',
+                    'result' => $typed->intent === $intent ? 'supplier' : 'mismatch',
+                ]);
+            }
 
             if ($intent === 'confirm') {
                 $this->confirm($po, $attempt);
@@ -364,11 +370,92 @@ class PurchaseOrderService
         $this->emailNextSupplier($next);
     }
 
-    /** Manager accepts or rejects a counter-offer (price and/or delivery date) or partial quantity. */
+    /** Ask the supplier by email to press Confirm or Decline themselves. */
+    public function askSupplier(PurchaseOrder $po): array
+    {
+        $this->rules->requireRole('buyer', 'manager', 'admin');
+
+        return DB::transaction(function () use ($po) {
+            $po = $this->lock($po);
+            $this->assertStatus($po, [S::SENT]);
+            $attempt = $this->openAttempt($po);
+            $typed = $po->vendorResponses()->awaitingCheck()->first()
+                ?? throw new ProcurementException("There is no typed-in answer to check for {$po->po_number}.");
+            $delivery = $this->mailer->delivery($po->supplier?->email);
+            $this->audit->log('SUPPLIER_ASKED', 'purchase_order', $po->id, null, [
+                'response_id' => $typed->id, 'attempt_id' => $attempt->id, 'delivery' => ['mode' => $delivery['mode'], 'to' => $delivery['to']],
+            ]);
+            $this->mailer->sendCheck($po, $attempt, $typed->intent); // last, so a failed email undoes the log
+
+            return ['purchase_order' => $po->fresh(['lines']), 'delivery' => $delivery];
+        });
+    }
+
+    /** A manager checked a typed-in yes or no. $comment says how. If it is wrong, the order keeps waiting. */
+    private function decideCheck(VendorResponse $typed, bool $right, ?string $comment): array
+    {
+        $this->rules->requireRole(...ApprovalRules::APPROVER_ROLES);
+        if (mb_strlen(trim((string) $comment)) < 3) {
+            throw new ProcurementException('Write how you checked it, e.g. "called them" or "saw their email".');
+        }
+        $po = $this->lock($typed->purchaseOrder);
+        $this->assertStatus($po, [S::SENT]);
+        $attempt = $this->openAttempt($po);
+        $typedBy = AuditLog::query()->where('entity_id', $po->id)->where('action', 'VENDOR_REPLIED')->get(['user_id', 'new_values'])
+            ->first(fn ($a) => ($a->new_values['response_id'] ?? null) === $typed->id)?->user_id;
+        if ($right && ! config('procurement.allow_self_approval') && $typedBy === $this->actingUser->id()) {
+            throw new ProcurementException('You typed this answer in, so someone else has to check it.', 403);
+        }
+
+        $typed->update(['handled_by' => $this->actingUser->id(), 'handled_at' => now()]);
+        $this->audit->log('REPLY_CHECKED', 'purchase_order', $po->id, null, [
+            'response_id' => $typed->id, 'intent' => $typed->intent, 'result' => $right ? 'manager' : 'wrong', 'comment' => $comment,
+        ]);
+        $next = null;
+        if ($right && $typed->intent === 'confirm') {
+            $this->confirm($po, $attempt);
+        } elseif ($right) {
+            $next = $this->closeAsDeclined($po, $attempt, 'declined', 'Supplier declined');
+        }
+
+        return ['purchase_order' => $po->fresh(['lines']), 'fallback_po' => $next];
+    }
+
+    /** Confirmed because of a typed-in "yes" that turns out to be wrong: wait for the supplier again. */
+    public function reopen(PurchaseOrder $po, string $comment): PurchaseOrder
+    {
+        $this->rules->requireRole(...ApprovalRules::APPROVER_ROLES);
+
+        return DB::transaction(function () use ($po, $comment) {
+            $po = $this->lock($po);
+            $this->assertStatus($po, [S::CONFIRMED]);
+            $typed = $po->vendorResponses()->where('intent', 'confirm')->get();
+            if ($typed->isEmpty() || $typed->contains('channel', 'button')) {
+                throw new ProcurementException("The supplier confirmed {$po->po_number} themselves, so it can't be reopened.");
+            }
+            if (GoodsReceipt::query()->where('po_id', $po->id)->exists()) {
+                throw new ProcurementException("Goods for {$po->po_number} have already arrived.");
+            }
+            $attempt = PoDispatchAttempt::query()->where('po_id', $po->id)->where('outcome', 'confirmed')->latest('created_at')->firstOrFail();
+
+            $this->transition($po, S::SENT, ['vendor_confirmation_status' => 'pending', 'vendor_confirmed_at' => null]);
+            $attempt->update(['outcome' => 'pending']);
+            $this->audit->log('REPLY_CHECKED', 'purchase_order', $po->id, ['status' => S::CONFIRMED], [
+                'status' => S::SENT, 'response_id' => $typed->last()->id, 'intent' => 'confirm', 'result' => 'wrong', 'comment' => $comment,
+            ]);
+
+            return $po->fresh(['lines']);
+        });
+    }
+
+    /** Manager accepts or rejects a counter-offer (price and/or delivery date) or partial quantity, or checks a typed-in yes / no. */
     public function decideResponse(VendorResponse $response, string $decision, ?string $comment): array
     {
         return DB::transaction(function () use ($response, $decision, $comment) {
             $response = VendorResponse::query()->lockForUpdate()->findOrFail($response->id);
+            if (in_array($response->intent, VendorResponse::NEEDS_CHECK, true) && ! $response->handled_at) {
+                return $this->decideCheck($response, $decision === 'accept', $comment);
+            }
             if (! in_array($response->intent, VendorResponse::NEEDS_DECISION, true) || $response->handled_at) {
                 throw new ProcurementException('This reply does not need a decision (or was already decided).');
             }
@@ -432,7 +519,13 @@ class PurchaseOrderService
         return DB::transaction(function () use ($po) {
             $po = $this->lock($po);
             $this->assertStatus($po, [S::SENT]);
-            $next = $this->closeAsDeclined($po, $this->openAttempt($po), 'timeout', 'No reply before the deadline');
+            $this->assertNothingToCheck($po);
+            $attempt = $this->openAttempt($po);
+            if ($attempt->deadline_at?->isFuture()) {
+                $until = $attempt->deadline_at->copy()->setTimezone(config('procurement.business_hours.timezone'))->format('j M, g:i A');
+                throw new ProcurementException("The supplier still has time to answer, until {$until}.");
+            }
+            $next = $this->closeAsDeclined($po, $attempt, 'timeout', 'No reply before the deadline');
 
             return ['purchase_order' => $po->fresh(['lines']), 'fallback_po' => $next];
         });
@@ -566,6 +659,13 @@ class PurchaseOrderService
         $maxAllowed = $approved * (1 + config('procurement.fallback_max_increase_pct', 10) / 100);
 
         return $limit !== null && (float) $po->total_amount <= $limit && (float) $po->total_amount <= $maxAllowed + 0.005;
+    }
+
+    private function assertNothingToCheck(PurchaseOrder $po): void
+    {
+        if ($po->vendorResponses()->awaitingCheck()->exists()) {
+            throw new ProcurementException("An answer to {$po->po_number} was already typed in. Check that one first.");
+        }
     }
 
     private function openAttempt(PurchaseOrder $po): PoDispatchAttempt

@@ -41,7 +41,8 @@ class PurchaseOrderController extends Controller
 
         $page = PurchaseOrder::query()
             ->with(['supplier:supplier_id,name,city', 'request:id,request_number,priority,product_name', 'dispatchAttempts', 'lines:id,po_id,quantity,received_quantity'])
-            ->withCount(['vendorResponses as pending_decisions_count' => fn ($q) => $q->whereIn('intent', ['counter', 'partial'])->whereNull('handled_at')])
+            ->withCount(['vendorResponses as pending_decisions_count' => fn ($q) => $q->whereIn('intent', ['counter', 'partial'])->whereNull('handled_at'),
+                'vendorResponses as pending_checks_count' => fn ($q) => $q->awaitingCheck()])
             ->addSelect(['invoice_status' => InvoiceLookup::worstStatus()])
             ->when($v['status'] ?? null, fn ($q, $s) => $q->where('status', $s))
             ->when($v['stage'] ?? null, fn ($q, $st) => $q->whereIn('status', self::STAGES[$st]))
@@ -63,6 +64,7 @@ class PurchaseOrderController extends Controller
             'dispatchAttempts', 'vendorResponses', 'goodsReceipts',
         ]);
         VendorResponse::attachProposedDates($purchaseOrder->vendorResponses);
+        VendorResponse::attachChecks($purchaseOrder->vendorResponses);
         $names = DB::table('user_profiles')
             ->whereIn('id', array_filter([$purchaseOrder->created_by, $purchaseOrder->approved_by]))
             ->pluck('full_name', 'id');
@@ -75,6 +77,7 @@ class PurchaseOrderController extends Controller
                 'standard' => $unsent ? $mailer->standardEmail($purchaseOrder) : null,
                 'emailed_attempt_ids' => $purchaseOrder->dispatchAttempts->isEmpty() ? [] : AuditLog::emailedAttemptIds([$purchaseOrder->id]),
                 'automation' => config('procurement.automation'),
+                'asked_at' => $purchaseOrder->status === 'sent' ? AuditLog::query()->where('entity_id', $purchaseOrder->id)->where('action', 'SUPPLIER_ASKED')->max('created_at') : null,
             ],
             'created_by_name' => $names[$purchaseOrder->created_by] ?? null,
             'approved_by_name' => $names[$purchaseOrder->approved_by] ?? null,
@@ -125,6 +128,18 @@ class PurchaseOrderController extends Controller
     public function recordResponse(RecordVendorResponseRequest $request, PurchaseOrder $purchaseOrder): JsonResponse
     {
         return response()->json($this->service->recordResponse($purchaseOrder, $request->validated()), 201);
+    }
+
+    public function askSupplier(PurchaseOrder $purchaseOrder): JsonResponse
+    {
+        return response()->json($this->service->askSupplier($purchaseOrder));
+    }
+
+    public function reopen(Request $request, PurchaseOrder $purchaseOrder): JsonResponse
+    {
+        $v = $request->validate(['comment' => ['required', 'string', 'min:3', 'max:1000']]);
+
+        return response()->json($this->service->reopen($purchaseOrder, $v['comment']));
     }
 
     public function timeout(PurchaseOrder $purchaseOrder): JsonResponse

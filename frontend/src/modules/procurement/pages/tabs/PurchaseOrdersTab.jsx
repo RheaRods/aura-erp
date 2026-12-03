@@ -17,7 +17,7 @@ const NEXT = {
   pending_approval: ['A manager has to approve this order first.', 'Open order'],
   approved: ['Approved and ready to go to the supplier.', 'Send order'],
   sent: ['Waiting for the supplier to say yes or no.', 'Record reply'],
-  confirmed: ['The supplier said yes. Follow the delivery next.', 'Open order'],
+  confirmed: ['This order is confirmed. Follow the delivery next.', 'Open order'],
   declined: ["This supplier couldn't take the order.", 'Open order'],
   cancelled: ['This order was cancelled.', 'Open order'],
 };
@@ -92,7 +92,8 @@ export default function PurchaseOrdersTab({ goTo, focusId }) {
             name: r.supplier?.name || 'No supplier',
             sub: <>{r.po_number}{open ? <> · <Countdown deadline={open.deadline_at} compact inherit /></> : ` · ${r.request?.product_name || ''}`}</>,
             value: inr(r.total_amount),
-            badge: r.pending_decisions_count > 0 ? <StatusBadge dark tone="amber" label="counter-offer" /> : <StatusBadge dark status={r.status} />,
+            badge: r.pending_decisions_count > 0 ? <StatusBadge dark tone="amber" label="counter-offer" />
+              : r.pending_checks_count > 0 ? <StatusBadge dark tone="amber" label="check reply" /> : <StatusBadge dark status={r.status} />,
           };
         }}
         detail={r => {
@@ -102,7 +103,7 @@ export default function PurchaseOrdersTab({ goTo, focusId }) {
             <>
               <PanelHead
                 over={<span className="font-semibold">{r.po_number}</span>}
-                badges={<><StatusBadge dark status={r.status} />{r.pending_decisions_count > 0 && <StatusBadge dark tone="amber" label="counter-offer" />}</>}
+                badges={<><StatusBadge dark status={r.status} />{r.pending_decisions_count > 0 && <StatusBadge dark tone="amber" label="counter-offer" />}{r.pending_checks_count > 0 && <StatusBadge dark tone="amber" label="check reply" />}</>}
                 title={inr(r.total_amount)}
                 name={r.supplier?.name || 'No supplier'}
                 side={r.supplier?.city}
@@ -121,8 +122,8 @@ export default function PurchaseOrdersTab({ goTo, focusId }) {
                   <Hourglass className="w-4 h-4" /> Reply: <Countdown deadline={open.deadline_at} compact inherit />
                 </p>
               )}
-              <PanelFoot text={r.pending_decisions_count > 0 ? 'The supplier made a counter-offer. Someone has to decide.' : text}>
-                <PanelButton ghost={r.status === 'confirmed'} onClick={() => setOpenId(r.id)}>{r.pending_decisions_count > 0 ? 'See the offer' : action}</PanelButton>
+              <PanelFoot text={r.pending_decisions_count > 0 ? 'The supplier made a counter-offer. Someone has to decide.' : r.pending_checks_count > 0 ? 'A reply was typed in. It counts once the supplier or a manager has checked it.' : text}>
+                <PanelButton ghost={r.status === 'confirmed'} onClick={() => setOpenId(r.id)}>{r.pending_decisions_count > 0 ? 'See the offer' : r.pending_checks_count > 0 ? 'Check the reply' : action}</PanelButton>
                 {r.status === 'confirmed' && <PanelButton onClick={() => goTo('deliveries', r.id)}>Follow delivery</PanelButton>}
               </PanelFoot>
             </>

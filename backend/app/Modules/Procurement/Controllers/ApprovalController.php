@@ -51,11 +51,19 @@ class ApprovalController extends Controller
             ->get();
         VendorResponse::attachProposedDates($counterOffers);
 
+        $replyChecks = VendorResponse::query()->awaitingCheck()
+            ->whereHas('purchaseOrder', fn ($q) => $q->where('status', PurchaseOrderStatus::SENT))
+            ->with(['supplier:supplier_id,name', 'purchaseOrder:id,po_number,total_amount'])
+            ->orderBy('received_at')
+            ->get();
+        VendorResponse::attachChecks($replyChecks);
+
         return response()->json([
             'shortlists' => $shortlists,
             'purchase_orders' => $purchaseOrders,
             'counter_offers' => $counterOffers,
-            'total' => $shortlists->count() + $purchaseOrders->count() + $counterOffers->count(),
+            'reply_checks' => $replyChecks,
+            'total' => $shortlists->count() + $purchaseOrders->count() + $counterOffers->count() + $replyChecks->count(),
         ]);
     }
 }

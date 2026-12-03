@@ -42,6 +42,8 @@ export const procurementApi = {
   markSent: (id, data) => api.post(`${BASE}/purchase-orders/${id}/send`, data), // { email: { subject, body } | null }
   emailPurchaseOrder: (id, data) => api.post(`${BASE}/purchase-orders/${id}/email`, data), // { subject, body }: really sends it
   recordResponse: (id, data) => api.post(`${BASE}/purchase-orders/${id}/responses`, data),
+  askSupplier: id => api.post(`${BASE}/purchase-orders/${id}/ask-supplier`, {}), // emails them to press Confirm or Decline
+  reopen: (id, data) => api.post(`${BASE}/purchase-orders/${id}/reopen`, data), // { comment }: a typed-in yes was wrong
   markTimedOut: id => api.post(`${BASE}/purchase-orders/${id}/timeout`, {}),
   decideResponse: (responseId, data) => api.post(`${BASE}/responses/${responseId}/decision`, data), // { decision: accept|reject, comment }
 

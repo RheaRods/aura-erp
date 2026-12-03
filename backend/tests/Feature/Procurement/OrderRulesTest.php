@@ -8,6 +8,7 @@ use App\Modules\Procurement\Models\PoDispatchAttempt;
 use App\Modules\Procurement\Models\ProcurementRequest;
 use App\Modules\Procurement\Models\ProcurementShortlist;
 use App\Modules\Procurement\Models\PurchaseOrder;
+use App\Modules\Procurement\Models\VendorResponse;
 use App\Modules\Procurement\Services\InvoiceLookup;
 use App\Modules\Procurement\Services\PurchaseOrderService;
 use App\Modules\Procurement\Services\RequestService;
@@ -77,6 +78,8 @@ class OrderRulesTest extends TestCase
             'purchase_orders' => ['po_number', 'procurement_request_id', 'vendor_id', 'supplier_id:integer', 'status', 'total_amount:decimal', 'order_date', 'expected_delivery', 'created_by', 'approved_by', 'approved_at', 'vendor_confirmed_at', 'vendor_confirmation_status', 'cancellation_reason', 'created_via'],
             'po_lines' => ['po_id', 'line_number:integer', 'item_description', 'product_id:integer', 'quantity:decimal', 'unit_price:decimal', 'received_quantity:decimal'],
             'po_dispatch_attempts' => ['po_id', 'supplier_id:integer', 'rank:integer', 'sent_at', 'deadline_at', 'reminder_sent_at', 'outcome'],
+            'vendor_responses' => ['po_id', 'supplier_id:integer', 'channel', 'raw_text', 'intent', 'counter_price:decimal', 'counter_qty:decimal', 'confidence:decimal', 'handled_by', 'handled_at', 'received_at'],
+            'goods_receipts' => ['po_id'],
             'invoices' => ['invoice_id:integer', 'purchase_order_id', 'invoice_number', 'invoice_date', 'due_date', 'grand_total:decimal', 'total_amount:decimal', 'match_status', 'match_note', 'payment_status'],
             'invoice_line_items' => ['line_id:integer', 'invoice_id:integer', 'line_number:integer', 'item_name', 'quantity:decimal', 'unit_cost:decimal', 'po_line_id', 'po_quantity:decimal', 'received_quantity:decimal', 'po_rate:decimal', 'match_status', 'match_note'],
         ];
@@ -112,6 +115,14 @@ class OrderRulesTest extends TestCase
         $this->orders()->markSent($po);
 
         return $po->fresh();
+    }
+
+    /** Nobody answered, and the deadline has passed. */
+    private function timeOut(PurchaseOrder $po): array
+    {
+        PoDispatchAttempt::query()->where('po_id', $po->id)->update(['deadline_at' => now()->subMinute()]);
+
+        return $this->orders()->markTimedOut($po);
     }
 
     private function orders(): PurchaseOrderService
@@ -179,7 +190,7 @@ class OrderRulesTest extends TestCase
         $po = $this->sentOrder($prices);
         ApprovalThreshold::query()->update(['max_amount' => $limit]);
 
-        $next = $this->orders()->markTimedOut($po)['fallback_po'];
+        $next = $this->timeOut($po)['fallback_po'];
 
         $this->assertSame(['declined', $expected, 2], [$po->fresh()->status, $next->status, $next->supplier_id]);
         $this->assertSame($expected === 'draft' ? self::MANAGER : null, $next->approved_by);
@@ -188,14 +199,14 @@ class OrderRulesTest extends TestCase
 
     public function test_an_unapproved_fallback_cannot_be_sent(): void
     {
-        $next = $this->orders()->markTimedOut($this->sentOrder([100, 200]))['fallback_po'];
+        $next = $this->timeOut($this->sentOrder([100, 200]))['fallback_po'];
         $this->expectException(ProcurementException::class);
         $this->orders()->markSent($next);
     }
 
     public function test_raising_an_order_past_its_approval_needs_a_new_approval(): void
     {
-        $next = $this->orders()->markTimedOut($this->sentOrder())['fallback_po'];
+        $next = $this->timeOut($this->sentOrder())['fallback_po'];
         $line = $next->lines()->first();
 
         $same = $this->orders()->update($next, ['lines' => [['id' => $line->id, 'unit_price' => 110]]]);
@@ -210,7 +221,7 @@ class OrderRulesTest extends TestCase
         $request = $po->request;
         for ($rank = 1; $rank <= 3; $rank++) {
             $this->assertSame($rank, $po->supplier_id);
-            $next = $this->orders()->markTimedOut($po)['fallback_po'];
+            $next = $this->timeOut($po)['fallback_po'];
             if ($next) {
                 $this->orders()->markSent($next);
                 $po = $next->fresh();
@@ -222,6 +233,110 @@ class OrderRulesTest extends TestCase
         $this->assertEqualsCanonicalizing([1, 2, 3], app(RequestService::class)->excludedSupplierIds($request));
         $this->assertSame(0, ProcurementShortlist::query()->where('status', 'approved')->count());
         $this->assertSame(1, AuditLog::query()->where('action', 'REDISCOVERY_REQUIRED')->count());
+    }
+
+    // ------------------------------------------------- is the reply really true?
+
+    private function typeIn(PurchaseOrder $po, string $intent): VendorResponse
+    {
+        return $this->orders()->recordResponse($po, ['intent' => $intent, 'notes' => 'They said nothing'])['response'];
+    }
+
+    private function check(VendorResponse $r): string
+    {
+        VendorResponse::attachChecks($r->newCollection([$r = $r->fresh()]));
+
+        return $r->check;
+    }
+
+    private function supplierClicks(PurchaseOrder $po, string $intent): void
+    {
+        $this->orders()->supplierReplied(PoDispatchAttempt::query()->where('po_id', $po->id)->firstOrFail(), $intent, null);
+    }
+
+    public function test_a_typed_in_yes_or_no_does_not_change_the_order(): void
+    {
+        foreach (['confirm', 'decline'] as $intent) {
+            $po = $this->sentOrder();
+            $typed = $this->typeIn($po, $intent);
+            $this->assertSame(['sent', 'waiting'], [$po->fresh()->status, $this->check($typed)]);
+            $this->assertSame('pending', PoDispatchAttempt::query()->where('po_id', $po->id)->value('outcome'));
+            $this->assertSame(1, PurchaseOrder::query()->where('procurement_request_id', $po->procurement_request_id)->count(), 'no next supplier yet');
+            ProcurementShortlist::query()->delete();
+        }
+    }
+
+    public function test_the_supplier_s_own_click_decides(): void
+    {
+        $po = $this->sentOrder();
+        $typed = $this->typeIn($po, 'confirm');
+        $this->supplierClicks($po, 'confirm');
+        $this->assertSame(['confirmed', 'supplier'], [$po->fresh()->status, $this->check($typed)]);
+
+        ProcurementShortlist::query()->delete();
+        $po = $this->sentOrder();
+        $typed = $this->typeIn($po, 'confirm');
+        $this->supplierClicks($po, 'decline');
+        $this->assertSame(['declined', 'mismatch'], [$po->fresh()->status, $this->check($typed)]);
+    }
+
+    public function test_a_manager_can_check_it_but_not_their_own_and_not_without_saying_how(): void
+    {
+        $po = $this->sentOrder();
+        $typed = $this->typeIn($po, 'confirm');
+        $refused = function (?string $comment, string $why) use ($typed) {
+            try {
+                $this->orders()->decideResponse($typed, 'accept', $comment);
+                $this->fail($why);
+            } catch (ProcurementException) {
+                $this->assertNull($typed->fresh()->handled_at);
+            }
+        };
+        $refused('Called them', 'checked their own answer');
+        config(['procurement.allow_self_approval' => true]);
+        $refused(null, 'no reason given');
+
+        $this->orders()->decideResponse($typed, 'accept', 'Called them');
+        $this->assertSame(['confirmed', 'manager'], [$po->fresh()->status, $this->check($typed)]);
+    }
+
+    public function test_a_buyer_cannot_check_an_answer(): void
+    {
+        $typed = $this->typeIn($this->sentOrder(), 'confirm');
+        $this->actAs(self::BUYER, 'buyer');
+        $this->expectException(AuthorizationException::class);
+        $this->orders()->decideResponse($typed, 'accept', 'Called them');
+    }
+
+    public function test_a_wrong_answer_leaves_the_order_waiting(): void
+    {
+        $po = $this->sentOrder();
+        $typed = $this->typeIn($po, 'decline');
+        $this->orders()->decideResponse($typed, 'reject', 'They never answered');
+        $this->assertSame(['sent', 'wrong'], [$po->fresh()->status, $this->check($typed)]);
+        $this->supplierClicks($po, 'confirm');
+        $this->assertSame(['confirmed', 'wrong'], [$po->fresh()->status, $this->check($typed)]);
+    }
+
+    public function test_an_order_confirmed_by_a_wrong_answer_can_be_reopened_but_not_the_supplier_s_own(): void
+    {
+        config(['procurement.allow_self_approval' => true]);
+        $po = $this->sentOrder();
+        $typed = $this->typeIn($po, 'confirm');
+        $this->orders()->decideResponse($typed, 'accept', 'Called them');
+        $this->orders()->reopen($po, 'It was another supplier');
+        $this->assertSame(['sent', 'pending', 'wrong'], [$po->fresh()->status, $po->fresh()->vendor_confirmation_status, $this->check($typed)]);
+
+        $this->supplierClicks($po, 'confirm');
+        $this->expectException(ProcurementException::class);
+        $this->orders()->reopen($po, 'Try again');
+    }
+
+    public function test_an_order_cannot_time_out_early(): void
+    {
+        $po = $this->sentOrder();
+        $this->expectException(ProcurementException::class);
+        $this->orders()->markTimedOut($po);
     }
 
     // ---------------------------------------------------------- business hours

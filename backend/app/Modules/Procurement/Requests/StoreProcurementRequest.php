@@ -42,9 +42,8 @@ class StoreProcurementRequest extends FormRequest
             'source_recommendation_id' => $newItem
                 ? ['prohibited']
                 : ['nullable', 'integer', Rule::exists('ai_recommendations', 'recommend_id')],
-            'source_opportunity_id' => $newItem
-                ? ['nullable', 'integer', Rule::exists('inventory_opportunities', 'opportunity_id')]
-                : ['prohibited'],
+            // Forecast "opportunities" can be products we already stock: then it is a reorder.
+            'source_opportunity_id' => ['nullable', 'integer', 'prohibits:source_recommendation_id', Rule::exists('inventory_opportunities', 'opportunity_id')],
 
             'quantity' => ['required', 'numeric', 'gt:0', 'max:1000000'],
             'priority' => ['required', Rule::in(ProcurementRequest::PRIORITIES)],

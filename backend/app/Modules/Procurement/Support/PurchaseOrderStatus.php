@@ -40,7 +40,8 @@ final class PurchaseOrderStatus
         self::PENDING_APPROVAL => [self::APPROVED, self::DRAFT, self::CANCELLED],
         self::APPROVED => [self::SENT, self::CANCELLED],
         self::SENT => [self::CONFIRMED, self::DECLINED, self::CANCELLED],
-        self::CONFIRMED => [self::DISPATCHED, self::OUT_FOR_DELIVERY, self::DELIVERED, self::CANCELLED],
+        // confirmed -> sent: a hand-typed "yes" turned out to be wrong.
+        self::CONFIRMED => [self::SENT, self::DISPATCHED, self::OUT_FOR_DELIVERY, self::DELIVERED, self::CANCELLED],
         self::DISPATCHED => [self::OUT_FOR_DELIVERY, self::DELIVERED],
         self::OUT_FOR_DELIVERY => [self::DELIVERED],
         self::DECLINED => [],

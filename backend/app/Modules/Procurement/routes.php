@@ -60,6 +60,8 @@ Route::middleware('procurement.acting-user:required')->group(function () {
         Route::post('/purchase-orders/{purchaseOrder}/send', [PurchaseOrderController::class, 'send'])->name('purchase-orders.send');
         Route::post('/purchase-orders/{purchaseOrder}/email', [PurchaseOrderController::class, 'email'])->name('purchase-orders.email');
         Route::post('/purchase-orders/{purchaseOrder}/responses', [PurchaseOrderController::class, 'recordResponse'])->name('purchase-orders.responses');
+        Route::post('/purchase-orders/{purchaseOrder}/ask-supplier', [PurchaseOrderController::class, 'askSupplier'])->name('purchase-orders.ask-supplier');
+        Route::post('/purchase-orders/{purchaseOrder}/reopen', [PurchaseOrderController::class, 'reopen'])->name('purchase-orders.reopen');
         Route::post('/purchase-orders/{purchaseOrder}/timeout', [PurchaseOrderController::class, 'timeout'])->name('purchase-orders.timeout');
         Route::post('/purchase-orders/{purchaseOrder}/delivery-status', [PurchaseOrderController::class, 'deliveryStatus'])->name('purchase-orders.delivery-status');
         Route::post('/purchase-orders/{purchaseOrder}/receipts', [PurchaseOrderController::class, 'receipt'])->name('purchase-orders.receipts');
