@@ -13,6 +13,9 @@ RUN setcap -r /usr/local/bin/frankenphp
 WORKDIR /app
 COPY --from=vendor /app /app
 
+# The AI service may have to start first, so it gets more time than locally.
+ENV AGENTS_HEALTH_TIMEOUT=10 AGENTS_CALL_TIMEOUT=60
+
 # Only /tmp is sure to be writable. Nothing there is kept: all data is in the database.
 ENV APP_ENV=production APP_DEBUG=false LOG_CHANNEL=stderr SESSION_DRIVER=array CACHE_STORE=file \
     LARAVEL_STORAGE_PATH=/tmp/storage XDG_DATA_HOME=/tmp/caddy XDG_CONFIG_HOME=/tmp/caddy PORT=80
