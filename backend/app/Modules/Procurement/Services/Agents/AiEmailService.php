@@ -83,7 +83,7 @@ class AiEmailService
 
     private function ask(PurchaseOrder $po, string $step, callable $call): array
     {
-        set_time_limit(60);
+        set_time_limit((int) config('procurement.agents.call_timeout_seconds', 30) + 30);
         try {
             return $call();
         } catch (AgentsUnavailable $e) {

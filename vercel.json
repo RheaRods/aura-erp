@@ -11,6 +11,14 @@
     "backend": {
       "root": "backend/",
       "runtime": "container",
+      "entrypoint": "Dockerfile",
+      "bindings": [
+        { "type": "service", "service": "agents", "format": "url", "env": "AGENTS_URL" }
+      ]
+    },
+    "agents": {
+      "root": "agents/",
+      "runtime": "container",
       "entrypoint": "Dockerfile"
     }
   },

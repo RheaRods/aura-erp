@@ -119,8 +119,8 @@ return [
     'agents' => [
         'url' => env('AGENTS_URL', 'http://127.0.0.1:8001'),
         'token' => env('AGENTS_API_TOKEN'),
-        'health_timeout_seconds' => 3,
-        'call_timeout_seconds' => 30,
+        'health_timeout_seconds' => (int) env('AGENTS_HEALTH_TIMEOUT', 3),
+        'call_timeout_seconds' => (int) env('AGENTS_CALL_TIMEOUT', 30), // keep it above the agents' LLM_TIMEOUT_SECONDS
     ],
 
     // Names used in purchase order emails.

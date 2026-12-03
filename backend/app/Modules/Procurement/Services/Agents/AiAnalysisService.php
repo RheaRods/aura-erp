@@ -77,13 +77,14 @@ class AiAnalysisService
             throw new ProcurementException('There are no suppliers to analyse for this request yet.');
         }
 
-        // Two calls of up to 30 s each. One run per request at a time.
-        $lock = Cache::lock("procurement:ai-run:{$request->id}", 90);
+        // Two calls. One run per request at a time.
+        $limit = 2 * (int) config('procurement.agents.call_timeout_seconds', 30) + 30;
+        $lock = Cache::lock("procurement:ai-run:{$request->id}", $limit);
         if (! $lock->get()) {
             throw new ProcurementException('The AI is already analysing this request. Try again in a minute.', 409);
         }
         try {
-            set_time_limit(120);
+            set_time_limit($limit + 30);
             $input = ['request' => $payload['request'], 'candidates' => $payload['candidates']];
             $performance = $this->agents->supplierPerformance($input);
             $selection = $this->agents->vendorSelection($input + ['analysis' => array_values($performance['result']), 'code_top3' => $payload['code_top3']]);
