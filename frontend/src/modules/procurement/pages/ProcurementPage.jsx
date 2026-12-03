@@ -1,4 +1,6 @@
-import React, { useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
+import '@fontsource-variable/archivo/wdth.css';
+import '../procurement.css';
 import { FileText, Trophy, ClipboardList, Truck, Building2, ShieldCheck } from 'lucide-react';
 import { useCurrentUser } from '@/lib/auth/CurrentUserContext';
 import HealthChip from '../components/HealthChip';
@@ -22,51 +24,53 @@ const TABS = [
 ];
 
 export function ProcurementPage() {
-  const [active, setActive] = useState(TABS[0].id);
+  // focusId: what the next tab should open with, e.g. the request to rank
+  const [{ active, focusId }, setView] = useState({ active: TABS[0].id, focusId: null });
+  const goTo = useCallback((tab, id = null) => setView({ active: tab, focusId: id }), []);
   const { profile } = useCurrentUser();
+  const tabs = useRef(null);
+  useEffect(() => { // the menu scrolls sideways on small screens
+    const el = tabs.current?.querySelector('[aria-selected=true]');
+    if (el) tabs.current.scrollTo({ left: el.offsetLeft - 60, behavior: 'smooth' });
+  }, [active]);
   const { Component } = TABS.find(t => t.id === active);
   const locked = useLocked();
-  if (locked) return <AccessCodeForm />;
 
   return (
-    <div>
-      <div className="mb-5 flex flex-wrap items-start justify-between gap-3">
-        <div>
-          <h1 className="text-xl font-semibold text-slate-900 leading-tight">Procurement</h1>
-          {profile && (
-            <p className="text-sm text-slate-500 mt-0.5">
-              {profile.full_name || 'User'} · <span className="capitalize">{profile.role}</span>
-            </p>
-          )}
-        </div>
-        <HealthChip />
-      </div>
+    <div className="procurement">
+      {locked ? <AccessCodeForm /> : (
+        <>
+          <div className="flex flex-wrap items-center justify-between gap-3 mb-8">
+            <div ref={tabs} role="tablist" aria-label="Procurement" className="no-scrollbar relative flex max-w-full overflow-x-auto border border-slate-900 bg-white">
+              {TABS.map(({ id, label, icon: Icon }) => {
+                const selected = id === active;
+                return (
+                  <button
+                    key={id}
+                    role="tab"
+                    aria-selected={selected}
+                    onClick={() => goTo(id)}
+                    className={`lbl flex items-center gap-2 px-4 py-3 text-[13px] whitespace-nowrap border-r border-slate-900 last:border-r-0 -outline-offset-4 ${
+                      selected ? 'bg-slate-900 text-white' : 'hover:bg-yellow-300'
+                    }`}
+                  >
+                    <Icon className="w-4 h-4" aria-hidden="true" />
+                    {label}
+                  </button>
+                );
+              })}
+            </div>
+            <div className="flex items-center gap-3 text-sm text-slate-600">
+              {profile && <span>{profile.full_name || 'User'} · <span className="capitalize">{profile.role}</span></span>}
+              <HealthChip />
+            </div>
+          </div>
 
-      <div role="tablist" className="flex gap-1.5 mb-5 overflow-x-auto pb-0.5">
-        {TABS.map(({ id, label, icon: Icon }) => {
-          const selected = id === active;
-          return (
-            <button
-              key={id}
-              role="tab"
-              aria-selected={selected}
-              onClick={() => setActive(id)}
-              className={`flex items-center gap-1.5 px-3.5 py-2 rounded-lg text-sm font-medium whitespace-nowrap transition ${
-                selected
-                  ? 'bg-slate-800 text-white'
-                  : 'bg-white border border-slate-200 text-slate-600 hover:text-slate-900'
-              }`}
-            >
-              <Icon className="w-4 h-4" />
-              {label}
-            </button>
-          );
-        })}
-      </div>
-
-      <div role="tabpanel">
-        <Component />
-      </div>
+          <div role="tabpanel">
+            <Component key={active} goTo={goTo} focusId={focusId} />
+          </div>
+        </>
+      )}
     </div>
   );
 }

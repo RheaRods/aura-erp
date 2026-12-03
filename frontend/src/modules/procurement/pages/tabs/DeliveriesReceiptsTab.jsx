@@ -1,60 +1,116 @@
 import React, { useState } from 'react';
 import procurementApi from '../../api/procurementApi';
-import { useApi } from '../../hooks/useApi';
-import { Card, Table, StatusBadge, LoadState, inputClass } from '../../components/ui';
+import { useStatusList } from '../../hooks/useStatusList';
+import { StatusBadge } from '../../components/ui';
+import { Area, Bars, Board, FilterTabs, Journey, PageHead, SheetButton, SheetFoot, SheetHead, Split, StatCard, StatRow, Facts } from '../../components/board';
 import DeliveryDrawer from '../../components/DeliveryDrawer';
 import { InvoiceBadge } from '../../components/InvoiceSection';
-import { date, inr, receiptProgress } from '../../utils/format';
+import { daysUntil, dueText, inr, inrWhole, num, receiptProgress, shortDate } from '../../utils/format';
 
 const STATUSES = ['', 'confirmed', 'dispatched', 'out_for_delivery', 'delivered'];
+const STEPS = ['Confirmed', 'Dispatched', 'Out for delivery', 'Delivered'];
+const NEXT = {
+  confirmed: 'The supplier is preparing the goods.',
+  dispatched: 'The goods have left the supplier.',
+  out_for_delivery: 'Almost here. Get ready to receive it.',
+  delivered: 'It has arrived. Record what came in.',
+};
+const sum = (po, key) => (po.lines || []).reduce((s, l) => s + Number(l[key] || 0), 0);
 
 /** Deliveries & Receipts: confirmed POs on their way in → track delivery, receive goods, review. */
-export default function DeliveriesReceiptsTab() {
+export default function DeliveriesReceiptsTab({ focusId }) {
   const [status, setStatus] = useState('');
-  const [openId, setOpenId] = useState(null);
-  const list = useApi(opts => procurementApi.listPurchaseOrders(status ? { status } : { stage: 'deliveries' }, opts), [status], { live: true });
-  const rows = list.data?.data ?? [];
+  const [openId, setOpenId] = useState(focusId);
+  const { list, rows, allRows, scope, count, reload } = useStatusList(
+    (s, opts) => procurementApi.listPurchaseOrders(s ? { status: s } : { stage: 'deliveries' }, opts),
+    status,
+  );
 
-  const columns = [
-    { key: 'po', label: 'PO', render: r => <span className="font-medium text-slate-900">{r.po_number}</span> },
-    { key: 'supplier', label: 'Supplier', render: r => r.supplier?.name || '—' },
-    { key: 'req', label: 'Product', render: r => r.request?.product_name || '—' },
-    { key: 'exp', label: 'Expected', render: r => date(r.expected_delivery) },
-    { key: 'total', label: 'Total', align: 'right', render: r => inr(r.total_amount) },
-    {
-      key: 'status', label: 'Status', render: r => (
-        <span className="inline-flex gap-1">
-          <StatusBadge status={r.status} />
-          {receiptProgress(r) === 'partial' && <StatusBadge tone="amber" label="partially received" />}
-          <InvoiceBadge status={r.invoice_status} />
-        </span>
-      ),
-    },
-  ];
+  const coming = allRows.filter(r => r.status !== 'delivered');
+  const next = coming.filter(r => r.expected_delivery).sort((a, b) => new Date(a.expected_delivery) - new Date(b.expected_delivery))[0];
+  const late = coming.filter(r => r.expected_delivery && daysUntil(r.expected_delivery) < 0).length;
+  const full = allRows.filter(r => receiptProgress(r) === 'full').length;
+  const week = Array.from({ length: 7 }, (_, i) => {
+    const day = new Date();
+    day.setDate(day.getDate() + i);
+    const value = coming.filter(r => r.expected_delivery && daysUntil(r.expected_delivery) === i).length;
+    return { label: day.toLocaleDateString('en-IN', { weekday: 'short' }).slice(0, 2), value, title: `${shortDate(day)}: ${value} expected` };
+  });
+  const ready = Boolean(list.data);
 
   return (
     <>
-      <Card
-        title="Deliveries & Receipts"
-        subtitle="Track confirmed orders and record what arrived."
-        actions={
-          <select value={status} onChange={e => setStatus(e.target.value)} className={`${inputClass} w-48`} aria-label="Filter by status">
-            {STATUSES.map(s => <option key={s} value={s}>{s ? s.replace(/_/g, ' ') : 'All deliveries'}</option>)}
-          </select>
-        }
-      >
-        <LoadState
-          loading={list.loading}
-          error={list.error}
-          offline={list.offline}
-          empty={rows.length === 0}
-          emptyTitle="Nothing on its way"
-          emptyText="POs appear here once the supplier confirms them."
-        >
-          <Table columns={columns} rows={rows} rowKey={r => r.id} onRowClick={r => setOpenId(r.id)} dim={list.loading} />
-        </LoadState>
-      </Card>
-      <DeliveryDrawer poId={openId} onClose={() => setOpenId(null)} onChanged={list.reload} />
+      <PageHead title="Deliveries & Receipts" subtitle="See what's on the way, and record what arrived." />
+
+      <StatRow>
+        <StatCard label="On the way" value={ready ? coming.length : '–'} unit={coming.length === 1 ? 'delivery' : 'deliveries'} note={late ? `${late} later than planned` : scope || 'None running late'}>
+          <Split
+            parts={[
+              { label: 'Preparing', value: coming.filter(r => r.status === 'confirmed').length, className: 'bg-white' },
+              { label: 'Moving', value: coming.filter(r => r.status !== 'confirmed').length, className: 'bg-slate-900' },
+            ]}
+          />
+        </StatCard>
+        <StatCard label="Next to arrive" value={next ? shortDate(next.expected_delivery) : '–'} note={next ? `${next.request?.product_name || next.po_number}, ${dueText(next.expected_delivery)}` : 'Nothing planned'}>
+          <Bars items={week} />
+        </StatCard>
+        <StatCard label="Fully received" value={ready ? full : '–'} unit={`of ${allRows.length}`} note={scope}>
+          <Split parts={[{ label: 'Received', value: full, className: 'bg-blue-600' }, { label: 'Still open', value: allRows.length - full, className: 'bg-white' }]} />
+        </StatCard>
+        <StatCard label="Value on the way" value={ready ? inrWhole(coming.reduce((s, r) => s + Number(r.total_amount || 0), 0)) : '–'} note={scope}>
+          <Area values={[...coming].reverse().map(r => Number(r.total_amount || 0))} label="Order totals, oldest to newest" />
+        </StatCard>
+      </StatRow>
+
+      <Board
+        title="Deliveries"
+        filters={<FilterTabs label="Filter by status" value={status} onChange={setStatus} options={STATUSES.map(s => ({ value: s, label: s.replace(/_/g, ' ') || 'All', count: count(s) }))} />}
+        list={list}
+        rows={rows}
+        rowKey={r => r.id}
+        onOpen={r => setOpenId(r.id)}
+        emptyTitle="Nothing on its way"
+        emptyText="POs appear here once the supplier confirms them."
+        row={r => ({
+          name: r.request?.product_name || r.po_number,
+          sub: `${r.supplier?.name || 'No supplier'} · ${r.po_number}`,
+          value: shortDate(r.expected_delivery),
+          badge: receiptProgress(r) === 'partial' ? <StatusBadge tone="amber" label="partly received" /> : <StatusBadge status={r.status} />,
+        })}
+        detail={r => {
+          const ordered = sum(r, 'quantity');
+          const received = sum(r, 'received_quantity');
+          const complete = receiptProgress(r) === 'full';
+          return (
+            <>
+              <SheetHead
+                over={r.po_number}
+                badges={<><StatusBadge status={r.status} /><InvoiceBadge status={r.invoice_status} /></>}
+                title={r.request?.product_name || r.po_number}
+                name={r.supplier?.name || 'No supplier'}
+                side={r.supplier?.city}
+              />
+              <div className="p-6"><Journey steps={STEPS} at={Math.max(0, ['confirmed', 'dispatched', 'out_for_delivery', 'delivered'].indexOf(r.status))} done={r.status === 'delivered'} /></div>
+              <Facts
+                items={[
+                  ['Ordered', num(ordered)],
+                  ['Received', num(received)],
+                  [complete ? 'Planned for' : `Expected ${dueText(r.expected_delivery)}`, shortDate(r.expected_delivery)],
+                  ['Total', inr(r.total_amount)],
+                ]}
+              />
+              <div className="p-6">
+                <div className="h-4 border border-slate-900"><div className="h-full bg-blue-600" style={{ width: `${ordered ? Math.min(100, (received / ordered) * 100) : 0}%` }} /></div>
+                <p className="mt-2 text-sm">{complete ? 'Everything is in the store.' : `${num(Math.max(0, ordered - received))} still to come.`}</p>
+              </div>
+              <SheetFoot text={complete ? 'All received. Open it to see the receipts and the invoice.' : NEXT[r.status]}>
+                <SheetButton onClick={() => setOpenId(r.id)}>{complete ? 'See receipts' : 'Track or receive'}</SheetButton>
+              </SheetFoot>
+            </>
+          );
+        }}
+      />
+      <DeliveryDrawer poId={openId} onClose={() => setOpenId(null)} onChanged={reload} />
     </>
   );
 }

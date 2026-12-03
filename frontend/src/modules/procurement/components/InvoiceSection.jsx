@@ -34,11 +34,11 @@ export default function InvoiceSection({ invoices = [] }) {
   return (
     <Section title="Invoice">
       {invoices.length === 0 ? (
-        <p className="text-sm text-slate-500">No invoice for this order yet. It shows here once Accounts links one.</p>
+        <p className="text-sm text-slate-600">No invoice for this order yet. It shows here once Accounts links one.</p>
       ) : (
         <div className="space-y-3">
           {invoices.map(i => (
-            <div key={i.id} className="border border-slate-200 rounded-lg p-3 text-sm">
+            <div key={i.id} className="border border-slate-900 p-3 text-sm">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <span className="font-medium text-slate-900">{i.number || 'No invoice number'}</span>
                 <span className="inline-flex gap-1.5">
@@ -54,7 +54,7 @@ export default function InvoiceSection({ invoices = [] }) {
                 <div className="overflow-x-auto mt-2">
                   <table className="w-full text-xs">
                     <thead>
-                      <tr className="text-slate-500 border-b border-slate-200">
+                      <tr className="text-slate-600 border-b border-slate-900">
                         <th className="py-1.5 pr-2 text-left font-medium">Item</th>
                         <th className="py-1.5 px-2 text-right font-medium">Ordered</th>
                         <th className="py-1.5 px-2 text-right font-medium">Received</th>
@@ -64,14 +64,14 @@ export default function InvoiceSection({ invoices = [] }) {
                     </thead>
                     <tbody>
                       {i.lines.map(l => (
-                        <tr key={l.id} className="border-b border-slate-100 last:border-0 align-top">
+                        <tr key={l.id} className="border-b border-slate-300 last:border-0 align-top">
                           <td className="py-1.5 pr-2 text-slate-900">{l.item || '—'}</td>
                           <td className="py-1.5 px-2 text-right tabular-nums whitespace-nowrap">{l.ordered_quantity == null ? '—' : `${num(l.ordered_quantity)} × ${inr(l.ordered_rate)}`}</td>
                           <td className="py-1.5 px-2 text-right tabular-nums">{num(l.received_quantity)}</td>
                           <td className="py-1.5 px-2 text-right tabular-nums whitespace-nowrap">{num(l.billed_quantity)} × {inr(l.billed_rate)}</td>
                           <td className="py-1.5 pl-2">
                             <Match of={LINE} status={l.match_status} />
-                            {l.match_note && <p className="text-slate-500 mt-0.5">{l.match_note}</p>}
+                            {l.match_note && <p className="text-slate-600 mt-0.5">{l.match_note}</p>}
                           </td>
                         </tr>
                       ))}

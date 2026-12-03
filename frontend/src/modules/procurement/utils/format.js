@@ -52,3 +52,26 @@ export function offerOf(response, line) {
   const kind = response.counter_qty != null ? 'Partial qty' : response.counter_price != null ? 'Counter-offer' : 'New delivery date';
   return { newTotal: price * qty, kind };
 }
+
+const wholeInrFmt = new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR', maximumFractionDigits: 0 });
+const dayFmt = new Intl.DateTimeFormat('en-IN', { day: 'numeric', month: 'short' });
+/** For big numbers on cards: no paise. */
+export const inrWhole = v => wholeInrFmt.format(Number(v || 0));
+export const shortDate = v => (v ? dayFmt.format(new Date(v)) : '—');
+
+/** Calendar days from today; negative = in the past; null without a date. */
+export function daysUntil(v) {
+  if (!v) return null;
+  const day = d => Date.UTC(d.getFullYear(), d.getMonth(), d.getDate());
+  return Math.round((day(new Date(v)) - day(new Date())) / 86400000);
+}
+
+/** "today" / "in 5 days" / "3 days ago" */
+export function dueText(v) {
+  const n = daysUntil(v);
+  if (n === null) return 'no date';
+  if (n === 0) return 'today';
+  if (n === 1) return 'tomorrow';
+  if (n === -1) return 'yesterday';
+  return n > 0 ? `in ${n} days` : `${-n} days ago`;
+}

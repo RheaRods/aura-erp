@@ -102,10 +102,10 @@ export default function CreateRequestDrawer({ open, prefill, onClose, onCreated 
                   setForm(x => ({ ...x, request_type: value }));
                   save.reset();
                 }}
-                className={`text-left px-3 py-2 rounded-lg border ${form.request_type === value ? 'border-slate-900 bg-slate-50' : 'border-slate-200'}`}
+                className={`text-left px-3 py-2 border ${form.request_type === value ? 'border-slate-900 bg-yellow-300' : 'border-slate-900 bg-white hover:bg-slate-100'}`}
               >
                 <span className="block text-sm font-medium text-slate-900">{label}</span>
-                <span className="block text-xs text-slate-500">{hint}</span>
+                <span className="block text-xs text-slate-600">{hint}</span>
               </button>
             ))}
           </div>

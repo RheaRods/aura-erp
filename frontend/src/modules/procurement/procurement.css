@@ -1,0 +1,51 @@
+/* Look of the Procurement module only: square boxes, strong lines, heavy condensed type.
+   Colours are the app's own navy (slate) and blue, plus a little yellow. */
+
+.procurement {
+  contain: inline-size; /* wide tables and menus scroll inside; they never widen the app */
+  font-family: 'Archivo Variable', ui-sans-serif, system-ui, sans-serif;
+  font-size: 15px;
+  color: #0f172a;
+  accent-color: #0f172a;
+}
+.procurement :is(button, input, select, textarea) {
+  font-family: inherit;
+  border-radius: 0;
+}
+.procurement :is(button, a, summary, [tabindex]):focus-visible {
+  outline: 3px solid #2563eb;
+  outline-offset: 2px;
+}
+
+/* Headlines and big numbers */
+.disp {
+  font-stretch: 62%;
+  font-weight: 800;
+  text-transform: uppercase;
+  line-height: 0.95;
+}
+/* Small labels, buttons, tabs */
+.lbl {
+  font-stretch: 78%;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.02em;
+}
+
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+.no-scrollbar {
+  scrollbar-width: none;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .slide-in {
+    animation: slide-in 0.2s ease-out backwards;
+  }
+}
+@keyframes slide-in {
+  from {
+    transform: translateX(48px);
+  }
+}

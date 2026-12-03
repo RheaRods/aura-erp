@@ -3,6 +3,7 @@ import { ChevronLeft, ChevronRight } from 'lucide-react';
 import procurementApi from '../../api/procurementApi';
 import { useApi, useMutation } from '../../hooks/useApi';
 import { Card, Button, StatusBadge, LoadState, ErrorNote, Drawer, Table, inputClass } from '../../components/ui';
+import { PageHead } from '../../components/board';
 import { inr, num, date, dateTime, offerOf } from '../../utils/format';
 
 const ENTITY_TYPES = ['', 'procurement_request', 'purchase_order', 'goods_receipt', 'procurement_shortlist', 'po_dispatch_attempt', 'vendor_response', 'vendor', 'vendor_evaluation'];
@@ -15,8 +16,13 @@ export default function ApprovalsAuditTab() {
   const changed = () => { approvals.reload(); setAuditKey(k => k + 1); };
 
   return (
-    <div className="space-y-5">
-      <Card title="Waiting for approval" subtitle="Each decision is recorded in the audit trail below.">
+    <>
+      <PageHead title="Approvals & Audit" subtitle="Decide what's waiting, and look up who did what." />
+      <section className="border border-slate-900 bg-white mb-6">
+        <div className="flex items-center gap-3 px-4 py-3 bg-slate-900 text-white">
+          <h2 className="disp text-2xl">Waiting for your decision</h2>
+          {a?.total > 0 && <span className="lbl bg-yellow-300 px-2 leading-6 text-slate-900 tabular-nums">{a.total}</span>}
+        </div>
         <LoadState
           loading={approvals.loading}
           error={approvals.error}
@@ -26,16 +32,16 @@ export default function ApprovalsAuditTab() {
           emptyText="No top-3 lists, purchase orders or counter-offers are waiting for a decision."
         >
           {a && (
-            <div className="divide-y divide-slate-100">
+            <div className={`grid grid-cols-1 -mr-px -mb-px ${a.total > 1 ? 'xl:grid-cols-2' : ''}`}>
               {a.shortlists.map(s => <ShortlistApproval key={s.request.id} item={s} onDone={changed} />)}
               {a.purchase_orders.map(po => <PoApproval key={po.id} po={po} onDone={changed} />)}
               {a.counter_offers.map(r => <CounterApproval key={r.id} response={r} onDone={changed} />)}
             </div>
           )}
         </LoadState>
-      </Card>
+      </section>
       <AuditTrail key={auditKey} />
-    </div>
+    </>
   );
 }
 
@@ -44,16 +50,15 @@ function DecisionRow({ kind, title, detail, onApprove, onReject, approveLabel = 
   const approve = useMutation(onApprove);
   const reject = useMutation(onReject);
   return (
-    <div className="p-4 grid md:grid-cols-5 gap-3 items-start">
-      <div className="md:col-span-3">
-        <div className="flex items-center gap-2"><StatusBadge tone="violet" label={kind} /><span className="text-sm font-medium text-slate-900">{title}</span></div>
-        <div className="text-sm text-slate-600 mt-1">{detail}</div>
-        {(approve.error || reject.error) && <div className="mt-2"><ErrorNote>{approve.error || reject.error}</ErrorNote></div>}
-      </div>
-      <div className="md:col-span-2 space-y-2">
+    <div className="flex flex-col p-5 border-r border-b border-slate-900">
+      <div><StatusBadge tone="violet" label={kind} /></div>
+      <h3 className="disp mt-3 text-3xl">{title}</h3>
+      <div className="mt-1 mb-4 text-sm text-slate-600">{detail}</div>
+      {(approve.error || reject.error) && <div className="mb-3"><ErrorNote>{approve.error || reject.error}</ErrorNote></div>}
+      <div className="mt-auto space-y-2.5">
         <input value={comment} onChange={e => setComment(e.target.value)} placeholder="Comment (required to reject)" className={inputClass} aria-label="Comment" />
         <div className="flex gap-2">
-          <Button variant="success" busy={approve.busy} className="flex-1" onClick={() => approve.run(comment)}>{approveLabel}</Button>
+          <Button variant="primary" busy={approve.busy} className="flex-1" onClick={() => approve.run(comment)}>{approveLabel}</Button>
           <Button variant="danger" busy={reject.busy} className="flex-1" disabled={comment.trim().length < 3} onClick={() => reject.run(comment)}>Reject</Button>
         </div>
       </div>
@@ -137,7 +142,7 @@ function AuditTrail() {
       <LoadState loading={audit.loading} error={audit.error} offline={audit.offline} empty={rows.length === 0} emptyTitle="No audit entries" emptyText="Actions appear here as soon as anything happens.">
         <Table columns={columns} rows={rows} rowKey={r => r.id} onRowClick={setOpen} dim={audit.loading} />
         {meta && meta.last_page > 1 && (
-          <div className="flex items-center justify-between px-4 py-2.5 border-t border-slate-200 text-xs text-slate-500">
+          <div className="flex items-center justify-between px-4 py-2.5 border-t border-slate-900 text-xs text-slate-600">
             <span>{meta.total} entries · page {meta.current_page} of {meta.last_page}</span>
             <div className="flex gap-1">
               <Button disabled={page <= 1} onClick={() => setPage(p => p - 1)} aria-label="Previous page"><ChevronLeft className="w-4 h-4" /></Button>
@@ -149,7 +154,7 @@ function AuditTrail() {
       <Drawer open={Boolean(open)} onClose={() => setOpen(null)} title={open ? open.action.replace(/_/g, ' ').toLowerCase() : ''} subtitle={open && `${dateTime(open.created_at)} · ${open.user_name || 'System'}`}>
         {open && (
           <div className="space-y-4 text-sm">
-            <div><span className="text-slate-500">On:</span> {open.entity_type} <code className="text-xs text-slate-500">{open.entity_id}</code></div>
+            <div><span className="text-slate-600">On:</span> {open.entity_type} <code className="text-xs text-slate-600">{open.entity_id}</code></div>
             {open.old_values && <JsonBlock title="Before" value={open.old_values} />}
             {open.new_values && <JsonBlock title="After" value={open.new_values} />}
           </div>
@@ -162,8 +167,8 @@ function AuditTrail() {
 function JsonBlock({ title, value }) {
   return (
     <div>
-      <div className="text-xs font-semibold uppercase tracking-wide text-slate-500 mb-1">{title}</div>
-      <pre className="text-xs bg-slate-50 border border-slate-200 rounded-lg p-3 overflow-x-auto whitespace-pre-wrap break-words">{JSON.stringify(value, null, 2)}</pre>
+      <div className="lbl text-[13px] mb-1">{title}</div>
+      <pre className="text-xs bg-slate-50 border border-slate-900 p-3 overflow-x-auto whitespace-pre-wrap break-words">{JSON.stringify(value, null, 2)}</pre>
     </div>
   );
 }

@@ -21,11 +21,11 @@ export default function AccessCodeForm() {
   };
 
   return (
-    <form onSubmit={submit} className="max-w-sm mx-auto mt-16 bg-white border border-slate-200 rounded-lg p-6 space-y-4">
+    <form onSubmit={submit} className="max-w-sm mx-auto my-16 bg-white border border-slate-900 p-7 space-y-4">
       <div className="text-center">
-        <Lock className="w-8 h-8 text-slate-400 mx-auto mb-2" />
-        <h1 className="text-base font-semibold text-slate-900">Open Procurement</h1>
-        <p className="text-sm text-slate-500 mt-1">Enter the team's access code. This browser will remember it.</p>
+        <Lock className="w-8 h-8 mx-auto mb-4" />
+        <h1 className="disp text-4xl">Open Procurement</h1>
+        <p className="text-sm text-slate-600 mt-1">Enter the team's access code. This browser will remember it.</p>
       </div>
       <Field label="Access code">
         <input type="password" autoFocus autoComplete="off" value={code} onChange={e => setCode(e.target.value)} className={inputClass} />
