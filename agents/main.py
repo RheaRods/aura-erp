@@ -6,17 +6,26 @@ that comes back, and saves it.
 
 Run: uvicorn main:app --port 8001
 """
+from contextlib import asynccontextmanager
+
 from fastapi import Depends, FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 
-from core.llm import AgentError
+from core.llm import AgentError, preload
 from core.security import require_token
 from core.settings import get_settings
 from procurement.router import router as procurement_router
 
+
+@asynccontextmanager
+async def lifespan(_: FastAPI):
+    preload()
+    yield
+
+
 # No /docs or /openapi.json: every route needs the shared token.
-app = FastAPI(title="AURA ERP Agents", version="0.4.0", docs_url=None, redoc_url=None, openapi_url=None, dependencies=[Depends(require_token)])
+app = FastAPI(title="AURA ERP Agents", version="0.4.0", docs_url=None, redoc_url=None, openapi_url=None, lifespan=lifespan, dependencies=[Depends(require_token)])
 
 
 @app.exception_handler(AgentError)
