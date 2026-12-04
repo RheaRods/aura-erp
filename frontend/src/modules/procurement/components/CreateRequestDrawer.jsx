@@ -31,7 +31,7 @@ const fromForecast = f => ({
  * Create a request.
  *  - reorder:  product from item_master (dropdown, never free text)
  *  - new item: never stocked, so described by name, category, brand and unit
- * `prefill` is an optional row from the "From forecasting" list.
+ * `prefill` is an optional row from the "From forecasting" list, or a past order (with supplier_name).
  */
 export default function CreateRequestDrawer({ open, prefill, onClose, onCreated }) {
   const [form, setForm] = useState(EMPTY);
@@ -92,7 +92,9 @@ export default function CreateRequestDrawer({ open, prefill, onClose, onCreated 
         {save.error && !Object.keys(save.fieldErrors).length && <ErrorNote>{save.error}</ErrorNote>}
         {products.offline && <ErrorNote>Products can't be loaded: the backend isn't connected.</ErrorNote>}
 
-        {prefill ? (
+        {prefill?.supplier_name ? (
+          <Notice tone="blue">Order <b>{prefill.product_name}</b> again. Check the amount and the date. Next, pick <b>{prefill.supplier_name}</b> in Vendor Ranking.</Notice>
+        ) : prefill ? (
           <Notice tone="blue">From forecasting: <b>{prefill.product_name}</b>. Check the details before creating the request.</Notice>
         ) : (
           <div className="grid grid-cols-2 gap-2" role="radiogroup" aria-label="Request type">

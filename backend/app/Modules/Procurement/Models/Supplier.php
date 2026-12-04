@@ -34,6 +34,11 @@ class Supplier extends Model
         return $this->hasMany(SupplierProduct::class, 'supplier_id', 'supplier_id');
     }
 
+    public function purchaseOrders(): HasMany
+    {
+        return $this->hasMany(PurchaseOrder::class, 'supplier_id', 'supplier_id');
+    }
+
     public function orderHistory(): HasMany
     {
         return $this->hasMany(SupplierOrderHistory::class, 'supplier_id', 'supplier_id');

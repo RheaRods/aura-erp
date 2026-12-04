@@ -4,41 +4,81 @@ namespace App\Modules\Procurement\Controllers;
 
 use App\Http\Controllers\Controller;
 use App\Modules\Procurement\Models\Supplier;
+use App\Modules\Procurement\Support\PurchaseOrderStatus;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Validation\Rule;
 
 /** GET /api/procurement/suppliers: read-only, paginated list from `suppliers`. */
 class SupplierController extends Controller
 {
+    /** own = our suppliers, discovered = found by the discovery module, ordered = bought from before (either kind). */
+    private const GROUPS = ['own', 'discovered', 'ordered'];
+
+    /** Orders the supplier said yes to. */
+    private const ORDERED = [
+        PurchaseOrderStatus::CONFIRMED, PurchaseOrderStatus::DISPATCHED,
+        PurchaseOrderStatus::OUT_FOR_DELIVERY, PurchaseOrderStatus::DELIVERED,
+    ];
+
     public function index(Request $request): JsonResponse
     {
         $validated = $request->validate([
             'search' => ['nullable', 'string', 'max:100'],
             'per_page' => ['nullable', 'integer', 'min:1', 'max:'.config('procurement.suppliers.per_page_max', 100)],
             'page' => ['nullable', 'integer', 'min:1'],
+            'group' => ['nullable', Rule::in(self::GROUPS)],
         ]);
 
-        $query = Supplier::query()
-            ->select(['supplier_id', 'name', 'city', 'rating', 'source', 'is_previous_supplier'])
-            ->orderBy('name')
-            ->orderBy('supplier_id');
+        $query = Supplier::query();
 
         if (! empty($validated['search'])) {
             $term = '%'.addcslashes($validated['search'], '%_\\').'%';
             $query->where(fn ($q) => $q->where('name', 'ilike', $term)->orWhere('city', 'ilike', $term));
         }
 
-        $page = $query->paginate($validated['per_page'] ?? config('procurement.suppliers.per_page_default', 25));
+        $counts = ['all' => (clone $query)->count()];
+        foreach (self::GROUPS as $group) {
+            $counts[$group] = self::inGroup(clone $query, $group)->count();
+        }
+        if (! empty($validated['group'])) {
+            self::inGroup($query, $validated['group']);
+        }
+
+        $page = $query
+            ->select(['supplier_id', 'name', 'city', 'rating', 'source', 'is_previous_supplier'])
+            ->withCount(['orderHistory as past_orders', 'orderHistory as on_time_orders' => fn ($q) => $q->where('on_time', true)])
+            ->withExists(['purchaseOrders as has_order' => fn ($q) => $q->whereIn('status', self::ORDERED)])
+            ->orderBy('name')
+            ->orderBy('supplier_id')
+            ->paginate($validated['per_page'] ?? config('procurement.suppliers.per_page_default', 25));
 
         return response()->json([
-            'data' => $page->items(),
+            'data' => $page->getCollection()->map(fn (Supplier $s) => [
+                ...$s->only(['supplier_id', 'name', 'city', 'rating', 'source', 'past_orders', 'on_time_orders']),
+                'ordered_before' => $s->is_previous_supplier || $s->past_orders > 0 || $s->has_order,
+            ])->all(),
             'meta' => [
                 'current_page' => $page->currentPage(),
                 'last_page' => $page->lastPage(),
                 'per_page' => $page->perPage(),
                 'total' => $page->total(),
+                'groups' => $counts,
             ],
         ]);
+    }
+
+    private static function inGroup(Builder $query, string $group): Builder
+    {
+        return match ($group) {
+            'own' => $query->where('source', '!=', 'discovered'),
+            'discovered' => $query->where('source', 'discovered'),
+            // The flag belongs to another module and can lag behind, so our own records count too.
+            'ordered' => $query->where(fn ($q) => $q->where('is_previous_supplier', true)
+                ->orWhereHas('orderHistory')
+                ->orWhereHas('purchaseOrders', fn ($po) => $po->whereIn('status', self::ORDERED))),
+        };
     }
 
     /** GET /api/procurement/suppliers/{supplier}: read-only detail + supplier_order_history. */
