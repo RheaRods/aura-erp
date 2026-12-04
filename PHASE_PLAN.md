@@ -1,116 +1,159 @@
 # Procurement rebuild: Phase plan
 
-Spec: `PROCUREMENT_BRIEF.md`. Findings: `PROCUREMENT_AUDIT.md`. Live schema: `docs/schema/*.csv` (plus `docs/schema/live_schema.md` once `schema:dump-docs` has run). Branch: `procurement-rebuild`.
+Spec: `PROCUREMENT_BRIEF.md`. Live schema (source of truth): **`docs/schema/live_schema.md`** (generated 2026-12-01 by `php artisan schema:dump-docs`). Findings: `PROCUREMENT_AUDIT.md`. Branch: `procurement-rebuild`.
 
 **Rules for every phase**
-- Flow is always React → `lib/api.js` → Laravel (`/api/procurement`) → DB / `/agents` → Laravel → React.
-- **Exact live table and column names only.**
-- **No writes to the shared Supabase schema:** every schema change is a *proposal* for the DB owner, collected in the Phase 1 proposal packet.
-- Calculations live in Laravel; agents only reason and write language.
-- Every step works manually, through the same endpoint the AI path uses.
-- Every action is logged to `audit_log`.
+- Flow: React → `lib/api.js` → Laravel `/api/procurement` → DB / `/agents` → Laravel → React.
+- Exact live table and column names.
+- **No migrations, seeders or writes against the shared Supabase DB from this side.** Schema changes are migration *files* the DB owner reviews and applies (`docs/migrations/`).
+- Teammates' tables are read-only.
+- Calculations live in Laravel, agents only reason.
+- Every action works manually through the same endpoint, and every action writes `audit_log`.
 
-## Phase 0: Cleanup and skeleton ✅ (this commit)
+## What the live schema changes in the plan
 
-- Old procurement frontend removed (direct Supabase queries and RPCs).
-- `lib/api.js` and `modules/procurement/api/procurementApi.js` added.
-- `ProcurementPage` with 6 empty sub-tabs.
-- `php artisan schema:dump-docs` (read-only) added.
-- `frontend/dist` untracked.
+| # | Finding (`live_schema.md`) | Impact |
+|---|---|---|
+| 1 | **`purchase_orders_status_check` only allows `draft, sent, partially_received, received, closed, cancelled`** | The target statuses (`pending_approval, approved, confirmed, declined, dispatched, out_for_delivery, delivered`) are **rejected today**. P1 ships a migration file that replaces the CHECK. **P2 can't store those statuses until the DB owner applies it.** `PurchaseOrderStatus::canStore()` guards writes in the meantime. |
+| 2 | An enum **`purchase_order_status`** exists (`draft, pending_approval, approved, sent, confirmed, dispatched, delivered, rejected`) but **no column uses it** | It differs from our list (no `declined` / `out_for_delivery` / `cancelled`; has `rejected`). We keep `status` as text plus a CHECK. Ask the owner who created the enum. |
+| 3 | `purchase_orders.created_via` is `text NOT NULL DEFAULT 'manual'`, with no CHECK | No insert failure (the audit's worry is resolved). Values: `manual` / `ai`. (A separate enum `created_by` = `ai, human` exists; no column of mine uses it.) |
+| 4 | **`enforce_po_approval_before_send`** trigger function exists | A PO probably can't move to `sent` without approval. The P2 "mark as sent" step must approve first. Confirm which table it's attached to. |
+| 5 | **`approve_po`, `reject_po`, `approve_procurement_request`, `record_goods_receipt`, `evaluate_vendors_for_request` exist** (SECURITY DEFINER, built around `auth.uid()`) | Laravel connects as a DB user, so **`auth.uid()` is NULL** there. These RPCs would record no approver. **Re-implement their rules in Laravel services; don't call them.** |
+| 6 | Laravel's DB user **bypasses RLS** | All authorization must live in Laravel Policies. "Read-only" on teammates' tables is enforced in code (read-only models). |
+| 7 | **`audit_log_entity_type_check`** = `procurement_request, purchase_order, vendor, goods_receipt, vendor_evaluation` | New entities can't be logged under their own type. Until a widen-CHECK migration is applied, the shortlist logs as `procurement_request`, and dispatch attempts and vendor responses as `purchase_order` (with `new_values.sub_entity`). P1 ships the migration file. |
+| 8 | `audit_log.user_id`, `requested_by`, `created_by`, `approved_by`, `received_by` (NOT NULL) are all **uuid → `user_profiles.id`** | The acting user must be a **`user_profiles` uuid**. `users` (`user_id integer`, `user_role` enum `admin, manager, staff`) can't be written into these columns. |
+| 9 | Role values differ: `user_profiles.role` / `approval_thresholds.role` = `buyer, manager, admin`; `users.role` = `admin, manager, staff` | Map `staff` ↔ `buyer` in one place (`ActingUser`). |
+| 10 | `procurement_requests` CHECKs: `status` ∈ `draft, pending, approved, rejected, fulfilled`; `priority` ∈ `low, medium, high, urgent` | Reply window (business hours): `urgent` → 1 h; `high` → 2 h; `medium` → 3 h ("Normal"); `low` → 6 h. Used from P2 (deadline on "mark as sent"); acted on by the P5 scheduler. |
+| 11 | `vendor_confirmation_status` CHECK = `pending, confirmed, rejected` | A decline is stored as `rejected` here, alongside the PO status `declined`. |
+| 12 | Enums: `supplier_source` = `existing, discovered`; `product_match_score` = `high, medium, low`; `po_trigger_source` = `low_stock_prediction, trend_detected, manual` | Seed uses these exact values. `po_trigger_source` is a good fit for the request's source (proposed column). |
+| 13 | `delivery_tracking` has `reference_type` `purchase_order` and `delivery_status` (`ordered, confirmed, dispatched, out_for_delivery, delivered`), **but `reference_id` is integer** | Can't point at a uuid PO. Delivery status stays on `purchase_orders.status`. |
+| 14 | `purchase_orders.vendor_id` is **NOT NULL → `vendors`** | Moving to `suppliers` needs `supplier_id` added **and** `vendor_id` made nullable (P1 migration file). |
+| 15 | `item_master` has no stock quantity; stock lives in `stock_ledger.current_stock` / `forecast_features.current_stock` / `inventory_batches.quantity_available` | Reorder fallback needs the inventory owner to name the stock source. |
+| 16 | int ↔ uuid PO links confirmed: `supplier_order_history.po_id`, `invoices.po_id`, `purchase_order_items.po_id`, `inventory_batches.purchase_order_id` are integer, without FKs | History rows keep `po_id` NULL; invoice matching is manual until the teammates fix their column. **Proposed:** a `purchase_order_id uuid` column on `supplier_order_history` (see P2 → History). |
 
-## Login and user identity (cross-cutting, owned by a teammate)
+## P1: Foundations and DB (read-only)
 
-The login is a **shared, app-wide module owned by a teammate**: Laravel Sanctum token auth on the existing **`users`** table (`user_id integer`, `name`, `email`, `password_hash`, `role` enum, `created_at`). **This is pending team confirmation.** Procurement doesn't build its own login. It consumes `auth()->user()` and the token that `lib/api.js` sends.
+- **Models** (`app/Modules/Procurement/Models`), exact live names and key types:
+  - Mine, uuid PKs: `ProcurementRequest`, `VendorQuote`, `VendorAiScore`, `PurchaseOrder`, `PoLine`, `GoodsReceipt`, `ApprovalThreshold`, `AuditLog`.
+  - Read-only, integer PKs, save/delete blocked: `Supplier`, `ItemMaster`, `SupplierProduct`, `SupplierOrderHistory`, `AiRecommendation`, `DemandForecast`.
+- **`PurchaseOrderStatus` constants:** `draft, pending_approval, approved, sent, confirmed, declined, dispatched, out_for_delivery, delivered, cancelled`, plus the live legacy set and `canStore()`.
+- **`ActingUser` + middleware:** `PROCUREMENT_ACTING_USER_ID` (a `user_profiles` uuid) and `PROCUREMENT_ACTING_ROLE`. It's the single source for `requested_by` / `created_by` / `approved_by` / `received_by` / `audit_log.user_id`, and gets swapped for the teammate's Sanctum login later.
+- **Services:** `AuditLogger` (writes `audit_log`) and `AgentsClient::health()` (`AGENTS_URL/health`; never throws).
+- **Routes:** `GET /api/procurement/health` (DB reachable through a read-only query, plus agents health) and `GET /api/procurement/suppliers` (paginated, read-only).
+- **Migration files only** (not run), plus `docs/migrations/P1_REVIEW.md` for the DB owner:
+  - `supplier_id` / `product_id` columns
+  - `procurement_shortlists`, `po_dispatch_attempts`, `vendor_responses`
+  - delivery-review columns on `goods_receipts`
+  - widen `purchase_orders_status_check` and `audit_log_entity_type_check`
+  - make `purchase_orders.vendor_id` nullable
+- **Seed file** `docs/seed/supermarket_seed.sql` (not run).
+- **Frontend:** Suppliers tab (read-only) and a health chip.
+- **Exit:** `/health` and `/suppliers` work against live data; migration files are handed to the DB owner.
 
-What this means for procurement:
+## P2: Whole flow MANUALLY, end to end
 
-| Item | Detail |
+Request → manual top 3 → approval → draft PO → mark as sent → vendor reply → fallback → delivery status → receipt + review → `supplier_order_history`. Every action writes `audit_log`.
+
+| Step | Writes (live names) | Depends on |
+|---|---|---|
+| Request | `procurement_requests` (`request_number` generated server-side, `title`, `product_name`, `quantity`, `priority`, `reason`, `required_date`, `status`, `requested_by`, proposed `product_id`) | `item_master` dropdown |
+| Manual top 3 | `procurement_shortlists` (rank 1–3, notes) | P1 migration applied |
+| Approval | shortlist `approved_by/at`; rules re-implemented in Laravel (approver ≠ requester, `approval_thresholds.max_amount` for the role) | – |
+| Draft PO | `purchase_orders` (`status='draft'`, `created_via='manual'`, `created_by`, proposed `supplier_id`) + `po_lines` (`line_number`, `item_description`, `quantity` > 0, `unit_price` ≥ 0, proposed `product_id`) | `vendor_id` nullable |
+| Mark as sent | `status='sent'` after approval (`approved_by`, `approved_at`) | Finding 4 |
+| Vendor reply | `vendor_responses` (button/email, intent); confirmed → `status='confirmed'`, `vendor_confirmation_status='confirmed'` | Status CHECK migration |
+| Fallback | `po_dispatch_attempts`; next-ranked supplier or any supplier | – |
+| Delivery status | `status` → `dispatched` → `out_for_delivery` → `delivered` | Status CHECK migration |
+| Receipt + review | `goods_receipts` (`quantity_received` > 0, `quantity_accepted`, `is_over_receipt`, `received_by`, `notes` + review columns), `po_lines.received_quantity`, in one transaction | Review columns migration |
+| History | `supplier_order_history` (`supplier_id`, `product_id`, `order_date`, `promised_delivery_date`, `actual_delivery_date`, `delay_days`, `on_time`, `quantity`, `unit_price`, `quality_issue`; `po_id` NULL) | ✅ Built: one INSERT per goods receipt via the insert-only `SupplierOrderHistoryWriter` (the only write to a teammate table; never update/delete) |
+
+> **Proposal for the owner of `supplier_order_history` (Akancha):** add a nullable **`purchase_order_id uuid`** column with an FK to `purchase_orders(id)`. Today `po_id` is `integer`, so it can't hold our uuid purchase order ids, and procurement writes it as NULL. History rows then can't be traced back to the PO, receipt or review they came from. With the column, `SupplierOrderHistoryWriter` would fill `purchase_order_id`, and `po_id` could later be retired. Additive and nullable, so no existing rows or code break.
+
+**Exit:** one request walks the whole chain by hand, with a complete audit trail.
+
+## P3: Scoring in code
+
+`ScoringService` over the candidate suppliers (`supplier_products.product_id` → `suppliers`):
+
+| Score | Source |
 |---|---|
-| Today | Procurement user columns are **uuid → `user_profiles.id`**: `procurement_requests.requested_by` / `approved_by`, `purchase_orders.created_by` / `approved_by`, `goods_receipts.received_by` (**NOT NULL**), `vendor_quotes.quoted_by`, `vendor_evaluations.evaluated_by`, `audit_log.user_id`. |
-| If `users` is confirmed | These can't hold `users.user_id` (integer). **Phase 1 may need integer user columns** (proposal; names to agree with the DB owner), e.g. `requested_by_user_id`, `approved_by_user_id`, `created_by_user_id`, `received_by_user_id` → `users.user_id`, plus an integer actor column on `audit_log`. `goods_receipts.received_by` would need to become nullable. |
-| Laravel `User` model | Must map the live table: `$table = 'users'`, `$primaryKey = 'user_id'`, `getAuthPassword()` → `password_hash`, no `updated_at`. The stock `app/Models/User.php` doesn't match the live table yet. |
-| Sanctum | Needs a `personal_access_tokens` table (proposal for the owner; owned by the login module). |
-| Roles | `approval_thresholds.role` is text (`buyer`/`manager`/`admin` in old data) while `users.role` is an enum (values unknown until the dump). A role mapping is needed. |
-| Until then | The frontend keeps the Supabase-session `CurrentUserContext` plus the dev "Acting as" switcher. `api.js` already sends whatever token the context provides. |
+| Price | `supplier_products.quoted_price` (min-max across candidates) |
+| Lead time | Average of `actual_delivery_date − order_date` and `delay_days` from `supplier_order_history`, plus a distance penalty |
+| On-time % | Share of `on_time = true` |
+| Quality issue rate | Share of `quality_issue = true` + review columns |
+| Distance from Varca | Haversine from (15.2320, 73.9437) to `suppliers.latitude/longitude` |
+| Composite | Weighted over the dimensions that have data (no phantom zeros) |
+| Confidence | Code only: history row count × dimensions covered |
 
-## Phase 1: Foundations and read-only data
+The results pre-fill the P2 manual top-3 form; the human can still edit. **Exit:** ranking is reproducible and has unit tests.
 
-| Area | Work |
-|---|---|
-| Schema truth | Fill `backend/.env` (`DB_CONNECTION=pgsql`, Supabase pooler host, `DB_SSLMODE=require`). Run `php artisan schema:dump-docs` → commit `docs/schema/live_schema.md`. Resolve the audit's unknowns: CHECK constraints (`purchase_orders.status`, `procurement_requests.priority`, `audit_log.entity_type`), column defaults (**`purchase_orders.created_via` NOT NULL**), enum values (`suppliers.source`, `supplier_products.product_match_score`, `users.role`), and whether `approve_po` / `reject_po` / `record_goods_receipt` exist. |
-| Auth hookup | Integrate the teammate's Sanctum login once confirmed: `auth:sanctum` on all `/api/procurement` routes, `GET /api/me`, a Policy reading role + `approval_thresholds.max_amount`. Decide the user-column question above. |
-| Models | Eloquent models with live names: `Supplier` (`suppliers`, PK `supplier_id`), `ItemMaster` (`item_master`, PK `product_id`), `SupplierProduct` (`supplier_products`), `SupplierOrderHistory` (`supplier_order_history`, PK `history_id`), `ProcurementRequest`, `PurchaseOrder`, `PoLine` (`po_lines`), `GoodsReceipt`, `ApprovalThreshold`, `AuditLog` (`audit_log`), `AiRecommendation`, `DemandForecast`. Read-only on teammates' tables. |
-| Constants | `PurchaseOrderStatus`: `draft, pending_approval, approved, sent, confirmed, declined, dispatched, out_for_delivery, delivered, cancelled` (`purchase_orders.status` is text). `created_via` values to confirm from the dump. |
-| Services | `AuditLogger` (writes `audit_log`: `user_id`, `action`, `entity_type`, `entity_id`, `old_values`, `new_values`). `AgentsClient` with a `GET /health` check (for the "AI unavailable, continue manually" banner). |
-| Endpoints | `GET /api/procurement/suppliers` (`suppliers` + aggregates from `supplier_order_history`), `GET /api/procurement/products` (`item_master`) |
-| Frontend | **Suppliers** tab: read-only list. CORS for the Vite origin. |
-| Proposal packet | One document for the DB owner with every schema addition from the audit: `purchase_orders.supplier_id` (int → `suppliers`), `procurement_requests.product_id` / `supplier_id` (int), `po_lines.product_id` (int → `item_master`), a source field on requests, `po_dispatch_attempts`, `vendor_responses`, delivery-review fields, the top-3 shortlist, int ↔ uuid PO link fixes, user columns, and the `created_via` default. |
-| Exit | The live schema is documented; the Suppliers tab shows live `suppliers` through Laravel; the proposal packet has been sent. |
+## P4: Three agents (FastAPI + CrewAI): built 2026-12-02
 
-## Phase 2: Requests and reorder signal (flow step 1)
+Setup: [SETUP.md](SETUP.md). Code: `agents/procurement/`, `backend/app/Modules/Procurement/Services/Agents/`.
 
-| Area | Work |
-|---|---|
-| Signal sources | Scheduled `ReorderScanJob`: Tanvi's `ai_recommendations` (`product_id`, `recommend_qty`, `priority`, `reason`, `status`) and `demand_forecast` (`product_id`, `recommend_reorder_qty`, `predicted_stockout_days`). **Fallback:** stock below `item_master.reorder_level`. The current-stock source is still to decide with the inventory owner (`stock_ledger.current_stock` latest per `product_id`, or the sum of `inventory_batches.quantity_available`). |
-| Writes | `procurement_requests`: `request_number`, `title`, `product_name`, `quantity`, `priority`, `reason`, `required_date`, `status`, `requested_by` (+ proposed `product_id`). The request number is generated server-side, without races. |
-| Manual form | Create a request: a product dropdown from `item_master`, plus qty, `priority`, `reason`, `required_date`. Same endpoint as the scheduler path. |
-| Endpoints | `GET/POST /api/procurement/requests`, `GET /requests/{id}` |
-| Frontend | **Requests** tab: list, create form, source badge (AI / manual) |
-| Exit | Requests created both by the scheduler and by hand, both logged to `audit_log` |
+- **Who does what:** code computes scores, confidence and prices. Agents add judgment and language. Agents have no DB access: Laravel sends the data, checks the JSON again and saves it.
+- **Supplier Performance Analyst:** green / amber / red flag per supplier with reasons, patterns and data gaps.
+- **Vendor Selection Advisor:** top 3 with a rationale, why the others were left out, and a required reason if it differs from the score order. It only sees suppliers that can supply the item (up to 8), and can only pick from those.
+- **Email Assistant:** drafts the PO email (the order details are filled in by code) and reads a pasted supplier reply.
+- **Invented facts:** a sentence with a number or link that isn't in the data is dropped. Unknown suppliers, extra fields or a wrong format reject the whole answer.
+- **Supplier replies are untrusted:** text that gives instructions to the software is never sent to the model and goes to a manager. So does anything unclear, below 0.7 confidence, or that doesn't match the order. A buyer can't record a reply the AI marked for review.
+- **Manual mode:** agents down, slow (30 s), refused or invalid → "AI unavailable – manual mode", and the P2 forms work as before.
+- **Saved, not repeated:** one `vendor_ai_scores` row per candidate per run (code scores in the columns; inputs, outputs, model and time in `evidence`), plus `audit_log`. The AI only runs when someone clicks "Run AI analysis"; a saved answer shows by itself. If scores or prices change it is marked out of date, and "Re-run AI" refreshes it.
+- **`created_via` / shortlist `source`** are `ai` only if the AI top 3 was saved unchanged. The manager still approves.
+- **Decision timeline** on each request, from `audit_log`: code score → AI flags → AI pick → approval → PO → reply → delivery.
+- **Another delivery date** is a counter-offer (with or without a price). When the manager accepts it, `purchase_orders.expected_delivery` changes, audited with the old and new date. On-time delivery is then measured against the new date. `vendor_responses` has no date column, so the proposed date is kept in the `VENDOR_REPLIED` audit entry.
+- **Not built:** a multi-item PO's reply can't be matched to a line (it goes to review).
 
-## Phase 3: Vendor ranking and top-3 approval (steps 2–7)
+## P5: Email, links and timeouts: built 2026-12-03
 
-| Area | Work |
-|---|---|
-| Candidates | `supplier_products` where `product_id` = the request's product → `suppliers`. If none, call Akancha's search API (contract to agree). |
-| Code scores (`ScoringService`) | Price: `supplier_products.quoted_price`. Lead time: average of `actual_delivery_date − promised_delivery_date` (`delay_days`) plus distance from Varca via `suppliers.latitude/longitude`. On-time %: `on_time`. Quality issue rate: `quality_issue`. Composite score and **confidence** computed in code. |
-| Agents | **Supplier Performance** (red/green flags with reasons from `supplier_order_history` and review comments) and **Vendor Selection** (top 3 with rationale; explains the confidence). Called by Laravel. If `/health` fails, the manual form opens instead. |
-| Manual form | Pick and order the top 3 with notes; edit the AI list before saving |
-| Approval | Manager approves or rejects the top-3 list once (with comment); `approval_thresholds` checked server-side |
-| Writes | Top-3 shortlist (proposed table), `audit_log` |
-| Frontend | **Vendor Ranking** tab: product, optimal qty, top 3, unit price, expected delivery, confidence, flags, decision timeline |
-| Exit | AI and manual paths both produce an approved top 3 |
+Setup: [SETUP.md](SETUP.md) → Emailing suppliers. Code: `SupplierMailer`, `ReplyMonitor`, `SupplierReplyController`, `procurement:check-replies`.
 
-## Phase 4: Purchase orders and dispatch (steps 8–13)
+- **Sending:** Gmail over SMTP with an app password (not the Gmail API). "Send email" in the order panel uses the AI draft, the standard text or your own. If the email fails, the order stays unsent.
+- **Who gets it:** while `PROCUREMENT_MAIL_REDIRECT_TO` is set, always that test inbox. Suppliers only if it is empty **and** `PROCUREMENT_MAIL_TO_SUPPLIERS=true`.
+- **Confirm / Decline links:** signed, valid 30 days. Opening one only shows the order; the button on the page answers, because mail scanners open links too. Logged with no staff user (`channel = button`).
+- **Deadlines** (`PROCUREMENT_AUTOMATION=true` + `php artisan schedule:work`, every 5 minutes, business hours only): a reminder halfway, then no reply = declined. Only for orders emailed from here, and never once any reply is recorded. Phone orders are still timed out by hand.
+- **Fallback:** the next supplier's order is approved automatically within the limit and ≤10% above the approved amount (P2 rule). After an automatic timeout or a decline through the link it is also emailed; otherwise it waits for a person.
+- **After the top 3 all decline:** the request goes back to Vendor Ranking without those suppliers (P2).
+- **Not built:** reading replies from the Gmail inbox. Staff paste a typed reply and use "Classify with AI" (P4). Dispatch / out-for-delivery links.
+- **Needs hosting:** the links only work where the supplier can reach the backend. On localhost they open only on that computer.
 
-| Area | Work |
-|---|---|
-| Draft PO | Auto-created for vendor #1 after approval: `purchase_orders` (`po_number`, `status='draft'`, `total_amount`, `order_date`, `expected_delivery`, `created_by`, `created_via`, proposed `supplier_id`) plus `po_lines` (`line_number`, `item_description`, `quantity`, `unit_price`, proposed `product_id`). Realtime notification (Reverb). |
-| Email | The Email agent drafts the text (editable); it's sent through the store's **Gmail API** with signed Laravel **Confirm / Decline** links. Option to "Mark as sent (sent outside system)". |
-| Waiting | Timeout by `procurement_requests.priority`: urgent 1 h, normal 3 h, low 6 h (map `low/medium/high/urgent` to these). **Business hours only, 9 AM–8 PM, configurable.** Reminder at the halfway point; no reply counts as a decline. |
-| Replies | Button → handled directly (`confirmed` / `declined`). A typed Gmail reply is classified by the Email agent. Counter-offer or partial qty → `vendor_responses` (proposed) → escalate to the manager. |
-| Fallback | Decline or timeout → PO for vendor #2, then #3. Auto-send **only if** the total is within `approval_thresholds` and ≤10% above the approved amount; otherwise the manager re-approves. All 3 decline → exclude them and re-run Phase 3 discovery. Tracked in `po_dispatch_attempts` (proposed). |
-| Manual forms | Create/edit PO and lines; edit the email; record a vendor response; move to the next vendor or pick any vendor |
-| Frontend | **Purchase Orders** tab |
-| Exit | One request goes end to end through the decline-and-fallback path, both AI and manual |
+## P6: Invoices, rule tests, cleanup: built 2026-12-03
 
-## Phase 5: Deliveries, receipts and performance history (steps 14–16)
+- **Live updates:** done without Reverb. Open lists refresh every 20 seconds and when you come back to the window (`useApi` `live`). Reverb would need one more server running all the time, for at most 20 seconds' gain.
+- **Decision timeline:** built in P4 (`RequestTimeline`).
+- **Invoice match:** the delivery panel shows each linked invoice: ordered, received, billed and the result. The list shows a badge when an invoice doesn't match or needs review. `InvoiceLookup` only reads `invoices` / `invoice_line_items`. Brittany's module links the invoice (`purchase_order_id`, `po_line_id`) and sets `match_status`. Both tables are still empty, so this has only run on test data.
+- **Rule tests:** `OrderRulesTest` covers approval limits, the 10% rule, business hours, fallback and rediscovery, on an in-memory database.
+- **Old tables:** [proposal for the DB owner](docs/migrations/P6_REVIEW.md), **not applied**. `vendors`, `vendor_evaluations`, `inventory` and 6 old functions move to a `legacy` schema; nothing is deleted. `vendor_quotes` and `vendor_ai_scores` stay, because Vendor Ranking uses them.
+- **Hosting:** Vercel runs React and Laravel in one project (`vercel.json`, [DEPLOY.md](DEPLOY.md)), behind a shared access code until the login lands. The AI service and the scheduler aren't online.
 
-| Area | Work |
-|---|---|
-| Delivery status | `confirmed → dispatched → out_for_delivery → delivered` through the same signed email link, or a manager update |
-| Goods receipt | `goods_receipts` (`po_id`, `po_line_id`, `quantity_received`, `quantity_accepted`, `is_over_receipt`, `received_by`, `received_date`, `notes`), in one transaction with `po_lines.received_quantity`. Delivery review: condition, damaged qty, wrong brand, manager rating, comments (proposed fields). |
-| History | Write the outcome to **`supplier_order_history`** (`supplier_id`, `product_id`, `order_date`, `promised_delivery_date`, `actual_delivery_date`, `delay_days`, `on_time`, `quantity`, `unit_price`, `quality_issue`). This feeds Phase 3 next time. `po_id` stays NULL until the int ↔ uuid fix. |
-| 3-way match | PO vs receipt vs Brittany's `invoices` / `invoice_line_items` (qty and `unit_cost`). **Blocked** until `invoices.po_id` (integer) can reference the uuid PO; until then, a manual link form. |
-| Stock | Posting stock (`stock_ledger`, `inventory_batches`) belongs to the inventory owner. Agree on who writes it. |
-| Frontend | **Deliveries & Receipts** tab |
-| Exit | A receipt creates a history row that changes the next ranking |
+## Login (cross-cutting, owned by a teammate)
 
-## Phase 6: Approvals, audit and hardening (step 17 + cross-cutting)
+The app-wide login is a teammate's module (Sanctum token auth on **`users`**, pending team confirmation). Until then, `ActingUser` reads the acting user from `.env`. Because every procurement user column is **uuid → `user_profiles`** (finding 8), adopting `users` (integer) may need **integer user columns** in my tables (e.g. `requested_by_user_id` → `users.user_id`) or a `users` ↔ `user_profiles` mapping. That's decided when the login lands; `ActingUser` is the only place that changes.
 
-| Area | Work |
-|---|---|
-| Audit | Every step logs to `audit_log`; **Approvals & Audit** tab shows pending approvals and the full decision trail per request |
-| Manual mode | Check every manual form in the brief's table works with the agents switched off |
-| Tests | Feature tests for scoring, thresholds, timeouts (business hours), fallback and the 10% rule |
-| Retire old tables | Proposal for the owner: drop or merge `vendors`, `vendor_quotes`, `vendor_ai_scores`, `vendor_evaluations`, `inventory` once nothing reads them |
-| Hosting | GitHub Pages can't run Laravel or FastAPI. Hosts are needed for PHP (with cron, a queue worker and Reverb) and Python. The React build can stay static with `VITE_API_URL`. |
-| Exit | Demo with the supermarket seed data (Part 2), all 17 steps, AI and manual |
+## Decisions made
+
+**New items and `item_master` (team decision, 2026-12-02): procurement adds new items on first delivery.**
+
+- After the first goods receipt of a `new_item` request, the delivery screen shows a pre-filled "Add to item master" confirm. A **manager or admin** confirms with one click.
+- **Duplicate check first:** same name + brand + unit (ignoring case and outer spaces) links the request to the existing product instead of inserting.
+- **Insert-only:** `ItemMasterWriter` has one insert method and no update or delete, like `SupplierOrderHistoryWriter`. The action is audited on the request as `ITEM_MASTER_ADDED` or `ITEM_MASTER_LINKED`.
+- Name, category, brand and unit come from the request. The **SKU** is the next `BB-<number>`, the format of 50 of the 58 existing rows.
+- **Status** is `inactive`, with the note "Activate after selling price is set". The live column is free text (varchar(50), no CHECK, trigger or policy; checked 2026-12-02), so it accepts the value although all 58 existing rows are `active`. An inactive item can't be reordered in procurement until it's activated.
+- Then `product_id` is set on the request and its PO lines, and the receipts recorded so far are written to `supplier_order_history`. Later receipts write their own row. Until the confirm, receipts are audited as `SUPPLIER_HISTORY_SKIPPED`.
+- **The Inventory owner completes the item:** selling price, reorder level and barcode are left empty, and the owner sets the status to `active` afterwards. Procurement shows "Selling price not set" until the price is there.
 
 ## Open decisions
 
-1. **Login:** confirm Sanctum on `users`, and settle the uuid `user_profiles` vs integer `users` user columns (Phase 1).
-2. **Allowed values:** `created_via` (and its default), the `users.role` enum, `suppliers.source`, `supplier_products.product_match_score`. All come from `schema:dump-docs`.
-3. **Current-stock source** for the reorder fallback (inventory owner).
-4. **Akancha's search API** contract (Phase 3).
-5. **DB owner's sign-off** on the Phase 1 proposal packet.
+1. Who owns the unused `purchase_order_status` enum, and should `purchase_orders.status` use it?
+2. Akancha's OK for procurement to **insert** `supplier_order_history` rows, and for the proposed `purchase_order_id` column.
+3. Tanvi's confirmation of the foreign keys from `procurement_requests` into her forecast tables.
+4. Stock source for the reorder fallback (inventory owner).
+5. Login: Sanctum on `users`, and the user-column strategy.
+6. Inventory owner: is `inactive` the right word for "not set up yet" in `item_master.status`, and do the other modules (e.g. POS) hide inactive items? No existing row uses it yet.
+7. Store owner: the full delivery address for PO emails (`PROCUREMENT_EMAIL_STORE_ADDRESS`; now "Varca, Salcete, Goa, India").
+8. Team: is it OK to send supplier names, prices and staff review comments to the chosen AI provider? (What is sent: SETUP.md.)
+9. `approval_thresholds` has two active `manager` rows (50,000 and 1,000,000). The code uses the higher one.
+10. Brittany: confirm that her module links invoices to orders and sets `match_status` (procurement only shows it).
+11. DB owner and Inventory owner: OK to apply `P6_apply.sql`?
+
+Settled: P1, P2a, the old-data cleanup and the supermarket seed are applied (verified 2026-12-02). `enforce_po_approval_before_send` is on `purchase_orders` and only needs `approved_by` before draft → sent.

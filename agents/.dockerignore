@@ -1,0 +1,9 @@
+# Never in the image: keys, local files, development tools
+.env
+.env.*
+**/*.local
+.venv
+**/__pycache__
+.pytest_cache
+tests
+smoke_real.py

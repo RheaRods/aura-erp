@@ -21,7 +21,7 @@ import {
 export function App() {
   const [currentRoute, setCurrentRoute] = useState('dashboard');
   const [isCollapsed, setIsCollapsed] = useState(() => {
-    return localStorage.getItem('nexus_sidebar_collapsed') === 'true';
+    return localStorage.getItem('aura_sidebar_collapsed') === 'true';
   });
   const [isMobileOpen, setIsMobileOpen] = useState(false);
   const [toast, setToast] = useState(null);
@@ -52,7 +52,7 @@ export function App() {
   }, [currentRoute, loadInventory]);
 
   useEffect(() => {
-    localStorage.setItem('nexus_sidebar_collapsed', isCollapsed);
+    localStorage.setItem('aura_sidebar_collapsed', isCollapsed);
   }, [isCollapsed]);
 
   const showToast = (message, type = 'success') => {
@@ -95,7 +95,7 @@ export function App() {
   };
 
   return (
-    <div className="min-h-screen bg-slate-50 flex">
+    <div className="min-h-screen bg-page flex">
       {/* Sidebar */}
       <Sidebar 
         currentRoute={currentRoute}
@@ -107,11 +107,11 @@ export function App() {
       />
 
       {/* Main Container */}
-      <div className={`flex-1 flex flex-col transition-all duration-300 ${isCollapsed ? 'md:pl-20' : 'md:pl-64'}`}>
+      <div className={`flex-1 min-w-0 flex flex-col transition-all duration-300 ${isCollapsed ? 'md:pl-20' : 'md:pl-64'}`}>
         <TopHeader currentRoute={currentRoute} setIsMobileOpen={setIsMobileOpen} />
 
-        <main className="flex-1 p-4 md:p-8 max-w-7xl w-full mx-auto">
-          {currentRoute === 'dashboard' && <Dashboard purchaseOrders={purchaseOrders} />}
+        <main className="flex-1 p-4 md:px-8 md:pt-4 md:pb-8 max-w-7xl w-full mx-auto">
+          {currentRoute === 'dashboard' && <Dashboard purchaseOrders={purchaseOrders} onOpenProcurement={() => setCurrentRoute('procurement')} />}
           
           {currentRoute === 'inventory' && (
             <Inventory 

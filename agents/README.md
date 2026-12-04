@@ -1,13 +1,18 @@
 # agents
 
-Python FastAPI + CrewAI service. **LLM reasoning only.** Called by Laravel, never by React.
+Python FastAPI + CrewAI service. **LLM judgment and language only.** Called by Laravel, never by React.
 
-```
-python -m venv .venv
-.venv\Scripts\activate
-pip install -r requirements.txt
-uvicorn main:app --port 8001 --reload
-```
+- No database access and no DB credentials: Laravel sends the data, checks the JSON that comes back, and saves it.
+- Code does the numbers. A sentence with a number or link that isn't in the input is dropped (`core/grounding.py`).
+- Every endpoint needs `Authorization: Bearer <AGENTS_API_TOKEN>`. Without a configured token the service stays closed.
+- Input and output are strict Pydantic models. Anything that doesn't fit is refused (422 input, 502 output) and Laravel falls back to manual mode.
+- `AGENTS_FAKE_LLM=true` gives canned, deterministic answers without a key.
 
-- `GET /health`: the liveness check Laravel calls before using an agent. If it fails, the UI falls back to manual mode.
-- `procurement/`: the procurement agents.
+| Path | What |
+|---|---|
+| `core/` | settings, token check, the one LLM call (`llm.py`), grounding |
+| `procurement/` | the three procurement agents |
+| `tests/` | `python -m pytest`: always fake, never calls a model |
+| `smoke_real.py` | one real call per agent with the key from `.env`, seed data only |
+
+Setup and run: see [SETUP.md](../SETUP.md).

@@ -232,8 +232,8 @@ Notes:
 | Where | Found |
 |---|---|
 | Repo source, migrations, `dist/`, git history | **None** |
-| Live DB rows | **Not checked.** The CSVs are schema only; no data was read. |
-| Other wrong-domain seed data | `002_seed_data.sql` / `003_phase1_additions.sql`: US office/IT data (Acme Industrial, A4 paper, toner, server racks) |
+| Live DB rows | Found later in procurement and teammate tables; see `docs/migrations/cleanup_old_data_REVIEW.md` |
+| Other wrong-domain seed data | ✅ **Removed** (2026-12-02): `002_seed_data.sql` deleted, inventory seed block removed from `003_phase1_additions.sql`. Supermarket demo data: `docs/seed/supermarket_seed.sql`. |
 | Frontend sample data | `src/data/mockData.js`: already Goa FMCG, but with a different product/supplier list from the brief |
 
 ## I. Proposed UI structure
@@ -278,7 +278,7 @@ Notes:
 | Issue | Detail |
 |---|---|
 | **GitHub Pages can't host the backend** | Pages serves static files only. Laravel, FastAPI/CrewAI, the scheduler, queues, Gmail polling and Reverb need real hosts: PHP (VPS with PHP-FPM, nginx, cron and a queue worker, or Forge / Railway / Render) and Python (a container on Render / Railway / Fly.io). React can stay on Pages using `VITE_API_URL` (CORS + HTTPS). |
-| **Wrong product name** | `Sidebar.jsx:50` says **"NEXUS ERP"** (the product is **AURA ERP**), and `App.jsx` uses a `nexus_sidebar_collapsed` key. Not changed (shared app shell). |
+| **Product name (fixed)** | The sidebar said "NEXUS ERP"; it now says **AURA ERP**, and the `App.jsx` storage key is `aura_sidebar_collapsed`. |
 
 ## Part 2 plan (not started; waiting for approval)
 

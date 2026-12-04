@@ -97,9 +97,14 @@ return [
             'prefix_indexes' => true,
             'search_path' => 'public',
             'sslmode' => env('DB_SSLMODE', 'prefer'),
-            // Reuse the connection between requests. Opening a new SSL connection to the remote
-            // Supabase database cost about 3.7 seconds on every request. Set DB_PERSISTENT=false to turn off.
-            'options' => env('DB_PERSISTENT', true) ? [PDO::ATTR_PERSISTENT => true] : [],
+            // The database is far away, so every network trip counts.
+            'options' => extension_loaded('pdo_pgsql') ? [
+                // One trip per query instead of three (values are still sent separately).
+                PDO::PGSQL_ATTR_DISABLE_PREPARES => true,
+                // Keep the connection between requests. Only `artisan serve` by default: it is
+                // one process, while php-fpm would hold one pooler slot per worker.
+                PDO::ATTR_PERSISTENT => (bool) env('DB_PERSISTENT', PHP_SAPI === 'cli-server'),
+            ] : [],
         ],
 
         'sqlsrv' => [

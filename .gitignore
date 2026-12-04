@@ -9,6 +9,10 @@ node_modules/
 # Python
 __pycache__/
 .venv/
+.pytest_cache/
 
 # Build output
 frontend/dist/
+
+# Project map made by /graphify (rebuild it any time)
+graphify-out/

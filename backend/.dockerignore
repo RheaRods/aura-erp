@@ -1,0 +1,11 @@
+# Never in the image: passwords, local files, development tools
+.env
+.env.*
+**/*.local
+vendor
+node_modules
+storage
+tests
+supabase
+.git
+bootstrap/cache/*.php
