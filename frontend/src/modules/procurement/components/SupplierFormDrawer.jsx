@@ -5,14 +5,14 @@ import { Button, Drawer, ErrorNote, Field, Section, inputClass } from './ui';
 
 const EMPTY = { name: '', phone: '', email: '', city: '', address: '' };
 
-/** Type in a supplier that isn't in the database yet. It is saved as one of the store's own. */
-export default function NewSupplierDrawer({ open, onClose, onAdded }) {
+/** Type in a new supplier (saved as one of the store's own), or correct the details of `supplier`. */
+export default function SupplierFormDrawer({ open, supplier, onClose, onSaved }) {
   const [form, setForm] = useState(EMPTY);
-  const save = useMutation(procurementApi.createSupplier);
+  const save = useMutation(data => (supplier ? procurementApi.updateSupplier(supplier.supplier_id, data) : procurementApi.createSupplier(data)));
 
   useEffect(() => {
     if (!open) return;
-    setForm(EMPTY);
+    setForm(supplier ? Object.fromEntries(Object.keys(EMPTY).map(k => [k, supplier[k] ?? ''])) : EMPTY);
     save.reset();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open]);
@@ -31,16 +31,16 @@ export default function NewSupplierDrawer({ open, onClose, onAdded }) {
     e?.preventDefault();
     if (save.busy) return;
     const res = await save.run(form);
-    if (res) onAdded(res.supplier);
+    if (res) onSaved(res.supplier);
   };
 
   return (
     <Drawer
       open={open}
       onClose={onClose}
-      title="Add new supplier"
-      subtitle="Someone you buy from, or want to buy from."
-      footer={<><Button onClick={onClose}>Cancel</Button><Button variant="primary" busy={save.busy} onClick={submit}>Save supplier</Button></>}
+      title={supplier ? 'Edit supplier' : 'Add new supplier'}
+      subtitle={supplier ? supplier.name : 'Someone you buy from, or want to buy from.'}
+      footer={<><Button onClick={onClose}>Cancel</Button><Button variant="primary" busy={save.busy} onClick={submit}>{supplier ? 'Save changes' : 'Save supplier'}</Button></>}
     >
       <form onSubmit={submit}>
         {save.error && !Object.values(save.fieldErrors).some(Boolean) && <div className="mb-3"><ErrorNote>{save.error}</ErrorNote></div>}

@@ -8,7 +8,7 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
 
 /**
  * suppliers: master vendor table (Akancha's module). READ-ONLY here
- * (SupplierWriter adds the ones typed in by hand).
+ * (only SupplierWriter adds, corrects and deletes them).
  * source: enum supplier_source (existing | discovered).
  */
 class Supplier extends Model
