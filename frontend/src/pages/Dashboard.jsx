@@ -1,5 +1,6 @@
 import React from 'react';
 import { ArrowUpRight } from 'lucide-react';
+import { AssistantChat } from '../components/ui/AssistantChat';
 import { ShelfArt } from '../components/ui/ShelfArt';
 import { Avatar, Split } from '../modules/procurement/components/board';
 
@@ -33,7 +34,7 @@ export function Dashboard({ purchaseOrders, onOpenProcurement }) {
   const today = new Date().toLocaleDateString('en-IN', { weekday: 'long', day: 'numeric', month: 'long' });
 
   return (
-    <div className="text-ink-900">
+    <div className="pb-20 text-ink-900">
       <div className="flex flex-wrap items-end justify-between gap-x-6 gap-y-2 mb-6">
         <div>
           <h2 className="text-4xl md:text-5xl font-bold tracking-tight leading-none">{greeting()}, Rhea</h2>
@@ -92,6 +93,8 @@ export function Dashboard({ purchaseOrders, onOpenProcurement }) {
           </ul>
         </section>
       </div>
+
+      <AssistantChat name="Rhea" />
     </div>
   );
 }

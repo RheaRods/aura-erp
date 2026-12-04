@@ -31,6 +31,22 @@
     transition: transform 0.32s cubic-bezier(0.3, 0.9, 0.3, 1);
   }
 }
+/* The chat bot blinks now and then. */
+@media (prefers-reduced-motion: no-preference) {
+  .bot-eyes {
+    transform-origin: 24px 26.5px;
+    animation: blink 5s infinite;
+  }
+}
+@keyframes blink {
+  0%, 94%, 100% {
+    transform: scaleY(1);
+  }
+  97% {
+    transform: scaleY(0.1);
+  }
+}
+
 /* No room for the picture on low screens. */
 @media (max-height: 680px) {
   .nav-art {

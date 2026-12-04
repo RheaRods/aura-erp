@@ -1,0 +1,215 @@
+import React, { useEffect, useRef, useState } from 'react';
+import { ArrowUp, SquarePen, X } from 'lucide-react';
+
+const QUESTIONS = [
+  'What is waiting for my approval?',
+  'Which products are running low?',
+  'How were sales this week?',
+  'Which orders are on their way?',
+];
+
+/**
+ * INTERFACE ONLY: nothing is connected yet, so it always gives this one honest answer.
+ * To connect it, let this send the messages to the backend and return the reply.
+ */
+async function getAnswer() {
+  await new Promise((resolve) => setTimeout(resolve, 900));
+  return "I can't answer that yet. I'm not connected to your store's data, but this is where my answers will be.";
+}
+
+/** The bot's face. */
+function Bot({ className = '' }) {
+  return (
+    <svg viewBox="0 0 48 48" className={className} aria-hidden="true">
+      <path d="M24 12V7" stroke="#f2b35d" strokeWidth="3" strokeLinecap="round" />
+      <circle cx="24" cy="5.5" r="3.5" fill="#f2b35d" />
+      <rect x="2" y="22" width="7" height="13" rx="3.5" fill="#b3a9fb" />
+      <rect x="39" y="22" width="7" height="13" rx="3.5" fill="#b3a9fb" />
+      <rect x="6" y="11" width="36" height="33" rx="13" fill="#fff" />
+      <rect x="11" y="18" width="26" height="18" rx="9" fill="#1a1c2f" />
+      <g className="bot-eyes" fill="#b3a9fb">
+        <rect x="16.5" y="23" width="4.5" height="7" rx="2.25" />
+        <rect x="27" y="23" width="4.5" height="7" rx="2.25" />
+      </g>
+    </svg>
+  );
+}
+
+/** A floating bot that opens a chat from the right. */
+export function AssistantChat({ name }) {
+  const [open, setOpen] = useState(false);
+  const [messages, setMessages] = useState([]); // [{ from: 'me' | 'bot', text }]
+  const [draft, setDraft] = useState('');
+  const [thinking, setThinking] = useState(false);
+  const chat = useRef(0); // goes up with every new chat, so a late answer isn't added to the next one
+  const opener = useRef(null);
+  const input = useRef(null);
+  const end = useRef(null);
+
+  const close = () => {
+    setOpen(false);
+    opener.current?.focus();
+  };
+
+  useEffect(() => {
+    if (!open) return undefined;
+    input.current?.focus({ preventScroll: true });
+    const onKey = (e) => e.key === 'Escape' && close();
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [open]);
+
+  // Keep the newest message in view.
+  useEffect(() => {
+    const list = end.current?.parentElement;
+    if (list) list.scrollTop = list.scrollHeight;
+  }, [messages, thinking]);
+
+  // The box grows with the text.
+  useEffect(() => {
+    const el = input.current;
+    if (!el) return;
+    el.style.height = 'auto';
+    el.style.height = `${Math.min(el.scrollHeight, 140)}px`;
+  }, [draft]);
+
+  const send = async (text) => {
+    const question = text.trim();
+    if (!question || thinking) return;
+    const id = chat.current;
+    setMessages((m) => [...m, { from: 'me', text: question }]);
+    setDraft('');
+    setThinking(true);
+    input.current?.focus({ preventScroll: true });
+    const answer = await getAnswer(question);
+    if (id !== chat.current) return;
+    setMessages((m) => [...m, { from: 'bot', text: answer }]);
+    setThinking(false);
+  };
+
+  const startAgain = () => {
+    chat.current += 1;
+    setMessages([]);
+    setThinking(false);
+    setDraft('');
+    input.current?.focus({ preventScroll: true });
+  };
+
+  return (
+    <>
+      <button
+        ref={opener}
+        type="button"
+        onClick={() => setOpen(true)}
+        aria-label="Ask Aura"
+        aria-expanded={open}
+        title="Ask Aura"
+        className={`group fixed bottom-5 right-5 md:bottom-7 md:right-7 z-30 grid place-items-center w-[4.25rem] h-[4.25rem] rounded-[26px] bg-gradient-to-br from-iris-500 to-iris-600 shadow-[0_14px_32px_-8px_rgba(69,54,196,0.65)] outline-none focus-visible:ring-4 focus-visible:ring-iris-300 transition duration-300 ${
+          open ? 'scale-50 opacity-0 pointer-events-none' : 'hover:-translate-y-1'
+        }`}
+      >
+        <Bot className="w-11 h-11" />
+      </button>
+
+      <aside
+        role="dialog"
+        aria-label="Chat with Aura"
+        className={`fixed inset-y-0 right-0 z-40 flex flex-col w-full sm:w-[25rem] bg-white text-[15px] text-ink-900 sm:rounded-l-[32px] overflow-hidden duration-300 ease-out motion-reduce:transition-none ${
+          // Visible at once when it opens (a hidden box can't take the cursor), hidden only after it has slid away.
+          open ? 'transition-transform translate-x-0 shadow-[-24px_0_60px_-20px_rgba(40,34,110,0.35)]' : 'transition-[transform,visibility] invisible translate-x-full'
+        }`}
+      >
+        <header className="flex items-center gap-3 px-5 py-5 bg-ink-900 text-white">
+          <span className="grid place-items-center w-12 h-12 flex-shrink-0 rounded-[18px] bg-gradient-to-br from-iris-500 to-iris-600"><Bot className="w-8 h-8" /></span>
+          <div className="flex-1 min-w-0">
+            <h2 className="text-xl font-bold tracking-tight leading-tight">Aura</h2>
+            <p className="text-sm text-ink-300">Store assistant, coming soon</p>
+          </div>
+          {messages.length > 0 && <HeadButton label="Start a new chat" onClick={startAgain}><SquarePen className="w-[18px] h-[18px]" /></HeadButton>}
+          <HeadButton label="Close the chat" onClick={close}><X className="w-5 h-5" /></HeadButton>
+        </header>
+
+        <div className="flex-1 flex flex-col gap-3 overflow-y-auto overscroll-contain px-5 py-6" role="log" aria-live="polite">
+          {messages.length === 0 ? (
+            <div className="mt-auto">
+              <p className="text-3xl font-bold tracking-tight leading-tight">Hi {name},<br />what do you want to know?</p>
+              <ul className="mt-5 border-t border-ink-100">
+                {QUESTIONS.map((q) => (
+                  <li key={q} className="border-b border-ink-100">
+                    <button type="button" onClick={() => send(q)} className="group w-full flex items-center justify-between gap-3 py-3.5 text-left font-semibold text-ink-700 hover:text-iris-700">
+                      {q}
+                      <ArrowUp className="w-4 h-4 flex-shrink-0 rotate-45 text-ink-400 group-hover:text-iris-600" />
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          ) : (
+            messages.map((m, i) => (
+              <p
+                key={i}
+                className={`rise max-w-[85%] px-4 py-3 whitespace-pre-wrap break-words ${
+                  m.from === 'me' ? 'self-end rounded-[22px] rounded-br-md bg-iris-600 text-white' : 'self-start rounded-[22px] rounded-bl-md bg-page'
+                }`}
+              >
+                <span className="sr-only">{m.from === 'me' ? 'You: ' : 'Aura: '}</span>{m.text}
+              </p>
+            ))
+          )}
+          {thinking && (
+            <p className="rise self-start flex gap-1.5 rounded-[22px] rounded-bl-md bg-page px-4 py-4">
+              <span className="sr-only">Aura is writing</span>
+              {[0, 1, 2].map((i) => <span key={i} className="w-2 h-2 rounded-full bg-iris-400 motion-safe:animate-bounce" style={{ animationDelay: `${i * 0.15}s` }} />)}
+            </p>
+          )}
+          <span ref={end} />
+        </div>
+
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            send(draft);
+          }}
+          className="px-4 pb-4"
+        >
+          <div className="flex items-end gap-2 rounded-[26px] bg-page p-2 pl-4 focus-within:ring-2 focus-within:ring-iris-400">
+            <textarea
+              ref={input}
+              rows={1}
+              value={draft}
+              maxLength={1000}
+              onChange={(e) => setDraft(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
+                  e.preventDefault();
+                  send(draft);
+                }
+              }}
+              placeholder="Ask about your store"
+              aria-label="Your message"
+              className="no-scrollbar flex-1 min-w-0 resize-none bg-transparent py-2.5 text-base leading-snug placeholder:text-ink-500 outline-none"
+            />
+            <button
+              type="submit"
+              aria-label="Send"
+              disabled={!draft.trim() || thinking}
+              className="grid place-items-center w-11 h-11 flex-shrink-0 rounded-[18px] bg-iris-600 text-white hover:bg-iris-700 disabled:bg-ink-200 disabled:text-ink-400 transition-colors"
+            >
+              <ArrowUp className="w-5 h-5" />
+            </button>
+          </div>
+        </form>
+      </aside>
+    </>
+  );
+}
+
+function HeadButton({ label, children, onClick }) {
+  return (
+    <button type="button" aria-label={label} title={label} onClick={onClick} className="grid place-items-center w-10 h-10 flex-shrink-0 rounded-2xl text-ink-300 hover:text-white hover:bg-white/10">
+      {children}
+    </button>
+  );
+}
+
+export default AssistantChat;
