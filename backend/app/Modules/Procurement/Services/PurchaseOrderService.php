@@ -54,6 +54,8 @@ class PurchaseOrderService
         $unitPrice = round((float) ($row->scores['unit_price'] ?? 0), 2);
         $quantity = (float) $request->quantity;
         $status = $approvedBy ? S::DRAFT : S::PENDING_APPROVAL;
+        // They may have said they can't deliver before a later day: don't order for an earlier one.
+        $expected = max($request->required_date?->toDateString(), PriceRequestService::offeredDelivery($request->id, $row->supplier_id));
 
         $po = PurchaseOrder::create([
             'po_number' => $this->numbers->poNumber(),
@@ -63,7 +65,7 @@ class PurchaseOrderService
             'status' => $status,
             'total_amount' => round($unitPrice * $quantity, 2),
             'order_date' => now()->toDateString(),
-            'expected_delivery' => $request->required_date?->toDateString(),
+            'expected_delivery' => $expected,
             // a fallback can be created by an automatic step
             'created_by' => $this->actingUser->isConfigured() ? $this->actingUser->id() : $request->requested_by,
             'approved_by' => $approvedBy,

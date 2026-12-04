@@ -6,6 +6,7 @@ use App\Modules\Procurement\Controllers\AuditController;
 use App\Modules\Procurement\Controllers\ForecastController;
 use App\Modules\Procurement\Controllers\HealthController;
 use App\Modules\Procurement\Controllers\NewItemController;
+use App\Modules\Procurement\Controllers\PriceRequestController;
 use App\Modules\Procurement\Controllers\ProductController;
 use App\Modules\Procurement\Controllers\PurchaseOrderController;
 use App\Modules\Procurement\Controllers\RequestController;
@@ -31,6 +32,7 @@ Route::get('/requests', [RequestController::class, 'index'])->name('requests.ind
 Route::get('/requests/{procurementRequest}', [RequestController::class, 'show'])->whereUuid('procurementRequest')->name('requests.show');
 Route::get('/requests/{procurementRequest}/timeline', [RequestController::class, 'timeline'])->whereUuid('procurementRequest')->name('requests.timeline');
 Route::get('/requests/{procurementRequest}/candidates', [ShortlistController::class, 'candidates'])->whereUuid('procurementRequest')->name('shortlist.candidates');
+Route::get('/requests/{procurementRequest}/prices', [PriceRequestController::class, 'index'])->whereUuid('procurementRequest')->name('prices.index');
 Route::get('/requests/{procurementRequest}/item-master', [NewItemController::class, 'show'])->whereUuid('procurementRequest')->name('item-master.show');
 Route::get('/purchase-orders', [PurchaseOrderController::class, 'index'])->name('purchase-orders.index');
 Route::get('/purchase-orders/{purchaseOrder}', [PurchaseOrderController::class, 'show'])->whereUuid('purchaseOrder')->name('purchase-orders.show');
@@ -49,6 +51,8 @@ Route::middleware('procurement.acting-user:required')->group(function () {
         Route::put('/requests/{procurementRequest}/shortlist', [ShortlistController::class, 'save'])->name('shortlist.save');
         Route::post('/requests/{procurementRequest}/shortlist/approve', [ShortlistController::class, 'approve'])->name('shortlist.approve');
         Route::post('/requests/{procurementRequest}/shortlist/reject', [ShortlistController::class, 'reject'])->name('shortlist.reject');
+        // Ask several suppliers for their price before ordering (emails each one a link)
+        Route::post('/requests/{procurementRequest}/prices', [PriceRequestController::class, 'store'])->name('prices.store');
         // AI analysis of the candidates: reuses the saved one unless force=true
         Route::post('/requests/{procurementRequest}/ai-analysis', [AiController::class, 'analyse'])->name('ai.analyse');
         // New item received: add it to item_master (insert-only) or link the existing product

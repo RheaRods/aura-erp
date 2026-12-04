@@ -36,6 +36,10 @@ export const procurementApi = {
   approveShortlist: (requestId, data) => api.post(`${BASE}/requests/${requestId}/shortlist/approve`, data), // { comment }
   rejectShortlist: (requestId, data) => api.post(`${BASE}/requests/${requestId}/shortlist/reject`, data), // { comment }
 
+  // Ask suppliers for their price before ordering
+  getPrices: (requestId, opts) => api.get(`${BASE}/requests/${requestId}/prices`, opts),
+  askPrices: (requestId, data) => api.post(`${BASE}/requests/${requestId}/prices`, data), // { supplier_ids, reply_by, note }: emails each one a link
+
   // Purchase orders
   listPurchaseOrders: (query, opts) => api.get(`${BASE}/purchase-orders`, { ...opts, query }), // { status, stage }
   getPurchaseOrder: (id, opts) => api.get(`${BASE}/purchase-orders/${id}`, opts),
