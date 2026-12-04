@@ -12,6 +12,7 @@ export const procurementApi = {
   // Lookups (read-only)
   listProducts: (query, opts) => api.get(`${BASE}/products`, { ...opts, query }),
   listSuppliers: (query, opts) => api.get(`${BASE}/suppliers`, { ...opts, query }), // { page, per_page, search, group: own | discovered | ordered }
+  createSupplier: data => api.post(`${BASE}/suppliers`, data), // { name, phone, email, city, address }
   getSupplier: (id, opts) => api.get(`${BASE}/suppliers/${id}`, opts),
 
   // Requests

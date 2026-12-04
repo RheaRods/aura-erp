@@ -4,6 +4,8 @@ namespace App\Modules\Procurement\Controllers;
 
 use App\Http\Controllers\Controller;
 use App\Modules\Procurement\Models\Supplier;
+use App\Modules\Procurement\Requests\StoreSupplierRequest;
+use App\Modules\Procurement\Services\SupplierWriter;
 use App\Modules\Procurement\Support\PurchaseOrderStatus;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\JsonResponse;
@@ -67,6 +69,19 @@ class SupplierController extends Controller
                 'groups' => $counts,
             ],
         ]);
+    }
+
+    /** POST /api/procurement/suppliers: answers with the same shape as a row of the list. */
+    public function store(StoreSupplierRequest $request, SupplierWriter $writer): JsonResponse
+    {
+        $supplier = $writer->insertByHand($request->validated());
+
+        return response()->json(['supplier' => [
+            ...$supplier->only(['supplier_id', 'name', 'city', 'rating', 'source']),
+            'past_orders' => 0,
+            'on_time_orders' => 0,
+            'ordered_before' => false,
+        ]], 201);
     }
 
     private static function inGroup(Builder $query, string $group): Builder

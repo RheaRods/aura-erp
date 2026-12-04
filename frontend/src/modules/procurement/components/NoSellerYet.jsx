@@ -25,7 +25,7 @@ export default function NoSellerYet({ productName, allSaidNo, excludedIds, picke
             <span className="grid place-items-center w-11 h-11 flex-shrink-0 rounded-2xl bg-white text-iris-600"><UserPlus className="w-5 h-5" /></span>
             <div>
               <p className="text-[17px] font-bold text-ink-900">Use a supplier you know</p>
-              <p className="mt-1 text-sm text-ink-600">Pick the supplier and type the price.</p>
+              <p className="mt-1 text-sm text-ink-600">Pick one, or add a new one, and type the price.</p>
               <Button variant="primary" className="mt-3" disabled={full} onClick={() => onAdd(undefined)}><Plus className="w-4 h-4" /> Add by yourself</Button>
             </div>
           </div>

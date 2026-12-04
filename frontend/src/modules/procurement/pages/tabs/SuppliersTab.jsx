@@ -1,21 +1,22 @@
 import React, { useEffect, useState } from 'react';
-import { Building2, Search, ChevronLeft, ChevronRight, RefreshCw, MapPin, Star, Handshake } from 'lucide-react';
+import { Building2, Plus, Search, ChevronLeft, ChevronRight, RefreshCw, MapPin, Star, Handshake } from 'lucide-react';
 import useSuppliers from '../../hooks/useSuppliers';
 import { Button, LoadState, StatusBadge } from '../../components/ui';
 import { Avatar, FilterPills, PageHead } from '../../components/board';
 import DiscoverySoon from '../../components/DiscoverySoon';
+import NewSupplierDrawer from '../../components/NewSupplierDrawer';
 import SupplierDrawer from '../../components/SupplierDrawer';
 
 const PER_PAGE = 24;
 const GROUPS = [['', 'All', 'all'], ['own', 'Your suppliers', 'own'], ['discovered', 'Found by search', 'discovered'], ['ordered', 'Ordered before', 'ordered']];
 const EMPTY = {
-  '': ['No suppliers yet', 'Suppliers appear here once they are added.'],
+  '': ['No suppliers yet', 'Press "Add new supplier" to add the first one.'],
   own: ['No suppliers of your own yet', 'Suppliers you already work with appear here.'],
   discovered: ['Nothing found yet', 'New suppliers that the search finds are kept here, apart from yours.'],
   ordered: ['No orders yet', 'Suppliers you have bought from appear here, so you can order again.'],
 };
 
-/** Read-only list of distributors from the `suppliers` table (via Laravel). */
+/** The `suppliers` table (via Laravel). New ones can be typed in; nothing here changes an existing one. */
 export default function SuppliersTab({ goTo }) {
   const [group, setGroup] = useState('');
   const [searchInput, setSearchInput] = useState('');
@@ -32,6 +33,7 @@ export default function SuppliersTab({ goTo }) {
   }, [searchInput]);
 
   const [openId, setOpenId] = useState(null);
+  const [adding, setAdding] = useState(false);
   const { loading, error, offline, rows, meta, reload } = useSuppliers({ page, perPage: PER_PAGE, search, group });
   const total = meta?.total ?? 0;
   const lastPage = meta?.last_page ?? 1;
@@ -54,6 +56,7 @@ export default function SuppliersTab({ goTo }) {
               />
             </label>
             <Button onClick={reload} aria-label="Reload" title="Reload" className="w-11 h-11 !p-0"><RefreshCw className={`w-4 h-4 ${loading ? 'animate-spin' : ''}`} /></Button>
+            <Button variant="primary" onClick={() => setAdding(true)} className="px-5 py-3"><Plus className="w-4 h-4" /> Add new supplier</Button>
           </>
         }
       />
@@ -121,6 +124,7 @@ export default function SuppliersTab({ goTo }) {
           )}
         </div>
       )}
+      <NewSupplierDrawer open={adding} onClose={() => setAdding(false)} onAdded={s => { setAdding(false); reload(); setOpenId(s.supplier_id); }} />
       <SupplierDrawer supplierId={openId} onClose={() => setOpenId(null)} onOrderAgain={p => goTo('requests', { orderAgain: p })} />
     </>
   );

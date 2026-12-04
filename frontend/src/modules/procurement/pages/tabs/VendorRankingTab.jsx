@@ -104,6 +104,7 @@ function RankingWorkspace({ request, onDone }) {
 
   // Suppliers picked by hand aren't always candidates, so their names come from the pick itself.
   const [byHand, setByHand] = useState({});
+  const [created, setCreated] = useState(0); // new suppliers typed in: the list below loads again
   const [adding, setAdding] = useState(null); // null = closed, {} = open, { supplier } = open with that one chosen
   const byId = useMemo(() => ({
     ...Object.fromEntries(shortlist.filter(s => s.supplier).map(s => [s.supplier_id, s.supplier])),
@@ -215,6 +216,7 @@ function RankingWorkspace({ request, onDone }) {
         {/* Candidates */}
         {noSeller ? (
           <NoSellerYet
+            key={created}
             productName={request.product?.product_name || request.product_name}
             allSaidNo={sellers.length > 0}
             excludedIds={data.data.excluded_supplier_ids ?? []}
@@ -364,6 +366,7 @@ function RankingWorkspace({ request, onDone }) {
         pickedIds={picks.map(p => p.supplier_id)}
         onClose={() => setAdding(null)}
         onAdd={addByHand}
+        onCreated={() => setCreated(n => n + 1)}
       />
     </div>
   );
