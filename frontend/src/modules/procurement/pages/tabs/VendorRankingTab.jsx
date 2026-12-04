@@ -2,10 +2,12 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { ArrowUp, ArrowDown, X, Plus, Check, Trophy, MapPin, ChevronDown } from 'lucide-react';
 import procurementApi from '../../api/procurementApi';
 import { useApi, useMutation } from '../../hooks/useApi';
-import { Button, StatusBadge, LoadState, EmptyBlock, ErrorNote, Notice } from '../../components/ui';
+import { Button, StatusBadge, LoadState, ErrorNote, Notice } from '../../components/ui';
 import { Avatar, PageHead } from '../../components/board';
 import { inr, num, date, dueText } from '../../utils/format';
 import CandidateEvidence, { FlagChips, ScoreRing, ConfidenceBar } from '../../components/CandidateEvidence';
+import AddSupplierDrawer from '../../components/AddSupplierDrawer';
+import NoSellerYet from '../../components/NoSellerYet';
 import { AiAnalysis, AiFlag, AiRecommendation } from '../../components/AiPanels';
 
 /**
@@ -86,7 +88,6 @@ function RankingWorkspace({ request, onDone }) {
   const proposed = shortlist.filter(s => s.status === 'proposed');
   const suggested = data.data?.suggested_top3 ?? [];
   const suggestionFor = Object.fromEntries(suggested.map(s => [s.supplier_id, s]));
-  const requestType = data.data?.request_type;
   const [openWhy, setOpenWhy] = useState(null);
 
   // Working pick: [{supplier_id, notes, unit_price}] in rank order
@@ -101,7 +102,17 @@ function RankingWorkspace({ request, onDone }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [data.data]);
 
-  const byId = useMemo(() => Object.fromEntries(candidates.map(c => [c.supplier_id, c])), [candidates]);
+  // Suppliers picked by hand aren't always candidates, so their names come from the pick itself.
+  const [byHand, setByHand] = useState({});
+  const [created, setCreated] = useState(0); // new suppliers typed in: the list below loads again
+  const [adding, setAdding] = useState(null); // null = closed, {} = open, { supplier } = open with that one chosen
+  const byId = useMemo(() => ({
+    ...Object.fromEntries(shortlist.filter(s => s.supplier).map(s => [s.supplier_id, s.supplier])),
+    ...byHand,
+    ...Object.fromEntries(candidates.map(c => [c.supplier_id, c])),
+  }), [candidates, shortlist, byHand]);
+  const sellers = candidates.filter(c => c.relation !== 'none');
+  const noSeller = Boolean(data.data) && !sellers.some(c => !c.excluded);
   const save = useMutation((items, from_ai) => procurementApi.saveShortlist(request.id, { items, from_ai }));
   const approve = useMutation(body => procurementApi.approveShortlist(request.id, body));
   const reject = useMutation(body => procurementApi.rejectShortlist(request.id, body));
@@ -141,6 +152,11 @@ function RankingWorkspace({ request, onDone }) {
     setPicks(ai.picks.map(p => ({ supplier_id: p.supplier_id, unit_price: byId[p.supplier_id]?.quoted_price ?? '', notes: `AI: ${p.rationale}`.slice(0, 500) })));
   };
   const add = c => picks.length < 3 && setPicks(p => [...p, { supplier_id: c.supplier_id, notes: '', unit_price: c.quoted_price ?? '' }]);
+  const addByHand = (supplier, price) => {
+    setByHand(m => ({ ...m, [supplier.supplier_id]: supplier }));
+    setPicks(p => [...p, { supplier_id: supplier.supplier_id, notes: '', unit_price: price }]);
+    setAdding(null);
+  };
   const remove = i => setPicks(p => p.filter((_, j) => j !== i));
   const move = (i, d) => setPicks(p => {
     const n = [...p];
@@ -181,7 +197,7 @@ function RankingWorkspace({ request, onDone }) {
       </div>
 
       {data.data?.excluded_supplier_ids?.length > 0 && (
-        <Notice>Suppliers that declined or timed out on this request are excluded and can't be picked again.</Notice>
+        <Notice>Suppliers that said no, or didn't answer in time, can't be picked again for this request.</Notice>
       )}
       {data.error && <ErrorNote>{data.error}</ErrorNote>}
 
@@ -195,31 +211,32 @@ function RankingWorkspace({ request, onDone }) {
           onUse={applyAi}
         />
       )}
-      {candidates.length > 0 && suggested.length === 0 && (
-        <Notice>The AI and the suggested top 3 are off here: no supplier you can still pick is known to sell this product. You can pick by hand below.</Notice>
-      )}
 
       <div className="grid grid-cols-1 xl:grid-cols-[minmax(0,1fr)_24rem] gap-4 items-start">
         {/* Candidates */}
+        {noSeller ? (
+          <NoSellerYet
+            key={created}
+            productName={request.product?.product_name || request.product_name}
+            allSaidNo={sellers.length > 0}
+            excludedIds={data.data.excluded_supplier_ids ?? []}
+            pickedIds={picks.map(p => p.supplier_id)}
+            onAdd={supplier => setAdding({ supplier })}
+          />
+        ) : (
         <section aria-label="Suppliers to choose from">
           <div className="flex flex-wrap items-center justify-between gap-2 px-2 pb-3 pt-1">
             <div>
               <h2 className="text-lg font-bold">Suppliers to choose from</h2>
-              <p className="text-sm text-ink-500">{requestType === 'new_item' ? 'Best catalogue match first.' : 'Good past deliveries of this product first, then by score.'} Scores are calculated, not AI.</p>
+              <p className="text-sm text-ink-500">They sell this, or something like it. The best one is on top.</p>
             </div>
-            {requestType === 'new_item' && <StatusBadge tone="amber" label="New item · low confidence · manager review" />}
+            <Button onClick={() => setAdding({})} disabled={!data.data || picks.length >= 3}><Plus className="w-4 h-4" /> Add by yourself</Button>
           </div>
           {data.loading && !candidates.length ? (
             <div className="rounded-[26px] bg-white"><LoadState loading empty /></div>
-          ) : candidates.length === 0 ? (
-            <div className="rounded-[26px] bg-white">
-              {data.data?.needs_discovery
-                ? <EmptyBlock title="No suppliers found – needs discovery" text="No supplier lists this item yet. Find distributors in the Vendor Discovery module, then come back." />
-                : <EmptyBlock title="No suppliers yet" text="The shared suppliers list is empty. Suppliers are added in the Vendor Discovery module." />}
-            </div>
           ) : (
             <ul className="space-y-2.5">
-              {candidates.map(c => {
+              {sellers.map(c => {
                 const at = picks.findIndex(p => p.supplier_id === c.supplier_id);
                 const open = openWhy === c.supplier_id;
                 const sug = suggestionFor[c.supplier_id];
@@ -265,6 +282,7 @@ function RankingWorkspace({ request, onDone }) {
             </ul>
           )}
         </section>
+        )}
 
         {/* Top 3 */}
         <section className="rounded-[30px] bg-ink-900 text-white p-5 xl:sticky xl:top-20" aria-label="Your top 3">
@@ -273,6 +291,9 @@ function RankingWorkspace({ request, onDone }) {
             {proposed.length > 0 && <StatusBadge dark status="proposed" label="saved, needs approval" />}
           </div>
           <Podium picks={picks} byId={byId} />
+          {picks.length < 3 && (
+            <p className="mt-3 text-sm text-ink-300">{picks.length ? 'One is enough. Add more as a backup, in case number 1 says no.' : 'Add 1 to 3 suppliers. Number 1 gets the order.'}</p>
+          )}
 
           {suggested.length > 0 && (
             <div className="mt-4 rounded-[20px] bg-white/[0.06] p-3.5 text-sm">
@@ -334,6 +355,19 @@ function RankingWorkspace({ request, onDone }) {
           </div>
         </section>
       </div>
+
+      <AddSupplierDrawer
+        open={adding !== null}
+        initial={adding?.supplier}
+        productName={request.product?.product_name || request.product_name}
+        quantity={request.quantity}
+        unit={request.product?.unit_of_measure || request.unit_of_measure}
+        excludedIds={data.data?.excluded_supplier_ids ?? []}
+        pickedIds={picks.map(p => p.supplier_id)}
+        onClose={() => setAdding(null)}
+        onAdd={addByHand}
+        onCreated={() => setCreated(n => n + 1)}
+      />
     </div>
   );
 }
@@ -386,10 +420,10 @@ function RelationLine({ c }) {
       </div>
     );
   }
-  if (c.relation === 'lists_product') return <div className="text-sm text-iris-700">Alternative: lists this product, never ordered from them</div>;
+  if (c.relation === 'lists_product') return <div className="text-sm text-iris-700">Sells this, but you never bought it from them</div>;
   if (c.relation === 'catalogue_match') {
-    const how = { name: 'Lists this item', size: 'Lists it in another size', category: 'Sells this category' }[i.matched_on];
+    const how = { name: 'Sells this', size: 'Sells it in another size', category: 'Sells similar things' }[i.matched_on];
     return <div className="text-sm text-ink-700">{how}{i.matched_product ? `: ${i.matched_product}` : ''}</div>;
   }
-  return <div className="text-xs text-ink-500">Doesn't list this product</div>;
+  return null;
 }
