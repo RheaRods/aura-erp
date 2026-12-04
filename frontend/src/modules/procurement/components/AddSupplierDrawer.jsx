@@ -2,7 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { Plus } from 'lucide-react';
 import useSuppliers from '../hooks/useSuppliers';
 import { Button, Drawer, ErrorNote, Field, Section, inputClass } from './ui';
-import NewSupplierDrawer from './NewSupplierDrawer';
+import SupplierFormDrawer from './SupplierFormDrawer';
 import SupplierPickRow, { groupSuppliers } from './SupplierPickRow';
 import { inr, num } from '../utils/format';
 
@@ -36,7 +36,7 @@ export default function AddSupplierDrawer({ open, initial, productName, quantity
   const free = rows.filter(s => !excludedIds.includes(s.supplier_id) && !pickedIds.includes(s.supplier_id));
 
   if (open && isNew) {
-    return <NewSupplierDrawer open onClose={() => setIsNew(false)} onAdded={s => { setChosen(s); setIsNew(false); onCreated(); }} />;
+    return <SupplierFormDrawer open onClose={() => setIsNew(false)} onSaved={s => { setChosen(s); setIsNew(false); onCreated(); }} />;
   }
   return (
     <Drawer

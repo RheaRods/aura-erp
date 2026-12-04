@@ -40,7 +40,9 @@ Route::get('/approvals', [ApprovalController::class, 'index'])->name('approvals.
 // ---- Write (acting user required) ----
 Route::middleware('procurement.acting-user:required')->group(function () {
     Route::post('/requests', [RequestController::class, 'store'])->name('requests.store');
-    Route::post('/suppliers', [SupplierController::class, 'store'])->name('suppliers.store'); // typed in by hand (insert-only)
+    Route::post('/suppliers', [SupplierController::class, 'store'])->name('suppliers.store'); // typed in by hand
+    Route::patch('/suppliers/{supplier}', [SupplierController::class, 'update'])->whereNumber('supplier')->name('suppliers.update');
+    Route::delete('/suppliers/{supplier}', [SupplierController::class, 'destroy'])->whereNumber('supplier')->name('suppliers.destroy'); // only if never used
 
     // Vendor ranking: manual top 3, single approval (approval creates the rank #1 draft PO)
     Route::whereUuid('procurementRequest')->group(function () {

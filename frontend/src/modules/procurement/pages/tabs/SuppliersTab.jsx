@@ -4,7 +4,7 @@ import useSuppliers from '../../hooks/useSuppliers';
 import { Button, LoadState, StatusBadge } from '../../components/ui';
 import { Avatar, FilterPills, PageHead } from '../../components/board';
 import DiscoverySoon from '../../components/DiscoverySoon';
-import NewSupplierDrawer from '../../components/NewSupplierDrawer';
+import SupplierFormDrawer from '../../components/SupplierFormDrawer';
 import SupplierDrawer from '../../components/SupplierDrawer';
 
 const PER_PAGE = 24;
@@ -16,7 +16,7 @@ const EMPTY = {
   ordered: ['No orders yet', 'Suppliers you have bought from appear here, so you can order again.'],
 };
 
-/** The `suppliers` table (via Laravel). New ones can be typed in; nothing here changes an existing one. */
+/** The `suppliers` table (via Laravel). New ones can be typed in; tap one to edit or delete it. */
 export default function SuppliersTab({ goTo }) {
   const [group, setGroup] = useState('');
   const [searchInput, setSearchInput] = useState('');
@@ -124,8 +124,8 @@ export default function SuppliersTab({ goTo }) {
           )}
         </div>
       )}
-      <NewSupplierDrawer open={adding} onClose={() => setAdding(false)} onAdded={s => { setAdding(false); reload(); setOpenId(s.supplier_id); }} />
-      <SupplierDrawer supplierId={openId} onClose={() => setOpenId(null)} onOrderAgain={p => goTo('requests', { orderAgain: p })} />
+      <SupplierFormDrawer open={adding} onClose={() => setAdding(false)} onSaved={s => { setAdding(false); reload(); setOpenId(s.supplier_id); }} />
+      <SupplierDrawer supplierId={openId} onClose={() => setOpenId(null)} onChanged={reload} onOrderAgain={p => goTo('requests', { orderAgain: p })} />
     </>
   );
 }

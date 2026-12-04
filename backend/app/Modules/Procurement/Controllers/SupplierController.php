@@ -12,7 +12,7 @@ use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Validation\Rule;
 
-/** GET /api/procurement/suppliers: read-only, paginated list from `suppliers`. */
+/** GET /api/procurement/suppliers: paginated list from `suppliers`. */
 class SupplierController extends Controller
 {
     /** own = our suppliers, discovered = found by the discovery module, ordered = bought from before (either kind). */
@@ -84,6 +84,22 @@ class SupplierController extends Controller
         ]], 201);
     }
 
+    /** PATCH /api/procurement/suppliers/{supplier}: name and contact details. */
+    public function update(StoreSupplierRequest $request, Supplier $supplier, SupplierWriter $writer): JsonResponse
+    {
+        $writer->update($supplier, $request->validated());
+
+        return response()->json(['supplier' => $supplier->fresh()->only(['supplier_id', 'name', 'phone', 'email', 'city', 'address'])]);
+    }
+
+    /** DELETE /api/procurement/suppliers/{supplier}: refused when anything refers to it. */
+    public function destroy(Supplier $supplier, SupplierWriter $writer): JsonResponse
+    {
+        $writer->delete($supplier);
+
+        return response()->json(['deleted' => true]);
+    }
+
     private static function inGroup(Builder $query, string $group): Builder
     {
         return match ($group) {
@@ -96,8 +112,8 @@ class SupplierController extends Controller
         };
     }
 
-    /** GET /api/procurement/suppliers/{supplier}: read-only detail + supplier_order_history. */
-    public function show(Supplier $supplier): JsonResponse
+    /** GET /api/procurement/suppliers/{supplier}: detail + supplier_order_history. */
+    public function show(Supplier $supplier, SupplierWriter $writer): JsonResponse
     {
         $history = $supplier->orderHistory()
             ->with('product:product_id,product_name,unit_of_measure')
@@ -122,6 +138,7 @@ class SupplierController extends Controller
 
         return response()->json([
             'supplier' => $supplier->only(['supplier_id', 'name', 'phone', 'email', 'address', 'city', 'latitude', 'longitude', 'website', 'source', 'rating', 'is_previous_supplier', 'created_at']),
+            'used_in' => $writer->usedIn($supplier->supplier_id), // empty = may be deleted
             'summary' => $summary,
             'products' => $products,
             'history' => $history,

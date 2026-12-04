@@ -13,6 +13,8 @@ export const procurementApi = {
   listProducts: (query, opts) => api.get(`${BASE}/products`, { ...opts, query }),
   listSuppliers: (query, opts) => api.get(`${BASE}/suppliers`, { ...opts, query }), // { page, per_page, search, group: own | discovered | ordered }
   createSupplier: data => api.post(`${BASE}/suppliers`, data), // { name, phone, email, city, address }
+  updateSupplier: (id, data) => api.patch(`${BASE}/suppliers/${id}`, data), // same fields
+  deleteSupplier: id => api.delete(`${BASE}/suppliers/${id}`), // only if never used
   getSupplier: (id, opts) => api.get(`${BASE}/suppliers/${id}`, opts),
 
   // Requests

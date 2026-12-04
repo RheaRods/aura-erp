@@ -55,4 +55,9 @@ const write = method => (path, body) => {
   return withCode(opts => api[method](path, body, opts)).finally(forget);
 };
 
-export default { get, post: write('post'), put: write('put'), patch: write('patch') };
+const remove = path => {
+  forget();
+  return withCode(opts => api.delete(path, opts)).finally(forget);
+};
+
+export default { get, post: write('post'), put: write('put'), patch: write('patch'), delete: remove };

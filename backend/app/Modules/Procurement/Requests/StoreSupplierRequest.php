@@ -6,7 +6,7 @@ use App\Modules\Procurement\Models\Supplier;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Validation\Validator;
 
-/** POST /api/procurement/suppliers: a supplier typed in by hand. Refuses one that is already there. */
+/** POST and PATCH /api/procurement/suppliers: typed in by hand. Refuses what another supplier already has. */
 class StoreSupplierRequest extends FormRequest
 {
     public function authorize(): bool
@@ -42,7 +42,9 @@ class StoreSupplierRequest extends FormRequest
             if ($validator->errors()->isNotEmpty()) {
                 return;
             }
-            $same = fn (string $column) => Supplier::query()
+            $self = $this->route('supplier')?->supplier_id; // when editing
+            $others = fn () => Supplier::query()->when($self, fn ($q) => $q->where('supplier_id', '!=', $self));
+            $same = fn (string $column) => $others()
                 ->whereRaw("lower(trim({$column})) = ?", [mb_strtolower((string) $this->input($column))])->value('name');
 
             if ($name = $same('name')) {
@@ -54,7 +56,7 @@ class StoreSupplierRequest extends FormRequest
             if ($this->filled('phone')) {
                 // +91 98765 43210 and 9876543210 are the same number.
                 $digits = fn (?string $phone) => substr(preg_replace('/\D/', '', (string) $phone), -10);
-                $match = Supplier::query()->whereNotNull('phone')->get(['name', 'phone'])
+                $match = $others()->whereNotNull('phone')->get(['name', 'phone'])
                     ->first(fn (Supplier $s) => $digits($s->phone) === $digits($this->input('phone')));
                 if ($match) {
                     $validator->errors()->add('phone', "{$match->name} already has this phone number.");

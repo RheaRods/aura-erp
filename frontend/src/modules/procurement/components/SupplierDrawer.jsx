@@ -1,27 +1,59 @@
-import React from 'react';
+import React, { useEffect, useState } from 'react';
+import { Pencil, Trash2 } from 'lucide-react';
 import procurementApi from '../api/procurementApi';
-import { useApi } from '../hooks/useApi';
+import { useApi, useMutation } from '../hooks/useApi';
 import { Button, Drawer, DetailList, Section, StatusBadge, ErrorNote } from './ui';
+import SupplierFormDrawer from './SupplierFormDrawer';
 import { date, inr, num } from '../utils/format';
 
-/** Read-only supplier detail: contact, what they sell, and their delivery history. */
-export default function SupplierDrawer({ supplierId, onClose, onOrderAgain }) {
+/** One supplier: contact (edit, delete), what they sell, and their delivery history. */
+export default function SupplierDrawer({ supplierId, onClose, onChanged, onOrderAgain }) {
+  const [mode, setMode] = useState(null); // null | 'edit' | 'delete'
+  useEffect(() => setMode(null), [supplierId]);
   const open = supplierId != null;
   const d = useApi(opts => procurementApi.getSupplier(supplierId, opts), [supplierId], { enabled: open });
   const s = d.data?.supplier;
   const sum = d.data?.summary;
+  const usedIn = d.data?.used_in ?? [];
+  const remove = useMutation(procurementApi.deleteSupplier);
+  const ask = () => { remove.reset(); setMode('delete'); };
+  const onDelete = async () => {
+    if (await remove.run(supplierId)) { onClose(); onChanged(); }
+  };
   const history = d.data?.history ?? [];
   const products = d.data?.products ?? [];
   // Each product once, as it was last bought (history is newest first).
   const bought = history.filter((h, i) => h.product && history.findIndex(x => x.product_id === h.product_id) === i);
 
+  if (open && s && mode === 'edit') {
+    return <SupplierFormDrawer open supplier={s} onClose={() => setMode(null)} onSaved={() => { setMode(null); d.reload(); onChanged(); }} />;
+  }
   return (
     <Drawer open={open} onClose={onClose} width="max-w-2xl" title={s?.name || 'Supplier'} subtitle={s && <span className="inline-flex gap-1.5"><StatusBadge tone={s.source === 'discovered' ? 'violet' : 'slate'} label={s.source === 'discovered' ? 'Found by search' : 'Your supplier'} />{(s.is_previous_supplier || history.length > 0) && <StatusBadge tone="green" label="Ordered before" />}</span>}>
       {d.error && <ErrorNote>{d.error}</ErrorNote>}
       {d.loading && !s && <p className="text-sm text-ink-500">Loading…</p>}
       {s && (
         <>
-          <Section title="Contact">
+          <Section title="Contact" action={<span className="flex gap-2"><Button onClick={() => setMode('edit')}><Pencil className="w-4 h-4" /> Edit</Button><Button variant="danger" onClick={ask}><Trash2 className="w-4 h-4" /> Delete</Button></span>}>
+            {mode === 'delete' && (
+              <div className="mb-4 rounded-2xl border border-rose-200 bg-rose-50 p-4" role="alert">
+                {usedIn.length > 0 ? (
+                  <>
+                    <p className="mb-3 text-ink-800"><b>{s.name}</b> can't be deleted, because it has {usedIn.slice(0, 2).join(' and ')}. Those must keep their supplier.</p>
+                    <Button onClick={() => setMode(null)}>OK</Button>
+                  </>
+                ) : (
+                  <>
+                    <p className="mb-3 text-ink-800">Delete <b>{s.name}</b>? You can't undo this.</p>
+                    {remove.error && <div className="mb-3"><ErrorNote>{remove.error}</ErrorNote></div>}
+                    <div className="flex flex-wrap gap-2">
+                      <Button variant="danger" busy={remove.busy} onClick={onDelete}>Yes, delete</Button>
+                      <Button disabled={remove.busy} onClick={() => setMode(null)}>Keep</Button>
+                    </div>
+                  </>
+                )}
+              </div>
+            )}
             <DetailList items={[['City', s.city], ['Address', s.address], ['Phone', s.phone], ['Email', s.email], ['Website', s.website], ['Rating', s.rating != null ? Number(s.rating).toFixed(1) : '—']]} />
           </Section>
 
