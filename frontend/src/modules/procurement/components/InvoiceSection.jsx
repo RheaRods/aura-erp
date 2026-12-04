@@ -17,7 +17,14 @@ const LINE = {
   not_received: ['red', 'not received'],
   not_matched: ['slate', 'not checked yet'],
 };
-const PAYMENT = { processing: 'not ready to pay', pending: 'waiting for payment', paid: 'paid' };
+const PAYMENT = {
+  processing: ['slate', 'not ready to pay'],
+  awaiting_approval: ['slate', 'waiting for approval'],
+  approved: ['blue', 'approved to pay'],
+  pending: ['slate', 'waiting for payment'],
+  paid: ['green', 'paid'],
+  rejected: ['slate', 'rejected by Accounts'],
+};
 
 function Match({ of: kinds, status, prefix = '' }) {
   const [tone, label] = kinds[status] || ['slate', String(status).replace(/_/g, ' ')];
@@ -42,14 +49,16 @@ export default function InvoiceSection({ invoices = [] }) {
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <span className="font-medium text-ink-900">{i.number || 'No invoice number'}</span>
                 <span className="inline-flex gap-1.5">
-                  <Match of={INVOICE} status={i.match_status} />
-                  <StatusBadge tone={i.payment_status === 'paid' ? 'green' : 'slate'} label={PAYMENT[i.payment_status] || i.payment_status} />
+                  {i.payment_status !== 'rejected' && <Match of={INVOICE} status={i.match_status} />}
+                  <Match of={PAYMENT} status={i.payment_status} />
                 </span>
               </div>
               <p className="text-ink-600 mt-1">
                 {inr(i.total)} · dated {date(i.date)}{i.due_date && ` · due ${date(i.due_date)}`}
               </p>
-              {i.match_note && <div className="mt-2"><Notice>{i.match_note}</Notice></div>}
+              {i.payment_status === 'rejected'
+                ? <p className="mt-1 text-ink-600">You don't have to do anything. This bill won't be paid.{i.match_note && ` Accounts noted: ${i.match_note}`}</p>
+                : i.match_note && <div className="mt-2"><Notice>{i.match_note}</Notice></div>}
               {i.lines.length > 0 && (
                 <div className="overflow-x-auto mt-2">
                   <table className="w-full text-xs">

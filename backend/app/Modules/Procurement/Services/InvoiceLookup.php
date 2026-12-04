@@ -16,18 +16,22 @@ class InvoiceLookup
     /** Worst first: one problem invoice must not hide behind a matched one. */
     private const WORST_FIRST = "case match_status when 'mismatch' then 1 when 'needs_review' then 2 when 'not_matched' then 3 else 4 end";
 
-    /** For PO lists: the worst match_status among the PO's invoices, or null if it has none. */
+    /** Accounts said no to it: nothing left to look at, so it comes last and never warns. */
+    private const REJECTED = "case when payment_status = 'rejected' then 1 else 0 end";
+
+    /** For PO lists: the worst match_status among the PO's invoices that aren't rejected, or null if it has none. */
     public static function worstStatus(): Builder
     {
         return DB::table('invoices')->select('match_status')
             ->whereColumn('invoices.purchase_order_id', 'purchase_orders.id')
+            ->whereRaw(self::REJECTED.' = 0')
             ->orderByRaw(self::WORST_FIRST)->limit(1);
     }
 
     /** @return array<int, array<string, mixed>> */
     public function forOrder(PurchaseOrder $po): array
     {
-        $invoices = DB::table('invoices')->where('purchase_order_id', $po->id)->orderByRaw(self::WORST_FIRST)->orderBy('invoice_id')
+        $invoices = DB::table('invoices')->where('purchase_order_id', $po->id)->orderByRaw(self::REJECTED)->orderByRaw(self::WORST_FIRST)->orderBy('invoice_id')
             ->get(['invoice_id', 'invoice_number', 'invoice_date', 'due_date', 'grand_total', 'total_amount', 'match_status', 'match_note', 'payment_status']);
         if ($invoices->isEmpty()) {
             return [];

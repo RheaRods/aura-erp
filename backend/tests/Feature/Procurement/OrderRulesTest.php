@@ -423,4 +423,16 @@ class OrderRulesTest extends TestCase
 
         $this->assertSame('mismatch', PurchaseOrder::query()->select('id')->addSelect(['invoice_status' => InvoiceLookup::worstStatus()])->first()->invoice_status);
     }
+
+    public function test_a_rejected_invoice_no_longer_warns_and_comes_last(): void
+    {
+        $po = $this->sentOrder();
+        $status = fn () => PurchaseOrder::query()->select('id')->addSelect(['invoice_status' => InvoiceLookup::worstStatus()])->first()->invoice_status;
+        DB::table('invoices')->insert(['purchase_order_id' => $po->id, 'invoice_id' => 1, 'invoice_number' => 'WRONG', 'match_status' => 'mismatch', 'payment_status' => 'rejected']);
+        $this->assertNull($status());
+
+        DB::table('invoices')->insert(['purchase_order_id' => $po->id, 'invoice_id' => 2, 'invoice_number' => 'RIGHT', 'match_status' => 'matched', 'payment_status' => null]);
+        $this->assertSame('matched', $status());
+        $this->assertSame(['RIGHT', 'WRONG'], array_column(app(InvoiceLookup::class)->forOrder($po->load('lines')), 'number'));
+    }
 }
