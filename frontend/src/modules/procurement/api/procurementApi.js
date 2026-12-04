@@ -51,6 +51,7 @@ export const procurementApi = {
   recordResponse: (id, data) => api.post(`${BASE}/purchase-orders/${id}/responses`, data),
   askSupplier: id => api.post(`${BASE}/purchase-orders/${id}/ask-supplier`, {}), // emails them to press Confirm or Decline
   reopen: (id, data) => api.post(`${BASE}/purchase-orders/${id}/reopen`, data), // { comment }: a typed-in yes was wrong
+  cancelRest: (id, data) => api.post(`${BASE}/purchase-orders/${id}/cancel-rest`, data), // { comment }: the rest, or all of it, isn't coming
   markTimedOut: id => api.post(`${BASE}/purchase-orders/${id}/timeout`, {}),
   decideResponse: (responseId, data) => api.post(`${BASE}/responses/${responseId}/decision`, data), // { decision: accept|reject, comment }
 

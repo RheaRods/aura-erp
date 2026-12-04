@@ -21,7 +21,7 @@ class SupplierController extends Controller
     /** Orders the supplier said yes to. */
     private const ORDERED = [
         PurchaseOrderStatus::CONFIRMED, PurchaseOrderStatus::DISPATCHED,
-        PurchaseOrderStatus::OUT_FOR_DELIVERY, PurchaseOrderStatus::DELIVERED,
+        PurchaseOrderStatus::OUT_FOR_DELIVERY, PurchaseOrderStatus::DELIVERED, PurchaseOrderStatus::CLOSED,
     ];
 
     public function index(Request $request): JsonResponse

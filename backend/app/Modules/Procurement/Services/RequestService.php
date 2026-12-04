@@ -14,6 +14,9 @@ use Illuminate\Support\Facades\DB;
 /** Procurement requests: the reorder signal (flow step 1), created by hand in P2. */
 class RequestService
 {
+    /** Attempt outcomes after which a supplier isn't tried again (cancelled = said yes, never delivered). */
+    private const FAILED = ['declined', 'timeout', 'cancelled'];
+
     public function __construct(
         private readonly ActingUser $actingUser,
         private readonly ApprovalRules $rules,
@@ -53,7 +56,7 @@ class RequestService
 
         // Same rule as excludedSupplierIds(), from the rows loaded above.
         $excluded = $request->purchaseOrders->flatMap->dispatchAttempts
-            ->whereIn('outcome', ['declined', 'timeout'])
+            ->whereIn('outcome', self::FAILED)
             ->map(fn ($a) => (int) $a->supplier_id)->unique()->values()->all();
         $names = DB::table('user_profiles')
             ->whereIn('id', array_filter([$request->requested_by, $request->approved_by]))
@@ -148,13 +151,13 @@ class RequestService
         ];
     }
 
-    /** Suppliers that declined or timed out for this request: excluded from the next top 3. */
+    /** Suppliers that declined, timed out or never delivered for this request: excluded from the next top 3. */
     public function excludedSupplierIds(ProcurementRequest $request): array
     {
         return DB::table('po_dispatch_attempts as a')
             ->join('purchase_orders as po', 'po.id', '=', 'a.po_id')
             ->where('po.procurement_request_id', $request->id)
-            ->whereIn('a.outcome', ['declined', 'timeout'])
+            ->whereIn('a.outcome', self::FAILED)
             ->distinct()
             ->pluck('a.supplier_id')
             ->map(fn ($id) => (int) $id)

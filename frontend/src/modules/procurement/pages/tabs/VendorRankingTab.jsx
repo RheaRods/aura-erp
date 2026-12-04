@@ -204,7 +204,7 @@ function RankingWorkspace({ request, onDone }) {
       </div>
 
       {data.data?.excluded_supplier_ids?.length > 0 && (
-        <Notice>Suppliers that said no, or didn't answer in time, can't be picked again for this request.</Notice>
+        <Notice>Suppliers that said no, didn't answer in time or never delivered can't be picked again for this request.</Notice>
       )}
       {data.error && <ErrorNote>{data.error}</ErrorNote>}
 

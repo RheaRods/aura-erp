@@ -45,6 +45,8 @@ class RequestTimeline
         'REDISCOVERY_REQUIRED' => 'New top 3 needed',
         'DELIVERY_STATUS' => 'Delivery status changed',
         'GOODS_RECEIVED' => 'Goods received',
+        'PO_REST_CANCELLED' => 'Rest of the order cancelled',
+        'PO_NEVER_ARRIVED' => 'Order cancelled, it never arrived',
         'REQUEST_FULFILLED' => 'Request fulfilled',
         'ITEM_MASTER_ADDED' => 'Item added to the item master',
         'ITEM_MASTER_LINKED' => 'Item linked to the item master',
@@ -129,6 +131,7 @@ class RequestTimeline
             'FALLBACK_AUTO_APPROVED', 'FALLBACK_NEEDS_APPROVAL' => $join($v['to_po'] ?? null, $inr($v['total'] ?? 0)),
             'DELIVERY_STATUS' => str_replace('_', ' ', $v['status'] ?? ''),
             'GOODS_RECEIVED' => $join("{$v['quantity_received']} received", str_replace('_', ' ', $v['condition'] ?? '')),
+            'PO_REST_CANCELLED', 'PO_NEVER_ARRIVED' => $join("{$v['missing_quantity']} did not come", $v['comment']),
             'ITEM_MASTER_ADDED', 'ITEM_MASTER_LINKED' => $join($v['product_name'] ?? null, $v['sku'] ?? null),
             default => $v['comment'] ?? $v['reason'] ?? null,
         };

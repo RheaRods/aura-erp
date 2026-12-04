@@ -12,10 +12,12 @@ const NEXT = { confirmed: ['dispatched', 'out_for_delivery', 'delivered'], dispa
 const RECEIVABLE = ['confirmed', 'dispatched', 'out_for_delivery', 'delivered'];
 
 /** Delivery status + goods receipt with review for one confirmed PO. */
-export default function DeliveryDrawer({ poId, onClose, onChanged }) {
+export default function DeliveryDrawer({ poId, onClose, onChanged, goTo }) {
   const open = Boolean(poId);
   const detail = useApi(opts => procurementApi.getPurchaseOrder(poId, opts), [poId], { enabled: open });
   const po = detail.data?.purchase_order;
+  const [cancelled, setCancelled] = useState(null); // what happened after "it isn't coming"
+  useEffect(() => setCancelled(null), [poId]);
   const refresh = () => { detail.reload(); onChanged?.(); };
 
   return (
@@ -27,7 +29,7 @@ export default function DeliveryDrawer({ poId, onClose, onChanged }) {
       subtitle={po && (
         <span className="inline-flex gap-1.5">
           <StatusBadge status={po.status} />
-          {receiptProgress(po) === 'partial' && <StatusBadge tone="amber" label="partially received" />}
+          {po.status !== 'closed' && receiptProgress(po) === 'partial' && <StatusBadge tone="amber" label="partially received" />}
         </span>
       )}
     >
@@ -36,8 +38,8 @@ export default function DeliveryDrawer({ poId, onClose, onChanged }) {
       {po && (
         <>
           <Section title="Delivery">
-            <Journey dark={false} steps={STEPS.map(s => s[0].toUpperCase() + s.slice(1).replace(/_/g, ' '))} at={STEPS.indexOf(po.status)} done={po.status === 'delivered'} />
-            {receiptProgress(po) === 'partial' && (
+            <Journey dark={false} steps={STEPS.map(s => s[0].toUpperCase() + s.slice(1).replace(/_/g, ' '))} at={STEPS.indexOf(po.status)} done={['delivered', 'closed'].includes(po.status)} />
+            {RECEIVABLE.includes(po.status) && receiptProgress(po) === 'partial' && (
               <div className="mt-3">
                 <Notice>
                   Partially received: {po.lines.map(l => `${num(l.received_quantity)} of ${num(l.quantity)} ${l.item_description}`).join('; ')}.
@@ -46,14 +48,19 @@ export default function DeliveryDrawer({ poId, onClose, onChanged }) {
               </div>
             )}
             <div className="mt-3">
-              <DetailList items={[['Expected', date(po.expected_delivery)], ['Product', po.request?.product_name], ['Total', inr(po.total_amount)]]} />
+              <DetailList items={[['Expected', date(po.expected_delivery)], ['Product', po.request?.product_name], ['Total', inr(po.total_amount)], po.cancellation_reason && ['Why cancelled', po.cancellation_reason]]} />
             </div>
             <DeliveryActions key={po.status} po={po} onDone={refresh} />
           </Section>
 
+          {cancelled && <CancelResult result={cancelled} po={po} goTo={goTo} />}
+          <StillNeeded po={po} goTo={goTo} />
+
           {po.request?.request_type === 'new_item' && (po.goods_receipts || []).length > 0 && <NewItemSection po={po} onDone={refresh} />}
 
           {RECEIVABLE.includes(po.status) && <ReceiptForm key={`${po.id}-${(po.goods_receipts || []).length}`} po={po} onDone={refresh} />}
+
+          <NotComing key={`${po.id}-${po.status}`} po={po} onDone={res => { setCancelled(res); refresh(); }} />
 
           <Section title="Receipts">
             {(po.goods_receipts || []).length === 0 ? (
@@ -78,11 +85,115 @@ export default function DeliveryDrawer({ poId, onClose, onChanged }) {
               </ul>
             )}
           </Section>
-          <InvoiceSection invoices={detail.data.invoices} />
+          {po.status !== 'cancelled' && <InvoiceSection invoices={detail.data.invoices} />}
           <p className="text-xs text-ink-500 mt-4">Created {dateTime(po.created_at)}</p>
         </>
       )}
     </Drawer>
+  );
+}
+
+/** The order is finished, but some goods were missing or damaged: one click starts a request for them. */
+function StillNeeded({ po, goTo }) {
+  const finished = po.status === 'closed' || (RECEIVABLE.includes(po.status) && receiptProgress(po) === 'full');
+  if (!finished) return null;
+  const short = po.lines
+    .map(l => {
+      const receipts = (po.goods_receipts || []).filter(g => g.po_line_id === l.id);
+      const good = receipts.reduce((s, g) => s + Number(g.quantity_accepted || 0), 0);
+      return { line: l, missing: Math.max(0, Number(l.quantity) - Number(l.received_quantity)), need: Math.round((Number(l.quantity) - good) * 10000) / 10000 };
+    })
+    .filter(x => x.need > 0);
+  if (!short.length) return null;
+  return (
+    <Section title="You still need">
+      <ul className="space-y-3">
+        {short.map(({ line, missing, need }) => {
+          const bad = Math.round((need - missing) * 10000) / 10000;
+          const why = [missing > 0 && `${num(missing)} did not come`, bad > 0 && `${num(bad)} not accepted`].filter(Boolean).join(', ');
+          const canOrder = line.product_id && (!line.product?.status || line.product.status === 'active');
+          return (
+            <li key={line.id} className="flex flex-wrap items-center justify-between gap-3">
+              <div className="min-w-0">
+                <p className="font-bold text-ink-900">{num(need)} {line.product?.unit_of_measure || ''} {line.item_description}</p>
+                <p className="text-sm text-ink-500">{why}</p>
+              </div>
+              <Button
+                variant="primary"
+                disabled={!canOrder}
+                onClick={() => goTo('requests', { orderAgain: { product_id: line.product_id, product_name: line.item_description, quantity: need, po_number: po.po_number, reason: `From ${po.po_number}: ${why}` } })}
+              >
+                Order {num(need)} again
+              </Button>
+              {!canOrder && <p className="basis-full text-sm text-ink-500">You can order it again once it is active in the item master.</p>}
+            </li>
+          );
+        })}
+      </ul>
+      {RECEIVABLE.includes(po.status) && <p className="mt-3 text-sm text-ink-500">Is the supplier sending new ones for free? Then don't order again. Record them below when they arrive.</p>}
+    </Section>
+  );
+}
+
+/** The supplier won't bring the rest, or never came at all. */
+function NotComing({ po, onDone }) {
+  const [open, setOpen] = useState(false);
+  const [comment, setComment] = useState('');
+  const cancel = useMutation(() => procurementApi.cancelRest(po.id, { comment: comment.trim() }));
+  const missing = po.lines.reduce((s, l) => s + Math.max(0, Number(l.quantity) - Number(l.received_quantity)), 0);
+  if (!RECEIVABLE.includes(po.status) || missing <= 0) return null;
+  const some = (po.goods_receipts || []).length > 0;
+  return (
+    <Section title={some ? 'Is the rest not coming?' : 'Did it never arrive?'}>
+      {!open ? (
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <p className="flex-1 basis-60 text-sm text-ink-600">
+            {some ? `Cancel the missing ${num(missing)} and close this order.` : 'Cancel this order and go to the next supplier.'}
+          </p>
+          <Button onClick={() => setOpen(true)}>{some ? 'Cancel the rest' : 'Cancel order'}</Button>
+        </div>
+      ) : (
+        <div className="space-y-3">
+          <Notice>We don't email the supplier about this. Tell {po.supplier?.name || 'them'} yourself{po.supplier?.phone ? <>: <b>{po.supplier.phone}</b></> : ''}. You can't undo this.</Notice>
+          <Field label="Why?" required error={cancel.fieldErrors.comment}>
+            <input autoFocus value={comment} onChange={e => setComment(e.target.value)} maxLength={1000} placeholder="e.g. They ran out of stock" className={inputClass} />
+          </Field>
+          {cancel.error && !cancel.fieldErrors.comment && <ErrorNote>{cancel.error}</ErrorNote>}
+          <div className="flex gap-2">
+            <Button
+              variant="danger"
+              busy={cancel.busy}
+              disabled={comment.trim().length < 3}
+              onClick={async () => {
+                const res = await cancel.run();
+                if (res) onDone(res);
+              }}
+            >
+              {some ? `Cancel the missing ${num(missing)}` : 'Cancel this order'}
+            </Button>
+            <Button onClick={() => setOpen(false)}>Keep waiting</Button>
+          </div>
+        </div>
+      )}
+    </Section>
+  );
+}
+
+/** What comes after cancelling: nothing, the next supplier, or a new top 3. */
+function CancelResult({ result, po, goTo }) {
+  const next = result.fallback_po;
+  if (result.purchase_order.status === 'closed') return <div className="mt-3" role="status"><Notice tone="green">The rest is cancelled and the order is closed.</Notice></div>;
+  return (
+    <div className="mt-3 space-y-2" role="status">
+      <Notice tone={next ? 'green' : 'amber'}>
+        {next
+          ? <>Order cancelled. The next supplier's order, <b>{next.po_number}</b>, is {next.status === 'draft' ? 'ready to check and send' : 'waiting for approval'}.</>
+          : 'Order cancelled. There is no other supplier in your top 3, so choose new ones.'}
+      </Notice>
+      {next
+        ? <Button variant="primary" onClick={() => goTo('orders', next.id)}>Open {next.po_number}</Button>
+        : <Button variant="primary" onClick={() => goTo('ranking', po.procurement_request_id)}>Choose suppliers</Button>}
+    </div>
   );
 }
 

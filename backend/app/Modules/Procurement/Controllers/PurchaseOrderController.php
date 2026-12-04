@@ -26,7 +26,7 @@ class PurchaseOrderController extends Controller
     /** Tab stages: Purchase Orders vs Deliveries & Receipts. */
     private const STAGES = [
         'orders' => ['draft', 'pending_approval', 'approved', 'sent', 'confirmed', 'declined', 'cancelled'],
-        'deliveries' => ['confirmed', 'dispatched', 'out_for_delivery', 'delivered'],
+        'deliveries' => ['confirmed', 'dispatched', 'out_for_delivery', 'delivered', 'closed'],
     ];
 
     public function __construct(private readonly PurchaseOrderService $service) {}
@@ -140,6 +140,14 @@ class PurchaseOrderController extends Controller
         $v = $request->validate(['comment' => ['required', 'string', 'min:3', 'max:1000']]);
 
         return response()->json($this->service->reopen($purchaseOrder, $v['comment']));
+    }
+
+    /** The rest of a confirmed order (or all of it) isn't coming. */
+    public function cancelRest(Request $request, PurchaseOrder $purchaseOrder): JsonResponse
+    {
+        $v = $request->validate(['comment' => ['required', 'string', 'min:3', 'max:1000']]);
+
+        return response()->json($this->service->cancelRest($purchaseOrder, $v['comment']));
     }
 
     public function timeout(PurchaseOrder $purchaseOrder): JsonResponse
