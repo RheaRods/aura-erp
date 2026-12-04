@@ -394,6 +394,73 @@ class OrderRulesTest extends TestCase
         }
     }
 
+    // --------------------------------------------------- goods that never came
+
+    private function confirmedOrder(): PurchaseOrder
+    {
+        $po = $this->sentOrder();
+        $po->update(['status' => 'confirmed']);
+        PoDispatchAttempt::query()->where('po_id', $po->id)->update(['outcome' => 'confirmed']);
+
+        return $po;
+    }
+
+    private function receive(PurchaseOrder $po, float $quantity)
+    {
+        return $this->postJson("/api/procurement/purchase-orders/{$po->id}/receipts", ['po_line_id' => $po->lines()->first()->id, 'quantity_received' => $quantity, 'condition' => 'good']);
+    }
+
+    private function cancelRest(PurchaseOrder $po, string $comment = 'Out of stock')
+    {
+        return $this->postJson("/api/procurement/purchase-orders/{$po->id}/cancel-rest", ['comment' => $comment]);
+    }
+
+    public function test_cancelling_the_rest_closes_a_partly_received_order(): void
+    {
+        $po = $this->confirmedOrder();
+        $this->receive($po, 6)->assertSuccessful();
+
+        $this->cancelRest($po)->assertOk()->assertJsonPath('purchase_order.status', 'closed')->assertJsonPath('fallback_po', null);
+
+        $this->assertSame(['closed', 'Out of stock'], [$po->fresh()->status, $po->fresh()->cancellation_reason]);
+        $this->assertSame('fulfilled', $po->request->fresh()->status);
+        $this->assertSame(4, (int) AuditLog::query()->where('action', 'PO_REST_CANCELLED')->firstOrFail()->new_values['missing_quantity']);
+        $this->receive($po, 4)->assertStatus(422); // closed: nothing more is expected
+        $this->cancelRest($po)->assertStatus(422);
+    }
+
+    public function test_an_order_that_never_arrived_goes_to_the_next_supplier(): void
+    {
+        $po = $this->confirmedOrder();
+
+        $this->cancelRest($po)->assertOk()->assertJsonPath('purchase_order.status', 'cancelled')->assertJsonPath('fallback_po.supplier_id', 2);
+
+        $this->assertSame('approved', $po->request->fresh()->status);
+        $this->assertSame([1], app(RequestService::class)->excludedSupplierIds($po->request));
+    }
+
+    public function test_nothing_is_cancelled_when_all_of_it_arrived_or_without_a_reason(): void
+    {
+        $po = $this->confirmedOrder();
+        $this->cancelRest($po, '')->assertJsonValidationErrors('comment');
+        $this->receive($po, 10)->assertSuccessful();
+        $this->cancelRest($po)->assertStatus(422);
+        $this->assertSame('delivered', $po->fresh()->status);
+    }
+
+    public function test_a_buyer_cannot_cancel_the_rest(): void
+    {
+        $po = $this->confirmedOrder();
+        $this->actAs(self::BUYER, 'buyer');
+        $this->cancelRest($po)->assertForbidden();
+        $this->assertSame('confirmed', $po->fresh()->status);
+    }
+
+    public function test_an_unconfirmed_order_cannot_be_cancelled_this_way(): void
+    {
+        $this->cancelRest($this->sentOrder())->assertStatus(422);
+    }
+
     // ---------------------------------------------------------------- invoices
 
     public function test_invoices_are_shown_as_accounts_matched_them_worst_first(): void

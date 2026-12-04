@@ -36,6 +36,10 @@ export const procurementApi = {
   approveShortlist: (requestId, data) => api.post(`${BASE}/requests/${requestId}/shortlist/approve`, data), // { comment }
   rejectShortlist: (requestId, data) => api.post(`${BASE}/requests/${requestId}/shortlist/reject`, data), // { comment }
 
+  // Ask suppliers for their price before ordering
+  getPrices: (requestId, opts) => api.get(`${BASE}/requests/${requestId}/prices`, opts),
+  askPrices: (requestId, data) => api.post(`${BASE}/requests/${requestId}/prices`, data), // { supplier_ids, reply_by, note }: emails each one a link
+
   // Purchase orders
   listPurchaseOrders: (query, opts) => api.get(`${BASE}/purchase-orders`, { ...opts, query }), // { status, stage }
   getPurchaseOrder: (id, opts) => api.get(`${BASE}/purchase-orders/${id}`, opts),
@@ -47,6 +51,7 @@ export const procurementApi = {
   recordResponse: (id, data) => api.post(`${BASE}/purchase-orders/${id}/responses`, data),
   askSupplier: id => api.post(`${BASE}/purchase-orders/${id}/ask-supplier`, {}), // emails them to press Confirm or Decline
   reopen: (id, data) => api.post(`${BASE}/purchase-orders/${id}/reopen`, data), // { comment }: a typed-in yes was wrong
+  cancelRest: (id, data) => api.post(`${BASE}/purchase-orders/${id}/cancel-rest`, data), // { comment }: the rest, or all of it, isn't coming
   markTimedOut: id => api.post(`${BASE}/purchase-orders/${id}/timeout`, {}),
   decideResponse: (responseId, data) => api.post(`${BASE}/responses/${responseId}/decision`, data), // { decision: accept|reject, comment }
 

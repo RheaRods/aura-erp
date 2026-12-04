@@ -5,15 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex">
 <title>Purchase order {{ $po->po_number }}</title>
-<style>
-body{margin:0;padding:24px 16px;background:#f1f5f9;color:#0f172a;font:16px/1.5 system-ui,Arial,sans-serif}
-main{max-width:520px;margin:0 auto;background:#fff;border:1px solid #e2e8f0;border-radius:12px;padding:24px}
-h1{font-size:20px;margin:0 0 4px}p{margin:0 0 16px}.muted{color:#475569;font-size:14px}
-table{width:100%;border-collapse:collapse;margin:0 0 16px;font-size:15px}td{padding:8px 0;border-top:1px solid #e2e8f0}td:last-child{text-align:right}
-label{display:block;font-size:14px;margin-bottom:4px}textarea{width:100%;box-sizing:border-box;padding:8px;border:1px solid #94a3b8;border-radius:6px;font:inherit;margin-bottom:16px}
-button{width:100%;padding:14px;border:0;border-radius:8px;color:#fff;font:inherit;font-weight:700;cursor:pointer}.confirm{background:#047857}.decline{background:#be123c}
-.done{padding:12px;border-radius:8px;background:#ecfdf5}.info{padding:12px;border-radius:8px;background:#fef3c7}
-</style>
+@include('procurement::supplier-style')
 </head>
 <body>
 <main>

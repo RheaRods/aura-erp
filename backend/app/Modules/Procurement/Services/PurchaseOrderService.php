@@ -54,6 +54,8 @@ class PurchaseOrderService
         $unitPrice = round((float) ($row->scores['unit_price'] ?? 0), 2);
         $quantity = (float) $request->quantity;
         $status = $approvedBy ? S::DRAFT : S::PENDING_APPROVAL;
+        // They may have said they can't deliver before a later day: don't order for an earlier one.
+        $expected = max($request->required_date?->toDateString(), PriceRequestService::offeredDelivery($request->id, $row->supplier_id));
 
         $po = PurchaseOrder::create([
             'po_number' => $this->numbers->poNumber(),
@@ -63,7 +65,7 @@ class PurchaseOrderService
             'status' => $status,
             'total_amount' => round($unitPrice * $quantity, 2),
             'order_date' => now()->toDateString(),
-            'expected_delivery' => $request->required_date?->toDateString(),
+            'expected_delivery' => $expected,
             // a fallback can be created by an automatic step
             'created_by' => $this->actingUser->isConfigured() ? $this->actingUser->id() : $request->requested_by,
             'approved_by' => $approvedBy,
@@ -552,6 +554,55 @@ class PurchaseOrderService
         });
     }
 
+    /**
+     * The rest (or all) of a confirmed order isn't coming. Part of it arrived:
+     * the order is closed and the request is done. Nothing arrived: the order is
+     * cancelled and the next supplier in the top 3 gets a turn.
+     *
+     * @return array{purchase_order: PurchaseOrder, fallback_po: ?PurchaseOrder}
+     */
+    public function cancelRest(PurchaseOrder $po, string $comment): array
+    {
+        $this->rules->requireRole(...ApprovalRules::APPROVER_ROLES);
+
+        return DB::transaction(function () use ($po, $comment) {
+            $po = $this->lock($po);
+            $this->assertStatus($po, ReceiptService::RECEIVABLE);
+            $old = $po->status;
+            $missing = (float) $po->lines->sum(fn ($l) => max(0, (float) $l->quantity - (float) $l->received_quantity));
+            if ($missing <= 0) {
+                throw new ProcurementException("Everything on {$po->po_number} has arrived, so there is nothing left to cancel.");
+            }
+            $arrived = GoodsReceipt::query()->where('po_id', $po->id)->exists();
+            $to = $arrived ? S::CLOSED : S::CANCELLED;
+            $this->transition($po, $to, ['cancellation_reason' => $comment]);
+            $this->audit->log($arrived ? 'PO_REST_CANCELLED' : 'PO_NEVER_ARRIVED', 'purchase_order', $po->id, ['status' => $old], [
+                'status' => $to, 'po_number' => $po->po_number, 'missing_quantity' => $missing, 'comment' => $comment,
+            ]);
+
+            $next = null;
+            if ($arrived) {
+                $this->fulfilRequest($po);
+            } else {
+                PoDispatchAttempt::query()->where('po_id', $po->id)->where('outcome', 'confirmed')->update(['outcome' => 'cancelled']);
+                $next = $po->procurement_request_id ? $this->fallback($po, "{$po->po_number} never arrived") : null;
+            }
+
+            return ['purchase_order' => $po->fresh(['lines']), 'fallback_po' => $next];
+        });
+    }
+
+    /** Nothing more is coming for this order's request. */
+    public function fulfilRequest(PurchaseOrder $po): void
+    {
+        $request = ProcurementRequest::query()->lockForUpdate()->find($po->procurement_request_id);
+        if ($request && $request->status !== 'fulfilled') {
+            $old = $request->status;
+            $request->update(['status' => 'fulfilled']);
+            $this->audit->log('REQUEST_FULFILLED', 'procurement_request', $request->id, ['status' => $old], ['status' => 'fulfilled', 'po_number' => $po->po_number]);
+        }
+    }
+
     // ---------------------------------------------------------------- helpers
 
     /**
@@ -625,7 +676,7 @@ class PurchaseOrderService
 
         if (! $next) {
             ProcurementShortlist::query()->where('request_id', $request->id)->where('status', 'approved')
-                ->update(['status' => 'rejected', 'decision_comment' => 'All approved suppliers declined; rediscovery needed', 'updated_at' => now()]);
+                ->update(['status' => 'rejected', 'decision_comment' => 'No approved supplier left; rediscovery needed', 'updated_at' => now()]);
             $request->update(['status' => 'pending', 'supplier_id' => null]);
             $this->audit->log('REDISCOVERY_REQUIRED', 'procurement_request', $request->id, ['status' => 'approved'], [
                 'status' => 'pending', 'excluded_supplier_ids' => array_values(array_unique(array_map('intval', $tried))), 'last_reason' => $reason,
