@@ -1,14 +1,24 @@
 import React, { useEffect, useState } from 'react';
-import { Building2, Search, ChevronLeft, ChevronRight, RefreshCw, MapPin, Star, Handshake } from 'lucide-react';
+import { Building2, Plus, Search, ChevronLeft, ChevronRight, RefreshCw, MapPin, Star, Handshake } from 'lucide-react';
 import useSuppliers from '../../hooks/useSuppliers';
 import { Button, LoadState, StatusBadge } from '../../components/ui';
-import { Avatar, PageHead } from '../../components/board';
+import { Avatar, FilterPills, PageHead } from '../../components/board';
+import DiscoverySoon from '../../components/DiscoverySoon';
+import NewSupplierDrawer from '../../components/NewSupplierDrawer';
 import SupplierDrawer from '../../components/SupplierDrawer';
 
 const PER_PAGE = 24;
+const GROUPS = [['', 'All', 'all'], ['own', 'Your suppliers', 'own'], ['discovered', 'Found by search', 'discovered'], ['ordered', 'Ordered before', 'ordered']];
+const EMPTY = {
+  '': ['No suppliers yet', 'Press "Add new supplier" to add the first one.'],
+  own: ['No suppliers of your own yet', 'Suppliers you already work with appear here.'],
+  discovered: ['Nothing found yet', 'New suppliers that the search finds are kept here, apart from yours.'],
+  ordered: ['No orders yet', 'Suppliers you have bought from appear here, so you can order again.'],
+};
 
-/** Read-only list of distributors from the `suppliers` table (via Laravel). */
-export default function SuppliersTab() {
+/** The `suppliers` table (via Laravel). New ones can be typed in; nothing here changes an existing one. */
+export default function SuppliersTab({ goTo }) {
+  const [group, setGroup] = useState('');
   const [searchInput, setSearchInput] = useState('');
   const [search, setSearch] = useState('');
   const [page, setPage] = useState(1);
@@ -23,7 +33,8 @@ export default function SuppliersTab() {
   }, [searchInput]);
 
   const [openId, setOpenId] = useState(null);
-  const { loading, error, offline, rows, meta, reload } = useSuppliers({ page, perPage: PER_PAGE, search });
+  const [adding, setAdding] = useState(false);
+  const { loading, error, offline, rows, meta, reload } = useSuppliers({ page, perPage: PER_PAGE, search, group });
   const total = meta?.total ?? 0;
   const lastPage = meta?.last_page ?? 1;
 
@@ -31,7 +42,7 @@ export default function SuppliersTab() {
     <>
       <PageHead
         title="Suppliers"
-        subtitle="Everyone the store can buy from. Tap one to see how well they deliver."
+        subtitle="Everyone the store can buy from. Tap one to see how well they deliver, or to order again."
         actions={
           <>
             <label className="relative">
@@ -45,9 +56,20 @@ export default function SuppliersTab() {
               />
             </label>
             <Button onClick={reload} aria-label="Reload" title="Reload" className="w-11 h-11 !p-0"><RefreshCw className={`w-4 h-4 ${loading ? 'animate-spin' : ''}`} /></Button>
+            <Button variant="primary" onClick={() => setAdding(true)} className="px-5 py-3"><Plus className="w-4 h-4" /> Add new supplier</Button>
           </>
         }
       />
+
+      <div className="mb-3">
+        <FilterPills
+          label="Which suppliers"
+          value={group}
+          onChange={g => { setGroup(g); setPage(1); }}
+          options={GROUPS.map(([value, label, key]) => ({ value, label, count: meta?.groups?.[key] }))}
+        />
+      </div>
+      {group === 'discovered' && <div className="mb-3"><DiscoverySoon /></div>}
 
       <div className={rows.length ? '' : 'bg-white rounded-[26px]'}>
         <LoadState
@@ -55,8 +77,8 @@ export default function SuppliersTab() {
           error={error && `Couldn't load suppliers: ${error}`}
           offline={offline}
           empty={rows.length === 0}
-          emptyTitle={search ? 'No suppliers match your search' : 'No suppliers yet'}
-          emptyText={search ? 'Try a different name or city.' : 'The shared suppliers list is empty. Distributors appear here once they are added in the Vendor Discovery module.'}
+          emptyTitle={search ? 'No suppliers match your search' : EMPTY[group][0]}
+          emptyText={search ? 'Try a different name or city.' : EMPTY[group][1]}
         >
           <ul className={`rise grid sm:grid-cols-2 xl:grid-cols-3 gap-3 ${loading ? 'opacity-50' : ''}`}>
             {rows.map(s => (
@@ -79,10 +101,10 @@ export default function SuppliersTab() {
                     )}
                   </span>
                   <span className="mt-auto pt-4 flex flex-wrap items-center gap-2">
-                    {s.is_previous_supplier
-                      ? <span className="inline-flex items-center gap-1.5 text-sm font-semibold text-emerald-800"><Handshake className="w-4 h-4" /> Bought from before</span>
+                    {s.ordered_before
+                      ? <span className="inline-flex items-center gap-1.5 text-sm font-semibold text-emerald-800"><Handshake className="w-4 h-4" /> Ordered before</span>
                       : <span className="text-sm text-ink-500">Never ordered from</span>}
-                    <span className="ml-auto"><StatusBadge tone={s.source === 'discovered' ? 'violet' : 'slate'} label={s.source} /></span>
+                    <span className="ml-auto"><StatusBadge tone={s.source === 'discovered' ? 'violet' : 'slate'} label={s.source === 'discovered' ? 'Found by search' : 'Your supplier'} /></span>
                   </span>
                 </button>
               </li>
@@ -102,7 +124,8 @@ export default function SuppliersTab() {
           )}
         </div>
       )}
-      <SupplierDrawer supplierId={openId} onClose={() => setOpenId(null)} />
+      <NewSupplierDrawer open={adding} onClose={() => setAdding(false)} onAdded={s => { setAdding(false); reload(); setOpenId(s.supplier_id); }} />
+      <SupplierDrawer supplierId={openId} onClose={() => setOpenId(null)} onOrderAgain={p => goTo('requests', { orderAgain: p })} />
     </>
   );
 }

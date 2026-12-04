@@ -1,20 +1,22 @@
 import React from 'react';
 import procurementApi from '../api/procurementApi';
 import { useApi } from '../hooks/useApi';
-import { Drawer, DetailList, Section, StatusBadge, ErrorNote } from './ui';
+import { Button, Drawer, DetailList, Section, StatusBadge, ErrorNote } from './ui';
 import { date, inr, num } from '../utils/format';
 
 /** Read-only supplier detail: contact, what they sell, and their delivery history. */
-export default function SupplierDrawer({ supplierId, onClose }) {
+export default function SupplierDrawer({ supplierId, onClose, onOrderAgain }) {
   const open = supplierId != null;
   const d = useApi(opts => procurementApi.getSupplier(supplierId, opts), [supplierId], { enabled: open });
   const s = d.data?.supplier;
   const sum = d.data?.summary;
   const history = d.data?.history ?? [];
   const products = d.data?.products ?? [];
+  // Each product once, as it was last bought (history is newest first).
+  const bought = history.filter((h, i) => h.product && history.findIndex(x => x.product_id === h.product_id) === i);
 
   return (
-    <Drawer open={open} onClose={onClose} width="max-w-2xl" title={s?.name || 'Supplier'} subtitle={s && <span className="inline-flex gap-1.5"><StatusBadge tone="slate" label={s.source} />{s.is_previous_supplier && <StatusBadge tone="green" label="previous supplier" />}</span>}>
+    <Drawer open={open} onClose={onClose} width="max-w-2xl" title={s?.name || 'Supplier'} subtitle={s && <span className="inline-flex gap-1.5"><StatusBadge tone={s.source === 'discovered' ? 'violet' : 'slate'} label={s.source === 'discovered' ? 'Found by search' : 'Your supplier'} />{(s.is_previous_supplier || history.length > 0) && <StatusBadge tone="green" label="Ordered before" />}</span>}>
       {d.error && <ErrorNote>{d.error}</ErrorNote>}
       {d.loading && !s && <p className="text-sm text-ink-500">Loading…</p>}
       {s && (
@@ -35,6 +37,28 @@ export default function SupplierDrawer({ supplierId, onClose }) {
               </div>
             )}
           </Section>
+
+          {onOrderAgain && bought.length > 0 && (
+            <Section title="Order again">
+              <ul className="space-y-3">
+                {bought.map(h => (
+                  <li key={h.product_id} className="flex items-center justify-between gap-3">
+                    <span className="min-w-0">
+                      <span className="block font-semibold text-ink-900">{h.product.product_name}</span>
+                      <span className="block text-sm text-ink-500">Last time: {num(h.quantity)} at {inr(h.unit_price)}, {date(h.order_date)}</span>
+                    </span>
+                    <Button
+                      className="flex-shrink-0"
+                      aria-label={`Order ${h.product.product_name} again`}
+                      onClick={() => onOrderAgain({ product_id: h.product_id, product_name: h.product.product_name, quantity: Number(h.quantity) || '', supplier_name: s.name })}
+                    >
+                      Order again
+                    </Button>
+                  </li>
+                ))}
+              </ul>
+            </Section>
+          )}
 
           <Section title={`Sells (${products.length})`}>
             {products.length === 0 ? <p className="text-sm text-ink-500">No products listed.</p> : (
