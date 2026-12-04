@@ -1,6 +1,7 @@
 import React from 'react';
 import ReactDOM from 'react-dom/client';
 import App from './App.jsx';
+import '@fontsource-variable/urbanist'
 import './index.css';
 import { CurrentUserProvider } from './lib/auth/CurrentUserContext';
 
