@@ -4,7 +4,37 @@
 
 @layer base {
   body {
-    @apply bg-slate-50 text-slate-900 antialiased font-sans;
+    @apply bg-page text-slate-900 antialiased;
+    font-family: 'Urbanist Variable', ui-sans-serif, system-ui, sans-serif;
+  }
+}
+
+/* Sidebar: the chosen item is a light tab that opens into the page, with rounded inner corners. */
+.nav-tab::before,
+.nav-tab::after {
+  content: '';
+  position: absolute;
+  right: 0;
+  width: 20px;
+  height: 20px;
+}
+.nav-tab::before {
+  bottom: 100%;
+  background: radial-gradient(circle at 0 0, transparent 19.5px, theme('colors.page') 20px);
+}
+.nav-tab::after {
+  top: 100%;
+  background: radial-gradient(circle at 0 100%, transparent 19.5px, theme('colors.page') 20px);
+}
+@media (prefers-reduced-motion: no-preference) {
+  .nav-tab {
+    transition: transform 0.32s cubic-bezier(0.3, 0.9, 0.3, 1);
+  }
+}
+/* No room for the picture on low screens. */
+@media (max-height: 680px) {
+  .nav-art {
+    display: none;
   }
 }
 
