@@ -3,7 +3,7 @@ import { MapPin, Bell, User, Settings, LogOut, Menu, ChevronDown, Check } from '
 import { useCurrentUser, DEV_ROLE_SWITCHER } from '../../lib/auth/CurrentUserContext';
 
 // Shown until there is a real app login and nobody is signed in.
-const PROTOTYPE_USER = { name: 'Rhea Rodrigues', role: 'Administrator' };
+const PROTOTYPE_USER = { name: 'Rhea Rodrigues', role: 'Manager' };
 
 const ACTING_ROLES = [
   { id: 'manager', label: 'Manager', profileRole: 'manager' },

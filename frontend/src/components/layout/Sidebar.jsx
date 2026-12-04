@@ -26,7 +26,7 @@ const NAV_GROUPS = [
     ]
   },
   {
-    label: 'Administration',
+    label: 'Manage',
     items: [
       { id: 'settings', label: 'Settings', icon: Settings },
       { id: 'users', label: 'User Management', icon: Users },
