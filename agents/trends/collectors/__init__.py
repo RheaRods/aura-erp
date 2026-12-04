@@ -1,0 +1,1 @@
+"""One small collector per external source."""

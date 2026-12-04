@@ -1,0 +1,88 @@
+{
+  "_note": "Maintained by hand. Add or edit events here. date_type 'fixed' = same date every year; 'movable' = YOU must check the date each year before adding it. Keywords are editorial guesses about related products, not measured demand.",
+  "events": [
+    {
+      "name": "Goa Liberation Day",
+      "date": "2026-12-19",
+      "date_type": "fixed",
+      "region": "Goa",
+      "keywords": [
+        {
+          "keyword": "sweets",
+          "category": "Snacks & Sweets"
+        },
+        {
+          "keyword": "snacks",
+          "category": "Snacks"
+        }
+      ]
+    },
+    {
+      "name": "Christmas",
+      "date": "2026-12-25",
+      "date_type": "fixed",
+      "region": "Goa",
+      "keywords": [
+        {
+          "keyword": "plum cake",
+          "category": "Bakery"
+        },
+        {
+          "keyword": "chocolates",
+          "category": "Chocolates"
+        },
+        {
+          "keyword": "dry fruits",
+          "category": "Dry Fruits"
+        },
+        {
+          "keyword": "soft drinks",
+          "category": "Beverages"
+        }
+      ]
+    },
+    {
+      "name": "New Year's Eve",
+      "date": "2026-12-31",
+      "date_type": "fixed",
+      "region": "Goa",
+      "keywords": [
+        {
+          "keyword": "chips",
+          "category": "Snacks"
+        },
+        {
+          "keyword": "soft drinks",
+          "category": "Beverages"
+        },
+        {
+          "keyword": "chocolates",
+          "category": "Chocolates"
+        }
+      ]
+    },
+    {
+      "name": "margoa feast",
+      "date": "2027-01-12",
+      "date_type": "fixed",
+      "region": "Goa",
+      "keywords": [
+        {
+          "keyword": "gifts and cakes"
+        }
+      ]
+    },
+    {
+      "name": "Republic Day",
+      "date": "2027-01-26",
+      "date_type": "fixed",
+      "region": "All India",
+      "keywords": [
+        {
+          "keyword": "sweets",
+          "category": "Snacks & Sweets"
+        }
+      ]
+    }
+  ]
+}

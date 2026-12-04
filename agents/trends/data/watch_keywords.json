@@ -1,0 +1,15 @@
+{
+  "_note": "What the news collector searches for. 'query' is the exact search text, 'region' is the region the signal is reported for. Edit freely. These are editorial guesses about what a general store should watch, not measured demand.",
+  "keywords": [
+    {"keyword": "cold drinks",      "category": "Beverages",   "query": "cold drinks Goa",             "region": "Goa"},
+    {"keyword": "portable fan",     "category": "Electronics", "query": "portable fan Goa",            "region": "Goa"},
+    {"keyword": "plum cake",        "category": "Bakery",      "query": "plum cake Goa",               "region": "Goa"},
+    {"keyword": "coffee",           "category": "Beverages",   "query": "coffee price India",          "region": "India"},
+    {"keyword": "tea",              "category": "Beverages",   "query": "tea price India",             "region": "India"},
+    {"keyword": "edible oil",       "category": "Edible Oil",  "query": "edible oil price India",      "region": "India"},
+    {"keyword": "sugar",            "category": "Staples",     "query": "sugar price India",           "region": "India"},
+    {"keyword": "ghee",             "category": "Dairy",       "query": "ghee price India",            "region": "India"},
+    {"keyword": "dry fruits",       "category": "Dry Fruits",  "query": "dry fruits price India",      "region": "India"},
+    {"keyword": "instant noodles",  "category": "Packaged Food","query": "instant noodles India",      "region": "India"}
+  ]
+}

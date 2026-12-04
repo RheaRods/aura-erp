@@ -1,0 +1,1 @@
+"""Trend Analyzer package (AURA). Python side only: collects signals and returns JSON."""

@@ -1,8 +1,9 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
+import api from './lib/api';
 import { Sidebar } from './components/layout/Sidebar';
 import { TopHeader } from './components/layout/TopHeader';
 import { Toast } from './components/ui/Toast';
-
+import { TrendsPage } from './modules/trends/pages/TrendsPage';
 import { Dashboard } from './pages/Dashboard';
 import { Inventory } from './pages/Inventory';
 import { ProcurementPage as Procurement } from './modules/procurement/pages/ProcurementPage';
@@ -12,9 +13,7 @@ import { Settings } from './pages/Settings';
 import { Users } from './pages/Users';
 
 import { 
-  initialInventory, 
   initialPurchaseOrders, 
-  initialSalesOrders, 
   initialInvoices, 
   initialUsers 
 } from './data/mockData';
@@ -28,11 +27,29 @@ export function App() {
   const [toast, setToast] = useState(null);
 
   // Core State
-  const [inventory, setInventory] = useState(initialInventory);
+  // Inventory and Sales come from the backend (Supabase). The rest is still demo data.
+  const [inventory, setInventory] = useState([]);
+  const [inventoryState, setInventoryState] = useState({ loading: true, error: null });
   const [purchaseOrders, setPurchaseOrders] = useState(initialPurchaseOrders);
-  const [salesOrders, setSalesOrders] = useState(initialSalesOrders);
+  // Sales now loads its own data (it has its own date-range filter), so App holds no sales state.
   const [invoices, setInvoices] = useState(initialInvoices);
   const [usersList, setUsersList] = useState(initialUsers);
+
+  const loadInventory = useCallback(async () => {
+    setInventoryState({ loading: true, error: null });
+    try {
+      const data = await api.get('/api/inventory/items');
+      setInventory(data.items || []);
+      setInventoryState({ loading: false, error: null });
+    } catch (err) {
+      setInventoryState({ loading: false, error: err.message });
+    }
+  }, []);
+
+
+  useEffect(() => {
+    if (currentRoute === 'inventory') loadInventory();
+  }, [currentRoute, loadInventory]);
 
   useEffect(() => {
     localStorage.setItem('nexus_sidebar_collapsed', isCollapsed);
@@ -53,10 +70,6 @@ export function App() {
     showToast(`Purchase order ${newPO.id} successfully created`);
   };
 
-  const handleCompleteSale = (newOrder) => {
-    setSalesOrders(prev => [newOrder, ...prev]);
-    showToast(`Sale completed successfully! Order ${newOrder.id} logged.`);
-  };
 
   const handleAddInvoice = (newInv) => {
     setInvoices(prev => [newInv, ...prev]);
@@ -68,9 +81,17 @@ export function App() {
     showToast(`User ${newUser.name} added successfully`);
   };
 
-  const handleAddItem = (newItem) => {
-    setInventory(prev => [newItem, ...prev]);
-    showToast(`Item ${newItem.sku} added to inventory`);
+  // Saves to the database first; the list is reloaded from the backend afterwards.
+  const handleAddItem = async (newItem) => {
+    try {
+      await api.post('/api/inventory/items', newItem);
+      await loadInventory();
+      showToast(`Item ${newItem.sku} saved to inventory`);
+      return true;
+    } catch (err) {
+      showToast(`Item not saved: ${err.message}`, 'error');
+      return false;
+    }
   };
 
   return (
@@ -95,9 +116,14 @@ export function App() {
           {currentRoute === 'inventory' && (
             <Inventory 
               inventoryData={inventory} 
+              loading={inventoryState.loading}
+              error={inventoryState.error}
+              onRetry={loadInventory}
               onAddItem={handleAddItem} 
             />
           )}
+
+          {currentRoute === 'trends' && <TrendsPage showToast={showToast} />}
           
           {currentRoute === 'procurement' && (
             <Procurement 
@@ -108,10 +134,7 @@ export function App() {
           )}
           
           {currentRoute === 'sales' && (
-            <Sales 
-              salesOrders={salesOrders} 
-              onCompleteSale={handleCompleteSale} 
-            />
+            <Sales />
           )}
           
           {currentRoute === 'accounts' && (

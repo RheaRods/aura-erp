@@ -1,0 +1,456 @@
+{
+ "_note": "SYNTHETIC DEMO snapshot as of 2026-12-02, built from the demo SQL files. Laravel will compute the same fields live. stock_now = quantity_available of active, unexpired batches. Sales are across all stores (stock has no store column).",
+ "as_of": "2026-12-02",
+ "products": [
+  {
+   "product_id": 1,
+   "stock_now": 78,
+   "earliest_expiry": "2027-09-08",
+   "units_sold_30d": 114,
+   "sale_lines_30d": 73,
+   "days_of_sales_history": 60,
+   "reorder_level": 28
+  },
+  {
+   "product_id": 2,
+   "stock_now": 17,
+   "earliest_expiry": "2027-03-12",
+   "units_sold_30d": 133,
+   "sale_lines_30d": 84,
+   "days_of_sales_history": 60,
+   "reorder_level": 35
+  },
+  {
+   "product_id": 3,
+   "stock_now": 29,
+   "earliest_expiry": "2027-08-31",
+   "units_sold_30d": 80,
+   "sale_lines_30d": 57,
+   "days_of_sales_history": 60,
+   "reorder_level": 23
+  },
+  {
+   "product_id": 4,
+   "stock_now": 0,
+   "earliest_expiry": null,
+   "units_sold_30d": 101,
+   "sale_lines_30d": 71,
+   "days_of_sales_history": 58,
+   "reorder_level": 27
+  },
+  {
+   "product_id": 5,
+   "stock_now": 73,
+   "earliest_expiry": "2027-08-31",
+   "units_sold_30d": 107,
+   "sale_lines_30d": 73,
+   "days_of_sales_history": 60,
+   "reorder_level": 28
+  },
+  {
+   "product_id": 6,
+   "stock_now": 98,
+   "earliest_expiry": "2027-05-29",
+   "units_sold_30d": 185,
+   "sale_lines_30d": 123,
+   "days_of_sales_history": 60,
+   "reorder_level": 43
+  },
+  {
+   "product_id": 7,
+   "stock_now": 108,
+   "earliest_expiry": "2027-08-30",
+   "units_sold_30d": 186,
+   "sale_lines_30d": 118,
+   "days_of_sales_history": 60,
+   "reorder_level": 47
+  },
+  {
+   "product_id": 8,
+   "stock_now": 5,
+   "earliest_expiry": "2027-09-04",
+   "units_sold_30d": 90,
+   "sale_lines_30d": 66,
+   "days_of_sales_history": 59,
+   "reorder_level": 22
+  },
+  {
+   "product_id": 9,
+   "stock_now": 50,
+   "earliest_expiry": "2027-09-09",
+   "units_sold_30d": 102,
+   "sale_lines_30d": 68,
+   "days_of_sales_history": 60,
+   "reorder_level": 24
+  },
+  {
+   "product_id": 10,
+   "stock_now": 43,
+   "earliest_expiry": "2028-09-04",
+   "units_sold_30d": 461,
+   "sale_lines_30d": 276,
+   "days_of_sales_history": 60,
+   "reorder_level": 107
+  },
+  {
+   "product_id": 11,
+   "stock_now": 111,
+   "earliest_expiry": "2028-08-30",
+   "units_sold_30d": 176,
+   "sale_lines_30d": 103,
+   "days_of_sales_history": 60,
+   "reorder_level": 38
+  },
+  {
+   "product_id": 12,
+   "stock_now": 103,
+   "earliest_expiry": "2027-09-18",
+   "units_sold_30d": 143,
+   "sale_lines_30d": 90,
+   "days_of_sales_history": 60,
+   "reorder_level": 35
+  },
+  {
+   "product_id": 13,
+   "stock_now": 65,
+   "earliest_expiry": "2027-09-06",
+   "units_sold_30d": 150,
+   "sale_lines_30d": 95,
+   "days_of_sales_history": 60,
+   "reorder_level": 40
+  },
+  {
+   "product_id": 14,
+   "stock_now": 24,
+   "earliest_expiry": "2027-09-15",
+   "units_sold_30d": 34,
+   "sale_lines_30d": 29,
+   "days_of_sales_history": 60,
+   "reorder_level": 8
+  },
+  {
+   "product_id": 15,
+   "stock_now": 129,
+   "earliest_expiry": "2027-09-04",
+   "units_sold_30d": 208,
+   "sale_lines_30d": 125,
+   "days_of_sales_history": 60,
+   "reorder_level": 47
+  },
+  {
+   "product_id": 16,
+   "stock_now": 205,
+   "earliest_expiry": "2028-03-10",
+   "units_sold_30d": 198,
+   "sale_lines_30d": 120,
+   "days_of_sales_history": 60,
+   "reorder_level": 42
+  },
+  {
+   "product_id": 17,
+   "stock_now": 62,
+   "earliest_expiry": "2028-03-09",
+   "units_sold_30d": 121,
+   "sale_lines_30d": 80,
+   "days_of_sales_history": 60,
+   "reorder_level": 26
+  },
+  {
+   "product_id": 18,
+   "stock_now": 23,
+   "earliest_expiry": "2027-03-20",
+   "units_sold_30d": 172,
+   "sale_lines_30d": 111,
+   "days_of_sales_history": 60,
+   "reorder_level": 51
+  },
+  {
+   "product_id": 19,
+   "stock_now": 107,
+   "earliest_expiry": "2027-03-11",
+   "units_sold_30d": 142,
+   "sale_lines_30d": 81,
+   "days_of_sales_history": 60,
+   "reorder_level": 43
+  },
+  {
+   "product_id": 20,
+   "stock_now": 22,
+   "earliest_expiry": "2027-03-13",
+   "units_sold_30d": 14,
+   "sale_lines_30d": 11,
+   "days_of_sales_history": 56,
+   "reorder_level": 5
+  },
+  {
+   "product_id": 21,
+   "stock_now": 131,
+   "earliest_expiry": "2027-09-17",
+   "units_sold_30d": 322,
+   "sale_lines_30d": 203,
+   "days_of_sales_history": 60,
+   "reorder_level": 84
+  },
+  {
+   "product_id": 22,
+   "stock_now": 38,
+   "earliest_expiry": "2027-03-24",
+   "units_sold_30d": 261,
+   "sale_lines_30d": 148,
+   "days_of_sales_history": 60,
+   "reorder_level": 65
+  },
+  {
+   "product_id": 23,
+   "stock_now": 125,
+   "earliest_expiry": "2027-03-14",
+   "units_sold_30d": 231,
+   "sale_lines_30d": 139,
+   "days_of_sales_history": 60,
+   "reorder_level": 61
+  },
+  {
+   "product_id": 24,
+   "stock_now": 23,
+   "earliest_expiry": "2027-03-22",
+   "units_sold_30d": 224,
+   "sale_lines_30d": 137,
+   "days_of_sales_history": 60,
+   "reorder_level": 49
+  },
+  {
+   "product_id": 25,
+   "stock_now": 179,
+   "earliest_expiry": "2027-03-05",
+   "units_sold_30d": 246,
+   "sale_lines_30d": 157,
+   "days_of_sales_history": 60,
+   "reorder_level": 56
+  },
+  {
+   "product_id": 26,
+   "stock_now": 180,
+   "earliest_expiry": "2027-06-10",
+   "units_sold_30d": 230,
+   "sale_lines_30d": 130,
+   "days_of_sales_history": 60,
+   "reorder_level": 50
+  },
+  {
+   "product_id": 27,
+   "stock_now": 41,
+   "earliest_expiry": "2027-03-24",
+   "units_sold_30d": 104,
+   "sale_lines_30d": 67,
+   "days_of_sales_history": 60,
+   "reorder_level": 28
+  },
+  {
+   "product_id": 28,
+   "stock_now": 91,
+   "earliest_expiry": "2027-01-21",
+   "units_sold_30d": 130,
+   "sale_lines_30d": 92,
+   "days_of_sales_history": 60,
+   "reorder_level": 30
+  },
+  {
+   "product_id": 29,
+   "stock_now": 6,
+   "earliest_expiry": "2027-01-09",
+   "units_sold_30d": 100,
+   "sale_lines_30d": 70,
+   "days_of_sales_history": 60,
+   "reorder_level": 27
+  },
+  {
+   "product_id": 30,
+   "stock_now": 221,
+   "earliest_expiry": "2027-01-19",
+   "units_sold_30d": 408,
+   "sale_lines_30d": 246,
+   "days_of_sales_history": 60,
+   "reorder_level": 102
+  },
+  {
+   "product_id": 31,
+   "stock_now": 0,
+   "earliest_expiry": null,
+   "units_sold_30d": 96,
+   "sale_lines_30d": 64,
+   "days_of_sales_history": 58,
+   "reorder_level": 28
+  },
+  {
+   "product_id": 32,
+   "stock_now": 32,
+   "earliest_expiry": "2027-05-16",
+   "units_sold_30d": 29,
+   "sale_lines_30d": 25,
+   "days_of_sales_history": 60,
+   "reorder_level": 7
+  },
+  {
+   "product_id": 33,
+   "stock_now": 135,
+   "earliest_expiry": "2027-03-02",
+   "units_sold_30d": 236,
+   "sale_lines_30d": 153,
+   "days_of_sales_history": 60,
+   "reorder_level": 63
+  },
+  {
+   "product_id": 34,
+   "stock_now": 169,
+   "earliest_expiry": "2027-03-01",
+   "units_sold_30d": 186,
+   "sale_lines_30d": 109,
+   "days_of_sales_history": 60,
+   "reorder_level": 49
+  },
+  {
+   "product_id": 35,
+   "stock_now": 302,
+   "earliest_expiry": "2026-12-18",
+   "units_sold_30d": 451,
+   "sale_lines_30d": 257,
+   "days_of_sales_history": 60,
+   "reorder_level": 117
+  },
+  {
+   "product_id": 36,
+   "stock_now": 20,
+   "earliest_expiry": "2027-02-28",
+   "units_sold_30d": 28,
+   "sale_lines_30d": 22,
+   "days_of_sales_history": 59,
+   "reorder_level": 6
+  },
+  {
+   "product_id": 37,
+   "stock_now": 144,
+   "earliest_expiry": "2027-06-16",
+   "units_sold_30d": 201,
+   "sale_lines_30d": 133,
+   "days_of_sales_history": 60,
+   "reorder_level": 46
+  },
+  {
+   "product_id": 38,
+   "stock_now": 60,
+   "earliest_expiry": "2027-06-19",
+   "units_sold_30d": 143,
+   "sale_lines_30d": 100,
+   "days_of_sales_history": 60,
+   "reorder_level": 33
+  },
+  {
+   "product_id": 39,
+   "stock_now": 23,
+   "earliest_expiry": "2027-06-20",
+   "units_sold_30d": 37,
+   "sale_lines_30d": 29,
+   "days_of_sales_history": 58,
+   "reorder_level": 7
+  },
+  {
+   "product_id": 40,
+   "stock_now": 60,
+   "earliest_expiry": "2028-10-21",
+   "units_sold_30d": 216,
+   "sale_lines_30d": 126,
+   "days_of_sales_history": 60,
+   "reorder_level": 61
+  },
+  {
+   "product_id": 41,
+   "stock_now": 59,
+   "earliest_expiry": "2028-09-13",
+   "units_sold_30d": 79,
+   "sale_lines_30d": 53,
+   "days_of_sales_history": 60,
+   "reorder_level": 19
+  },
+  {
+   "product_id": 42,
+   "stock_now": 17,
+   "earliest_expiry": "2028-09-10",
+   "units_sold_30d": 23,
+   "sale_lines_30d": 21,
+   "days_of_sales_history": 58,
+   "reorder_level": 5
+  },
+  {
+   "product_id": 43,
+   "stock_now": 137,
+   "earliest_expiry": "2028-09-01",
+   "units_sold_30d": 221,
+   "sale_lines_30d": 128,
+   "days_of_sales_history": 60,
+   "reorder_level": 60
+  },
+  {
+   "product_id": 44,
+   "stock_now": 15,
+   "earliest_expiry": "2028-09-09",
+   "units_sold_30d": 16,
+   "sale_lines_30d": 13,
+   "days_of_sales_history": 60,
+   "reorder_level": 5
+  },
+  {
+   "product_id": 45,
+   "stock_now": 81,
+   "earliest_expiry": "2028-08-24",
+   "units_sold_30d": 108,
+   "sale_lines_30d": 67,
+   "days_of_sales_history": 60,
+   "reorder_level": 24
+  },
+  {
+   "product_id": 46,
+   "stock_now": 213,
+   "earliest_expiry": "2029-03-02",
+   "units_sold_30d": 300,
+   "sale_lines_30d": 184,
+   "days_of_sales_history": 60,
+   "reorder_level": 69
+  },
+  {
+   "product_id": 47,
+   "stock_now": 98,
+   "earliest_expiry": "2029-03-10",
+   "units_sold_30d": 100,
+   "sale_lines_30d": 72,
+   "days_of_sales_history": 60,
+   "reorder_level": 24
+  },
+  {
+   "product_id": 48,
+   "stock_now": 16,
+   "earliest_expiry": "2029-02-23",
+   "units_sold_30d": 16,
+   "sale_lines_30d": 12,
+   "days_of_sales_history": 56,
+   "reorder_level": 5
+  },
+  {
+   "product_id": 49,
+   "stock_now": 28,
+   "earliest_expiry": "2028-09-11",
+   "units_sold_30d": 270,
+   "sale_lines_30d": 167,
+   "days_of_sales_history": 60,
+   "reorder_level": 64
+  },
+  {
+   "product_id": 50,
+   "stock_now": 21,
+   "earliest_expiry": "2029-02-25",
+   "units_sold_30d": 18,
+   "sale_lines_30d": 14,
+   "days_of_sales_history": 60,
+   "reorder_level": 5
+  }
+ ]
+}

@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { Search, Filter, PackagePlus, X } from 'lucide-react';
 
-export function Inventory({ inventoryData, onAddItem }) {
+export function Inventory({ inventoryData, onAddItem, loading = false, error = null, onRetry }) {
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedCategory, setSelectedCategory] = useState('All');
   const [isModalOpen, setIsModalOpen] = useState(false);
@@ -11,48 +11,46 @@ export function Inventory({ inventoryData, onAddItem }) {
     sku: '',
     product: '',
     category: 'Grains',
-    warehouse: 'Margao Central Whse',
+    brand: '',
+    sellingPrice: 0,
+    expiry: '',
     available: 0,
     reorderLevel: 10,
     unitCost: 0
   });
 
-  const categories = ['All', 'Grains', 'Groceries', 'Snacks', 'Household', 'Dairy', 'Beverages', 'Confectionery'];
+  // Categories come from the real products, so nothing is hard-coded.
+  const realCategories = [...new Set(inventoryData.map(i => i.category).filter(Boolean))].sort();
+  const categories = ['All', ...realCategories];
+  const formCategories = realCategories.length ? realCategories : ['Grains'];
 
   const filteredInventory = inventoryData.filter(item => {
-    const matchesSearch = item.product.toLowerCase().includes(searchQuery.toLowerCase()) || item.sku.toLowerCase().includes(searchQuery.toLowerCase());
+    const matchesSearch = (item.product || '').toLowerCase().includes(searchQuery.toLowerCase()) || (item.sku || '').toLowerCase().includes(searchQuery.toLowerCase());
     const matchesCategory = selectedCategory === 'All' || item.category === selectedCategory;
     return matchesSearch && matchesCategory;
   });
 
-  const handleSubmit = (e) => {
+  const handleSubmit = async (e) => {
     e.preventDefault();
     if (!formData.sku || !formData.product) return;
 
-    // Determine status based on quantities
-    let status = 'In Stock';
-    if (Number(formData.available) === 0) status = 'Out of Stock';
-    else if (Number(formData.available) <= Number(formData.reorderLevel)) status = 'Low Stock';
-
-    const newItem = {
-      id: inventoryData.length + 1,
-      sku: formData.sku,
-      product: formData.product,
+    // Saved by the backend. The modal closes only if the save worked.
+    const saved = await onAddItem({
+      sku: formData.sku.trim(),
+      product_name: formData.product.trim(),
       category: formData.category,
-      warehouse: formData.warehouse,
-      available: Number(formData.available),
-      reserved: 0,
-      reorderLevel: Number(formData.reorderLevel),
-      unitCost: Number(formData.unitCost),
-      status: status
-    };
+      brand: formData.brand.trim() || null,
+      selling_price: Number(formData.sellingPrice),
+      ...(formData.expiry ? { expiry_date: formData.expiry } : {}),
+      reorder_level: Number(formData.reorderLevel),
+      initial_stock: Number(formData.available),
+      unit_cost: Number(formData.unitCost),
+    });
+    if (!saved) return;
 
-    onAddItem(newItem);
     setIsModalOpen(false);
-    
-    // Reset form
     setFormData({
-      sku: '', product: '', category: 'Grains', warehouse: 'Margao Central Whse', available: 0, reorderLevel: 10, unitCost: 0
+      sku: '', product: '', category: formCategories[0], brand: '', sellingPrice: 0, expiry: '', available: 0, reorderLevel: 10, unitCost: 0
     });
   };
 
@@ -70,6 +68,14 @@ export function Inventory({ inventoryData, onAddItem }) {
           <PackagePlus className="w-4 h-4" /> Add New Item
         </button>
       </div>
+
+      {error && (
+        <div className="bg-rose-50 border border-rose-200 text-rose-700 rounded-xl p-4 text-sm flex items-center justify-between">
+          <span>Could not load inventory: {error}</span>
+          {onRetry && <button onClick={onRetry} className="font-semibold underline">Retry</button>}
+        </div>
+      )}
+      {loading && !error && <p className="text-sm text-slate-500">Loading inventory from the database...</p>}
 
       {/* KPI Cards */}
       <div className="grid grid-cols-1 sm:grid-cols-4 gap-4">
@@ -128,7 +134,7 @@ export function Inventory({ inventoryData, onAddItem }) {
                 <th className="px-6 py-3">SKU</th>
                 <th className="px-6 py-3">Product Name</th>
                 <th className="px-6 py-3">Category</th>
-                <th className="px-6 py-3">Warehouse</th>
+                <th className="px-6 py-3">Brand</th>
                 <th className="px-6 py-3">Available</th>
                 <th className="px-6 py-3">Reorder Lvl</th>
                 <th className="px-6 py-3">Unit Cost</th>
@@ -141,10 +147,10 @@ export function Inventory({ inventoryData, onAddItem }) {
                   <td className="px-6 py-4 font-medium text-slate-900">{item.sku}</td>
                   <td className="px-6 py-4 font-semibold text-slate-900">{item.product}</td>
                   <td className="px-6 py-4">{item.category}</td>
-                  <td className="px-6 py-4 text-slate-500">{item.warehouse}</td>
+                  <td className="px-6 py-4 text-slate-500">{item.brand || '-'}</td>
                   <td className="px-6 py-4 font-medium">{item.available}</td>
                   <td className="px-6 py-4">{item.reorderLevel}</td>
-                  <td className="px-6 py-4 font-semibold text-slate-900">₹{item.unitCost}</td>
+                  <td className="px-6 py-4 font-semibold text-slate-900">{item.unitCost != null ? `₹${item.unitCost}` : '-'}</td>
                   <td className="px-6 py-4">
                     <span className={`inline-flex px-2.5 py-1 rounded-full text-xs font-semibold ${
                       item.status === 'In Stock' ? 'bg-emerald-50 text-emerald-700 border border-emerald-200' :
@@ -205,20 +211,36 @@ export function Inventory({ inventoryData, onAddItem }) {
                     onChange={(e) => setFormData({...formData, category: e.target.value})}
                     className="w-full px-3 py-2 rounded-lg border border-slate-200 text-sm bg-white focus:outline-none focus:ring-2 focus:ring-blue-500"
                   >
-                    {categories.filter(c => c !== 'All').map(c => <option key={c}>{c}</option>)}
+                    {formCategories.map(c => <option key={c}>{c}</option>)}
                   </select>
                 </div>
                 <div>
-                  <label className="block text-xs font-semibold text-slate-600 uppercase mb-1">Warehouse</label>
-                  <select 
-                    value={formData.warehouse}
-                    onChange={(e) => setFormData({...formData, warehouse: e.target.value})}
-                    className="w-full px-3 py-2 rounded-lg border border-slate-200 text-sm bg-white focus:outline-none focus:ring-2 focus:ring-blue-500"
-                  >
-                    <option>Margao Central Whse</option>
-                    <option>Ponda Sub-Depot</option>
-                    <option>Panaji Hub</option>
-                  </select>
+                  <label className="block text-xs font-semibold text-slate-600 uppercase mb-1">Brand</label>
+                  <input
+                    type="text"
+                    value={formData.brand}
+                    onChange={(e) => setFormData({...formData, brand: e.target.value})}
+                    className="w-full px-3 py-2 rounded-lg border border-slate-200 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
+                  />
+                </div>
+              </div>
+              <div className="grid grid-cols-2 gap-4">
+                <div>
+                  <label className="block text-xs font-semibold text-slate-600 uppercase mb-1">Selling Price (₹)</label>
+                  <input
+                    type="number" min="0" step="0.01" value={formData.sellingPrice}
+                    onChange={(e) => setFormData({...formData, sellingPrice: e.target.value})}
+                    className="w-full px-3 py-2 rounded-lg border border-slate-200 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
+                    required
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-slate-600 uppercase mb-1">Expiry (optional)</label>
+                  <input
+                    type="date" value={formData.expiry}
+                    onChange={(e) => setFormData({...formData, expiry: e.target.value})}
+                    className="w-full px-3 py-2 rounded-lg border border-slate-200 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
+                  />
                 </div>
               </div>
               <div className="grid grid-cols-3 gap-4">

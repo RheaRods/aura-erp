@@ -9,7 +9,8 @@ import {
   Users, 
   ChevronLeft, 
   ChevronRight,
-  Boxes
+  Boxes,
+  TrendingUp
 } from 'lucide-react';
 
 export function Sidebar({ currentRoute, setCurrentRoute, isCollapsed, setIsCollapsed, isMobileOpen, setIsMobileOpen }) {
@@ -20,6 +21,7 @@ export function Sidebar({ currentRoute, setCurrentRoute, isCollapsed, setIsColla
         { id: 'dashboard', label: 'Dashboard', icon: LayoutDashboard },
         { id: 'inventory', label: 'Inventory', icon: Package },
         { id: 'procurement', label: 'Procurement', icon: ShoppingCart },
+        { id: 'trends', label: 'Trend Analyzer', icon: TrendingUp },
         { id: 'sales', label: 'Sales & POS', icon: Store },
         { id: 'accounts', label: 'Accounts / Invoices', icon: Receipt },
       ]

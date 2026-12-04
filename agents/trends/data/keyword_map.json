@@ -1,0 +1,20 @@
+{
+  "_note": "Maintained by hand. For each trend keyword: 'name_terms' = words that make a product an EXACT match (whole word in product name or brand); 'related_terms' = looser name words; 'categories' = whole Item Master categories (broad match). A keyword missing from this file falls back to its own words as name terms. Edit freely.",
+  "keywords": {
+    "sweets":          {"name_terms": [], "related_terms": [], "categories": []},
+    "snacks":          {"name_terms": [], "related_terms": [], "categories": ["Snacks"]},
+    "plum cake":       {"name_terms": ["plum cake"], "related_terms": ["cake"], "categories": []},
+    "chocolates":      {"name_terms": ["chocolate"], "related_terms": [], "categories": ["Confectionery"]},
+    "dry fruits":      {"name_terms": ["dry fruit", "cashew", "raisin", "walnut"], "related_terms": [], "categories": []},
+    "soft drinks":     {"name_terms": ["soft drink"], "related_terms": [], "categories": []},
+    "cold drinks":     {"name_terms": ["soft drink"], "related_terms": ["juice"], "categories": []},
+    "chips":           {"name_terms": ["chips"], "related_terms": [], "categories": []},
+    "coffee":          {"name_terms": ["coffee"], "related_terms": [], "categories": []},
+    "tea":             {"name_terms": ["tea"], "related_terms": [], "categories": []},
+    "edible oil":      {"name_terms": ["oil"], "related_terms": [], "categories": []},
+    "sugar":           {"name_terms": ["sugar"], "related_terms": [], "categories": []},
+    "ghee":            {"name_terms": ["ghee"], "related_terms": [], "categories": []},
+    "instant noodles": {"name_terms": ["noodles"], "related_terms": [], "categories": []},
+    "portable fan":    {"name_terms": ["fan"], "related_terms": [], "categories": []}
+  }
+}

@@ -1,0 +1,455 @@
+{
+ "_note": "SYNTHETIC DEMO DATA copied from load_1_item_master.sql, only for testing the matcher without the database. Laravel will send live products later.",
+ "products": [
+  {
+   "product_id": 1,
+   "sku": "BB-13366",
+   "product_name": "Daawat Basmati Rice - Biryani",
+   "category": "Grains",
+   "brand": "Daawat",
+   "selling_price": 165.0,
+   "reorder_level": 28
+  },
+  {
+   "product_id": 2,
+   "sku": "BB-17464",
+   "product_name": "Aashirvaad Select Atta",
+   "category": "Grains",
+   "brand": "Aashirvaad",
+   "selling_price": 248.0,
+   "reorder_level": 35
+  },
+  {
+   "product_id": 3,
+   "sku": "BB-15852",
+   "product_name": "Tata Sampann Toor Dal",
+   "category": "Grains",
+   "brand": "Tata Sampann",
+   "selling_price": 154.0,
+   "reorder_level": 23
+  },
+  {
+   "product_id": 4,
+   "sku": "BB-1032",
+   "product_name": "Tata Sampann Moong Dal",
+   "category": "Grains",
+   "brand": "Tata Sampann",
+   "selling_price": 161.0,
+   "reorder_level": 27
+  },
+  {
+   "product_id": 5,
+   "sku": "BB-22765",
+   "product_name": "Tata Sampann Unpolished Chana Dal",
+   "category": "Grains",
+   "brand": "Tata Sampann",
+   "selling_price": 111.0,
+   "reorder_level": 28
+  },
+  {
+   "product_id": 6,
+   "sku": "BB-4571",
+   "product_name": "Tata Sampann Thick Poha",
+   "category": "Grains",
+   "brand": "Tata Sampann",
+   "selling_price": 36.63,
+   "reorder_level": 43
+  },
+  {
+   "product_id": 7,
+   "sku": "BB-11028",
+   "product_name": "Freedom Refined Sunflower Oil",
+   "category": "Groceries",
+   "brand": "Freedom",
+   "selling_price": 173.0,
+   "reorder_level": 47
+  },
+  {
+   "product_id": 8,
+   "sku": "BB-27450",
+   "product_name": "Patanjali Mustard Oil",
+   "category": "Groceries",
+   "brand": "Patanjali",
+   "selling_price": 155.0,
+   "reorder_level": 22
+  },
+  {
+   "product_id": 9,
+   "sku": "BB-12687",
+   "product_name": "Amul Cow Ghee",
+   "category": "Groceries",
+   "brand": "Amul",
+   "selling_price": 250.0,
+   "reorder_level": 24
+  },
+  {
+   "product_id": 10,
+   "sku": "BB-16924",
+   "product_name": "Tata Salt Iodised Crystal",
+   "category": "Groceries",
+   "brand": "Tata Salt",
+   "selling_price": 18.0,
+   "reorder_level": 107
+  },
+  {
+   "product_id": 11,
+   "sku": "BB-982",
+   "product_name": "Madhur Refined Sugar",
+   "category": "Groceries",
+   "brand": "Madhur",
+   "selling_price": 234.0,
+   "reorder_level": 38
+  },
+  {
+   "product_id": 12,
+   "sku": "BB-12232",
+   "product_name": "Everest Turmeric Powder",
+   "category": "Groceries",
+   "brand": "Everest",
+   "selling_price": 64.99,
+   "reorder_level": 35
+  },
+  {
+   "product_id": 13,
+   "sku": "BB-15407",
+   "product_name": "Everest Kutilal Red Chilli Powder",
+   "category": "Groceries",
+   "brand": "Everest",
+   "selling_price": 46.0,
+   "reorder_level": 40
+  },
+  {
+   "product_id": 14,
+   "sku": "BB-7625",
+   "product_name": "MDH Sambar Masala",
+   "category": "Groceries",
+   "brand": "MDH",
+   "selling_price": 64.0,
+   "reorder_level": 8
+  },
+  {
+   "product_id": 15,
+   "sku": "BB-3879",
+   "product_name": "Tata Tea Chakra Gold Dust",
+   "category": "Beverages",
+   "brand": "Tata Tea",
+   "selling_price": 182.0,
+   "reorder_level": 47
+  },
+  {
+   "product_id": 16,
+   "sku": "BB-21592",
+   "product_name": "Nescafe Classic Coffee",
+   "category": "Beverages",
+   "brand": "Nescafe",
+   "selling_price": 100.0,
+   "reorder_level": 42
+  },
+  {
+   "product_id": 17,
+   "sku": "BB-5198",
+   "product_name": "Bru Instant Coffee Gold",
+   "category": "Beverages",
+   "brand": "Bru",
+   "selling_price": 232.0,
+   "reorder_level": 26
+  },
+  {
+   "product_id": 18,
+   "sku": "BB-5973",
+   "product_name": "Coca-Cola Soft Drink",
+   "category": "Beverages",
+   "brand": "Coca-Cola",
+   "selling_price": 65.0,
+   "reorder_level": 51
+  },
+  {
+   "product_id": 19,
+   "sku": "BB-8336",
+   "product_name": "Pepsi Soft Drink",
+   "category": "Beverages",
+   "brand": "Pepsi",
+   "selling_price": 35.2,
+   "reorder_level": 43
+  },
+  {
+   "product_id": 20,
+   "sku": "BB-3008",
+   "product_name": "Real Activ Multi Fruit Juice",
+   "category": "Beverages",
+   "brand": "Real",
+   "selling_price": 108.0,
+   "reorder_level": 5
+  },
+  {
+   "product_id": 21,
+   "sku": "BB-15731",
+   "product_name": "Aquafina Packaged Drinking Water",
+   "category": "Beverages",
+   "brand": "Aquafina",
+   "selling_price": 35.0,
+   "reorder_level": 84
+  },
+  {
+   "product_id": 22,
+   "sku": "BB-23307",
+   "product_name": "Parle-G Gluco Biscuits",
+   "category": "Snacks",
+   "brand": "Parle",
+   "selling_price": 62.37,
+   "reorder_level": 65
+  },
+  {
+   "product_id": 23,
+   "sku": "BB-6353",
+   "product_name": "Britannia Good Day Butter Cookies",
+   "category": "Snacks",
+   "brand": "Britannia",
+   "selling_price": 57.0,
+   "reorder_level": 61
+  },
+  {
+   "product_id": 24,
+   "sku": "BB-3826",
+   "product_name": "Parle Hide & Seek Black Bourbon",
+   "category": "Snacks",
+   "brand": "Parle",
+   "selling_price": 30.0,
+   "reorder_level": 49
+  },
+  {
+   "product_id": 25,
+   "sku": "BB-105",
+   "product_name": "Sunfeast Veda Marie Light Biscuits",
+   "category": "Snacks",
+   "brand": "Sunfeast",
+   "selling_price": 30.0,
+   "reorder_level": 56
+  },
+  {
+   "product_id": 26,
+   "sku": "BB-9896",
+   "product_name": "Maggi 2-Minute Masala Noodles",
+   "category": "Snacks",
+   "brand": "Maggi",
+   "selling_price": 162.0,
+   "reorder_level": 50
+  },
+  {
+   "product_id": 27,
+   "sku": "BB-1255",
+   "product_name": "Haldirams Bhujia Sev",
+   "category": "Snacks",
+   "brand": "Haldirams",
+   "selling_price": 140.0,
+   "reorder_level": 28
+  },
+  {
+   "product_id": 28,
+   "sku": "BB-5517",
+   "product_name": "Bingo Yumitos Potato Chips",
+   "category": "Snacks",
+   "brand": "Bingo",
+   "selling_price": 96.0,
+   "reorder_level": 30
+  },
+  {
+   "product_id": 29,
+   "sku": "BB-10206",
+   "product_name": "Lays Potato Chips - Magic Masala",
+   "category": "Snacks",
+   "brand": "Lays",
+   "selling_price": 144.49,
+   "reorder_level": 27
+  },
+  {
+   "product_id": 30,
+   "sku": "BB-5451",
+   "product_name": "Kurkure Chilli Chatka",
+   "category": "Snacks",
+   "brand": "Kurkure",
+   "selling_price": 10.0,
+   "reorder_level": 102
+  },
+  {
+   "product_id": 31,
+   "sku": "BB-4346",
+   "product_name": "Amul Butter Pasteurised",
+   "category": "Dairy & Bakery",
+   "brand": "Amul",
+   "selling_price": 97.02,
+   "reorder_level": 28
+  },
+  {
+   "product_id": 32,
+   "sku": "BB-4660",
+   "product_name": "Amul Cheese Spread - Jeera",
+   "category": "Dairy & Bakery",
+   "brand": "Amul",
+   "selling_price": 80.0,
+   "reorder_level": 7
+  },
+  {
+   "product_id": 33,
+   "sku": "BB-372",
+   "product_name": "Amul Kool Badam Milk",
+   "category": "Dairy & Bakery",
+   "brand": "Amul",
+   "selling_price": 20.0,
+   "reorder_level": 63
+  },
+  {
+   "product_id": 34,
+   "sku": "BB-2893",
+   "product_name": "Britannia Bake Rusk Toast",
+   "category": "Dairy & Bakery",
+   "brand": "Britannia",
+   "selling_price": 31.68,
+   "reorder_level": 49
+  },
+  {
+   "product_id": 35,
+   "sku": "BB-4445",
+   "product_name": "Parle Happy Happy Egg Cake - Vanilla",
+   "category": "Dairy & Bakery",
+   "brand": "Parle",
+   "selling_price": 10.0,
+   "reorder_level": 117
+  },
+  {
+   "product_id": 36,
+   "sku": "BB-32",
+   "product_name": "Cadbury Chocobakes Choc Filled Cookies",
+   "category": "Dairy & Bakery",
+   "brand": "Cadbury",
+   "selling_price": 102.0,
+   "reorder_level": 6
+  },
+  {
+   "product_id": 37,
+   "sku": "BB-636",
+   "product_name": "Cadbury 5 Star Oreo Chocolate Bar",
+   "category": "Confectionery",
+   "brand": "Cadbury",
+   "selling_price": 35.0,
+   "reorder_level": 46
+  },
+  {
+   "product_id": 38,
+   "sku": "BB-3204",
+   "product_name": "Nestle Munch Wafer - Share Pack",
+   "category": "Confectionery",
+   "brand": "Nestle",
+   "selling_price": 80.0,
+   "reorder_level": 33
+  },
+  {
+   "product_id": 39,
+   "sku": "BB-25926",
+   "product_name": "Cadbury Bournville 70% Dark Chocolate",
+   "category": "Confectionery",
+   "brand": "Cadbury",
+   "selling_price": 100.0,
+   "reorder_level": 7
+  },
+  {
+   "product_id": 40,
+   "sku": "BB-20068",
+   "product_name": "Surf Excel Quick Wash Liquid",
+   "category": "Household",
+   "brand": "Surf Excel",
+   "selling_price": 90.0,
+   "reorder_level": 61
+  },
+  {
+   "product_id": 41,
+   "sku": "BB-8018",
+   "product_name": "Ariel Matic Detergent Powder",
+   "category": "Household",
+   "brand": "Ariel",
+   "selling_price": 250.0,
+   "reorder_level": 19
+  },
+  {
+   "product_id": 42,
+   "sku": "BB-16061",
+   "product_name": "Surf Excel Easy Wash Liquid",
+   "category": "Household",
+   "brand": "Surf Excel",
+   "selling_price": 165.0,
+   "reorder_level": 5
+  },
+  {
+   "product_id": 43,
+   "sku": "BB-1205",
+   "product_name": "Vim Dishwash Gel - Lemon",
+   "category": "Household",
+   "brand": "Vim",
+   "selling_price": 99.0,
+   "reorder_level": 60
+  },
+  {
+   "product_id": 44,
+   "sku": "BB-20184",
+   "product_name": "Lizol Disinfectant Floor Cleaner",
+   "category": "Household",
+   "brand": "Lizol",
+   "selling_price": 252.78,
+   "reorder_level": 5
+  },
+  {
+   "product_id": 45,
+   "sku": "BB-16671",
+   "product_name": "Harpic Toilet Cleaner Saver Pack",
+   "category": "Household",
+   "brand": "Harpic",
+   "selling_price": 162.16,
+   "reorder_level": 24
+  },
+  {
+   "product_id": 46,
+   "sku": "BB-2496",
+   "product_name": "Lifebuoy Total Bathing Soap",
+   "category": "Personal Care",
+   "brand": "Lifebuoy",
+   "selling_price": 65.0,
+   "reorder_level": 69
+  },
+  {
+   "product_id": 47,
+   "sku": "BB-18398",
+   "product_name": "Dettol Original Soap",
+   "category": "Personal Care",
+   "brand": "Dettol",
+   "selling_price": 140.0,
+   "reorder_level": 24
+  },
+  {
+   "product_id": 48,
+   "sku": "BB-5912",
+   "product_name": "Dove Almond Cream Beauty Bathing Bar",
+   "category": "Personal Care",
+   "brand": "Dove",
+   "selling_price": 199.0,
+   "reorder_level": 5
+  },
+  {
+   "product_id": 49,
+   "sku": "BB-2185",
+   "product_name": "Colgate Active Salt Toothpaste - Lemon",
+   "category": "Personal Care",
+   "brand": "Colgate",
+   "selling_price": 84.8,
+   "reorder_level": 64
+  },
+  {
+   "product_id": 50,
+   "sku": "BB-4094",
+   "product_name": "Head & Shoulders Scalp Soothing Shampoo",
+   "category": "Personal Care",
+   "brand": "Head & Shoulders",
+   "selling_price": 211.2,
+   "reorder_level": 5
+  }
+ ]
+}
