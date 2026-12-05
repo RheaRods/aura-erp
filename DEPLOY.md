@@ -25,6 +25,7 @@ One Vercel project runs all parts on one address, next to the database (Tokyo). 
 | `AGENTS_API_TOKEN` | a random password between Laravel and the AI service (how to make one: `agents/.env.example`) |
 | `GEMINI_API_KEY` | the Gemini key, as in `agents/.env` |
 | `OCR_PARSE_URL`, `OCR_PARSE_KEY` | Accounts / Invoices bill reader, as in `backend/.env` (Britnie has them) |
+| `OCR_MAIL_ENABLED`, `OCR_MAIL_REDIRECT_TO` | Accounts emails to suppliers: `true`, and ALWAYS the test inbox (same as `PROCUREMENT_MAIL_REDIRECT_TO`) so no real supplier is emailed |
 
 Don't add `AGENTS_URL`: Vercel fills it in (`bindings` in `vercel.json`).
 
