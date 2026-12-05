@@ -1,4 +1,5 @@
 import { useState, useCallback, useEffect, useMemo } from "react";
+import { pendingBillScan, clearBillScan } from "@/lib/billScan";
 import { ArrowLeft } from "lucide-react";
 import { Button } from "@/modules/procurement/components/ui";
 import { extractFromImage, extractLineItems, fetchSuppliers, fetchPurchaseOrders, fetchPoLines, saveInvoiceToDb, findDuplicateInvoice, findDuplicateByBill } from "../api/ocrApi";
@@ -28,7 +29,10 @@ const EMPTY_HEADER = {
 };
 /** The whole Invoice OCR module. Drop <OcrPage /> into any page (for example Accounts -> Invoices). */
 export function OcrPage() {
-    const [view, setView] = useState("list");
+    // Opened from Procurement's "Scan the bill": start on Scan, with that supplier and purchase order chosen.
+    const [fromDelivery] = useState(pendingBillScan);
+    useEffect(() => clearBillScan(), []);
+    const [view, setView] = useState(fromDelivery ? "scan" : "list");
     const [selectedInvoice, setSelectedInvoice] = useState(null);
     const [role, setRole] = useRole();
     const [file, setFile] = useState(null);
@@ -42,9 +46,9 @@ export function OcrPage() {
     const [supplier, setSupplier] = useState("");
     const [billNumber, setBillNumber] = useState("");
     const [suppliers, setSuppliers] = useState([]);
-    const [supplierId, setSupplierId] = useState(null);
+    const [supplierId, setSupplierId] = useState(fromDelivery?.supplierId ?? null);
     const [pos, setPos] = useState([]);
-    const [poId, setPoId] = useState("");
+    const [poId, setPoId] = useState(fromDelivery?.poId ?? "");
     const [poAuto, setPoAuto] = useState(false); // true when AURA found the PO from the number printed on the bill
     const [poLines, setPoLines] = useState([]);
     const [dbError, setDbError] = useState(null);
@@ -389,6 +393,10 @@ export function OcrPage() {
           <div className="mb-4"><Button onClick={goList}><ArrowLeft className="h-4 w-4"/> Back to invoices</Button></div>
           <Stepper step={view === "scan" ? 1 : view === "review" ? 2 : 3}/>
 
+          {view === "scan" && fromDelivery && supplierId === fromDelivery.supplierId && (
+            <p className="mb-4 rounded-[20px] bg-iris-50 p-4 text-[15px] text-ink-700">
+              Bill for <strong>{fromDelivery.poNumber}</strong>{fromDelivery.supplierName && <> from <strong>{fromDelivery.supplierName}</strong></>}. Supplier and purchase order are already chosen.
+            </p>)}
           {view === "scan" && (<ScanPage file={file} previewUrl={previewUrl} scanning={scanning} scanStage={scanStage} scanError={scanError} scanDuplicate={scanDuplicate} history={h.history} onFileChange={onFileChange} onScan={scanInvoice} onHistory={goList}/>)}
 
           {view === "review" && scanResult && (<ReviewPage lineItems={lineItems} supplier={supplier} onSupplier={setSupplier} billNumber={billNumber} onBillNumber={setBillNumber} header={header} onHeader={(patch) => setHeader((x) => ({ ...x, ...patch }))} totalAmount={totalAmount} scanResult={scanResult} previewUrl={previewUrl} onUpdateItem={updateItem} onToggleReview={toggleReview} onRemoveItem={removeItem} onAddItem={addItem} onNext={() => setView("match")} onRescan={resetAll} supplierId={supplierId} pos={pos} poId={poId} poAuto={poAuto} poSuggestion={poSuggestion} onPoId={choosePo} billVsPo={billVsPo}/>)}

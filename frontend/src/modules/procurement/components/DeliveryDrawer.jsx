@@ -4,6 +4,7 @@ import procurementApi from '../api/procurementApi';
 import { useApi, useMutation } from '../hooks/useApi';
 import { Drawer, DetailList, Section, StatusBadge, Button, ErrorNote, Notice, Field, ItemStatus, SellingPrice, inputClass } from './ui';
 import InvoiceSection from './InvoiceSection';
+import { openBillScan } from '../../../lib/billScan';
 import { Journey } from './board';
 import { date, dateTime, inr, num, receiptProgress } from '../utils/format';
 
@@ -85,7 +86,15 @@ export default function DeliveryDrawer({ poId, onClose, onChanged, goTo }) {
               </ul>
             )}
           </Section>
-          {po.status !== 'cancelled' && <InvoiceSection invoices={detail.data.invoices} />}
+          {po.status !== 'cancelled' && (
+            <InvoiceSection
+              invoices={detail.data.invoices}
+              // a bill is checked against what arrived, so it can be scanned once something was received
+              onScan={(po.goods_receipts || []).length > 0 ? () => openBillScan({
+                supplierId: po.supplier_id ?? po.supplier?.supplier_id, poId: po.id, poNumber: po.po_number, supplierName: po.supplier?.name,
+              }) : undefined}
+            />
+          )}
           <p className="text-xs text-ink-500 mt-4">Created {dateTime(po.created_at)}</p>
         </>
       )}
