@@ -39,7 +39,7 @@ export function InvoiceBadge({ status }) {
 
 /** Ordered ↔ received ↔ billed, per invoice of this PO. */
 export default function InvoiceSection({ invoices = [], onScan }) {
-  const scan = onScan && <Button variant={invoices.length ? 'secondary' : 'primary'} onClick={onScan}><ScanLine className="w-4 h-4" /> Scan the bill</Button>;
+  const scan = onScan && <Button onClick={onScan}><ScanLine className="w-4 h-4" /> Scan the bill</Button>;
   return (
     <Section title="Invoice" action={scan}>
       {invoices.length === 0 ? (
