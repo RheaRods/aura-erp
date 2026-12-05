@@ -415,6 +415,18 @@ class OrderRulesTest extends TestCase
         return $this->postJson("/api/procurement/purchase-orders/{$po->id}/cancel-rest", ['comment' => $comment]);
     }
 
+    public function test_an_order_is_delivered_only_by_counting_what_arrived(): void
+    {
+        $po = $this->confirmedOrder();
+
+        $this->postJson("/api/procurement/purchase-orders/{$po->id}/delivery-status", ['status' => 'delivered'])->assertStatus(422);
+        $this->postJson("/api/procurement/purchase-orders/{$po->id}/delivery-status", ['status' => 'dispatched'])->assertOk();
+        $this->assertSame('dispatched', $po->fresh()->status);
+
+        $this->receive($po, (float) $po->lines()->first()->quantity)->assertCreated();
+        $this->assertSame('delivered', $po->fresh()->status);
+    }
+
     public function test_cancelling_the_rest_closes_a_partly_received_order(): void
     {
         $po = $this->confirmedOrder();

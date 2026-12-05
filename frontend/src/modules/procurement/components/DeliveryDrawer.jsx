@@ -9,7 +9,8 @@ import { Journey } from './board';
 import { date, dateTime, inr, num, receiptProgress } from '../utils/format';
 
 const STEPS = ['confirmed', 'dispatched', 'out_for_delivery', 'delivered'];
-const NEXT = { confirmed: ['dispatched', 'out_for_delivery', 'delivered'], dispatched: ['out_for_delivery', 'delivered'], out_for_delivery: ['delivered'] };
+// 'delivered' is never set by hand: it comes from Receive goods, so the bill is checked against real numbers.
+const NEXT = { confirmed: ['dispatched', 'out_for_delivery'], dispatched: ['out_for_delivery'] };
 const RECEIVABLE = ['confirmed', 'dispatched', 'out_for_delivery', 'delivered'];
 
 /** Delivery status + goods receipt with review for one confirmed PO. */
@@ -272,33 +273,31 @@ function NewItemSection({ po, onDone }) {
   );
 }
 
-const RECEIPT_LOCK = 'Status follows received quantities';
 
 /** Manual delivery status, only until the first goods receipt; after that receipts drive it. */
 function DeliveryActions({ po, onDone }) {
   const move = useMutation(status => procurementApi.updateDeliveryStatus(po.id, { status }));
   const next = NEXT[po.status] || [];
   const locked = (po.goods_receipts || []).length > 0;
-  if (!next.length) return null;
+  if (locked || !RECEIVABLE.includes(po.status)) return null;
+  const arrived = () => {
+    const form = document.getElementById('receive-goods');
+    form?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    form?.querySelector('input')?.focus({ preventScroll: true });
+  };
   return (
     <div className="mt-3 space-y-2">
       {move.error && <ErrorNote>{move.error}</ErrorNote>}
       {/* title sits on a wrapper: disabled buttons don't reliably show tooltips */}
-      <div className="flex flex-wrap gap-2" title={locked ? RECEIPT_LOCK : undefined}>
-        {next.map((s, i) => (
-          <Button
-            key={s}
-            variant={i === 0 ? 'primary' : 'secondary'}
-            busy={move.busy}
-            disabled={locked}
-            aria-describedby={locked ? 'receipt-lock-note' : undefined}
-            onClick={async () => (await move.run(s)) && onDone()}
-          >
+      <div className="flex flex-wrap gap-2">
+        <Button variant="primary" onClick={arrived}>It has arrived: count the goods</Button>
+        {next.map(s => (
+          <Button key={s} busy={move.busy} onClick={async () => (await move.run(s)) && onDone()}>
             Mark {s.replace(/_/g, ' ')}
           </Button>
         ))}
       </div>
-      {locked && <p id="receipt-lock-note" className="text-xs text-ink-500">{RECEIPT_LOCK}: goods have been received, so the status updates from the receipts.</p>}
+      <p className="text-xs text-ink-500">The order becomes delivered once you save what arrived. Accounts checks the bill against those numbers.</p>
     </div>
   );
 }
@@ -337,7 +336,7 @@ function ReceiptForm({ po, onDone, onScanBill }) {
 
   if (!line) return null;
   return (
-    <Section title="Receive goods" action={onScanBill && <Button onClick={onScanBill}><ScanLine className="w-4 h-4" /> Scan the bill</Button>}>
+    <Section id="receive-goods" title="Receive goods" action={onScanBill && <Button onClick={onScanBill}><ScanLine className="w-4 h-4" /> Scan the bill</Button>}>
       {open.length === 0 && <Notice tone="green">Everything on this PO has been received. You can still record an extra delivery.</Notice>}
       <div className="space-y-3 mt-2">
         {po.lines.length > 1 && (
