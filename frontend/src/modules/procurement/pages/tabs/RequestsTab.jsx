@@ -7,6 +7,7 @@ import { Card, Button, StatusBadge, LoadState } from '../../components/ui';
 import { Avatar, Bars, Board, FilterPills, Journey, PageHead, PanelButton, PanelFoot, PanelHead, Shelf, Split, StatCard, StatRow, Tiles } from '../../components/board';
 import RequestDrawer from '../../components/RequestDrawer';
 import CreateRequestDrawer from '../../components/CreateRequestDrawer';
+import MultiRequestDrawer from '../../components/MultiRequestDrawer';
 import { daysUntil, dueText, num, shortDate } from '../../utils/format';
 
 const STATUSES = ['', 'pending', 'approved', 'fulfilled', 'rejected', 'draft'];
@@ -80,7 +81,7 @@ export default function RequestsTab({ goTo, focusId }) {
             ]}
           />
         </StatCard>
-        <StatCard label="Ideas from forecasting" icon={Sparkles} value={forecast.data ? ideas.length : '–'} unit={ideas.length === 1 ? 'idea' : 'ideas'} note={ideas.length ? 'Turn one into a request' : 'Nothing new right now'}>
+        <StatCard label="Approved suggestions" icon={Sparkles} value={forecast.data ? ideas.length : '–'} unit={ideas.length === 1 ? 'suggestion' : 'suggestions'} note={ideas.length ? 'Turn one into a request' : 'Nothing new right now'}>
           <div className="flex items-end gap-2 px-5">
             {ideas.slice(0, 3).map((f, i) => (
               <button
@@ -161,16 +162,30 @@ function TypeBadge({ type, dark }) {
 }
 
 /** Forecast rows that haven't become a request yet. "Create request" opens the form pre-filled. */
-function ForecastList({ forecast, rows, onCreate }) {
+const SOURCES = [['', 'All suggestions'], ['forecast', 'From forecasting'], ['trend', 'From trend analyzer']];
+
+function ForecastList({ forecast, rows: all, onCreate }) {
+  const [source, setSource] = useState('');
+  const [multi, setMulti] = useState(false);
+  const rows = source ? all.filter(f => f.source === source) : all;
+  const count = s => (s ? all.filter(f => f.source === s).length : all.length);
   return (
-    <Card title="From forecasting" subtitle="Suggestions from the forecasting module that aren't requests yet.">
+    <Card
+      title="Suggestions"
+      subtitle="Approved in Demand Forecast or Trend Analyzer, not turned into a request yet."
+      actions={<Button variant="primary" onClick={() => setMulti(true)} disabled={all.length === 0}>Create request for multiple products</Button>}
+    >
+      <MultiRequestDrawer open={multi} rows={all} onClose={() => setMulti(false)} />
+      <div className="px-4 pb-1">
+        <FilterPills label="Filter by source" value={source} onChange={setSource} options={SOURCES.map(([value, label]) => ({ value, label, count: count(value) }))} />
+      </div>
       <LoadState
         loading={forecast.loading}
         error={forecast.error}
         offline={forecast.offline}
         empty={rows.length === 0}
-        emptyTitle="No new suggestions"
-        emptyText="Reorder recommendations and new-item ideas show up here once the forecasting module produces them."
+        emptyTitle="No approved suggestions"
+        emptyText="Suggestions show up here once someone approves them in Demand Forecast or Trend Analyzer."
       >
         <ul className={`grid md:grid-cols-2 xl:grid-cols-3 gap-3 p-5 pt-2 ${forecast.loading ? 'opacity-50' : ''}`}>
           {rows.map(f => (
@@ -184,7 +199,7 @@ function ForecastList({ forecast, rows, onCreate }) {
               </div>
               <p className="my-3 text-sm text-ink-600">{f.reason || 'No reason given.'}</p>
               <div className="mt-auto flex flex-wrap items-center justify-between gap-2">
-                <span className="flex gap-1.5"><TypeBadge type={f.request_type} /><StatusBadge status={f.priority} /></span>
+                <span className="flex flex-wrap gap-1.5"><TypeBadge type={f.request_type} /><StatusBadge status={f.priority} /><StatusBadge tone="slate" label={f.source === 'forecast' ? 'forecasting' : 'trend analyzer'} /></span>
                 <Button onClick={() => onCreate(f)}>Create request</Button>
               </div>
             </li>

@@ -1,19 +1,32 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { ChevronLeft, ChevronRight, Plus, Pencil, Trash2 } from 'lucide-react';
-import { Modal } from '../../../components/ui/Modal';
+import {
+  Button, Card, Drawer, ErrorNote, Field, Notice, Table, inputClass,
+} from '@/modules/procurement/components/ui';
 import { trendsApi } from '../trendsApi';
 
+/*
+ * The calendar of local events the Trend Analyzer reads at the start of every
+ * scan: Ganesh Chaturthi, Christmas, the village feast. Each one carries the
+ * products people actually buy for it, which is what the engine matches
+ * against the shelves.
+ *
+ * Adding, editing and deleting all happen in a drawer from the right. There
+ * is no centre popup and no browser confirm box: deleting an event asks in
+ * the same drawer, so the thing being deleted stays on screen while the
+ * question is asked.
+ */
 const DAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
 const iso = (y, m, d) => `${y}-${String(m + 1).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
 const EMPTY = { name: '', date: '', date_type: 'fixed', region: 'Goa', keywords: '' };
 
-/** Month calendar of events the Trend Analyzer reads on every scan. People can add, edit and delete events. */
 export function EventsCalendar({ showToast = () => {}, onChanged }) {
   const today = new Date();
   const [cursor, setCursor] = useState({ y: today.getFullYear(), m: today.getMonth() });
   const [events, setEvents] = useState([]);
   const [error, setError] = useState(null);
-  const [form, setForm] = useState(null); // { original: {name,date}|null, values }
+  const [form, setForm] = useState(null);      // { original: {name,date}|null, values }
+  const [doomed, setDoomed] = useState(null);  // the event waiting on a yes/no
   const [busy, setBusy] = useState(false);
   const [formError, setFormError] = useState(null);
 
@@ -42,14 +55,23 @@ export function EventsCalendar({ showToast = () => {}, onChanged }) {
   const monthEvents = events.filter((e) => e.date.startsWith(monthPrefix));
   const todayIso = iso(today.getFullYear(), today.getMonth(), today.getDate());
 
-  const move = (delta) => setCursor(({ y, m }) => { const d = new Date(y, m + delta, 1); return { y: d.getFullYear(), m: d.getMonth() }; });
+  const move = (delta) => setCursor(({ y, m }) => {
+    const d = new Date(y, m + delta, 1);
+    return { y: d.getFullYear(), m: d.getMonth() };
+  });
 
   const openAdd = (date = '') => { setFormError(null); setForm({ original: null, values: { ...EMPTY, date } }); };
   const openEdit = (e) => {
     setFormError(null);
     setForm({
       original: { name: e.name, date: e.date },
-      values: { name: e.name, date: e.date, date_type: e.date_type || 'fixed', region: e.region || 'Goa', keywords: e.keywords.map((k) => k.keyword).join(', ') },
+      values: {
+        name: e.name,
+        date: e.date,
+        date_type: e.date_type || 'fixed',
+        region: e.region || 'Goa',
+        keywords: e.keywords.map((k) => k.keyword).join(', '),
+      },
     });
   };
 
@@ -60,8 +82,12 @@ export function EventsCalendar({ showToast = () => {}, onChanged }) {
     if (v.name.trim().length < 2) return setFormError('Give the event a name.');
     if (!v.date) return setFormError('Pick a date.');
     if (!keywords.length) return setFormError('Add at least one product keyword, e.g. plum cake, chocolates.');
+
     setBusy(true); setFormError(null);
-    const body = { name: v.name.trim(), date: v.date, date_type: v.date_type, region: v.region.trim() || 'Goa', keywords };
+    const body = {
+      name: v.name.trim(), date: v.date, date_type: v.date_type,
+      region: v.region.trim() || 'Goa', keywords,
+    };
     try {
       if (form.original) await trendsApi.updateEvent(form.original.name, form.original.date, body);
       else await trendsApi.addEvent(body);
@@ -76,121 +102,245 @@ export function EventsCalendar({ showToast = () => {}, onChanged }) {
     }
   };
 
-  const remove = async (e) => {
-    if (!window.confirm(`Delete "${e.name}" (${e.date}) from the calendar?`)) return;
+  const remove = async () => {
+    setBusy(true);
     try {
-      await trendsApi.deleteEvent(e.name, e.date);
+      await trendsApi.deleteEvent(doomed.name, doomed.date);
       showToast('Event deleted');
+      setDoomed(null);
       await load();
       onChanged?.();
     } catch (err) {
       showToast(err.message, 'error');
+    } finally {
+      setBusy(false);
     }
   };
 
+  const set = (patch) => setForm((f) => ({ ...f, values: { ...f.values, ...patch } }));
+
   return (
     <div className="space-y-5">
-      <div className="bg-white rounded-2xl border border-slate-200 shadow-sm p-5">
-        <div className="flex items-center justify-between mb-4">
-          <div className="flex items-center gap-2">
-            <button onClick={() => move(-1)} className="p-1.5 rounded-lg border border-slate-200 hover:bg-slate-50"><ChevronLeft className="w-4 h-4" /></button>
-            <h3 className="font-bold text-slate-900 w-44 text-center">{monthLabel}</h3>
-            <button onClick={() => move(1)} className="p-1.5 rounded-lg border border-slate-200 hover:bg-slate-50"><ChevronRight className="w-4 h-4" /></button>
-          </div>
-          <button onClick={() => openAdd()} className="bg-blue-600 hover:bg-blue-700 text-white px-4 py-2 rounded-xl text-sm font-medium flex items-center gap-2 shadow-sm">
-            <Plus className="w-4 h-4" /> Add event
-          </button>
-        </div>
-
-        {error && <p className="text-sm text-rose-600 mb-3">{error}</p>}
-
-        <div className="grid grid-cols-7 gap-1 text-center text-[11px] font-semibold text-slate-500 uppercase mb-1">
-          {DAYS.map((d) => <div key={d}>{d}</div>)}
-        </div>
-        <div className="grid grid-cols-7 gap-1">
-          {cells.map((day, i) => {
-            if (!day) return <div key={`b${i}`} />;
-            const key = iso(cursor.y, cursor.m, day);
-            const list = byDate[key] || [];
-            return (
-              <button
-                key={key} onClick={() => (list.length ? openEdit(list[0]) : openAdd(key))}
-                className={`min-h-[64px] rounded-xl border p-1.5 text-left transition-colors ${key === todayIso ? 'border-blue-400 bg-blue-50/40' : 'border-slate-100 hover:bg-slate-50'}`}
-              >
-                <span className="text-xs font-semibold text-slate-700">{day}</span>
-                {list.slice(0, 2).map((e) => (
-                  <span key={e.name} className="block mt-0.5 truncate rounded-md bg-blue-600 text-white text-[10px] font-medium px-1 py-0.5">{e.name}</span>
-                ))}
-                {list.length > 2 && <span className="text-[10px] text-slate-500">+{list.length - 2} more</span>}
-              </button>
-            );
-          })}
-        </div>
-        <p className="text-xs text-slate-500 mt-3">The analyzer checks this calendar first on every scan. Events in the next 60 days are used; within 21 days they count as a rising signal.</p>
-      </div>
-
-      <div className="bg-white rounded-2xl border border-slate-200 shadow-sm p-5">
-        <h3 className="font-bold text-slate-900 text-sm mb-3">Events in {monthLabel}</h3>
-        {monthEvents.length === 0 ? <p className="text-sm text-slate-500">No events this month. Click a day or “Add event”.</p> : (
-          <ul className="divide-y divide-slate-100">
-            {monthEvents.map((e) => (
-              <li key={`${e.name}${e.date}`} className="py-3 flex items-start justify-between gap-3">
-                <div className="min-w-0">
-                  <p className="text-sm font-semibold text-slate-900">{e.name} <span className="font-normal text-slate-500">· {e.date} · {e.region}{e.date_type === 'movable' ? ' · date varies each year' : ''}</span></p>
-                  <p className="text-xs text-slate-500 mt-0.5">Products: {e.keywords.map((k) => k.keyword).join(', ')}</p>
-                </div>
-                <div className="flex gap-1 flex-shrink-0">
-                  <button onClick={() => openEdit(e)} className="p-2 rounded-lg border border-slate-200 text-slate-600 hover:bg-slate-50" title="Edit"><Pencil className="w-4 h-4" /></button>
-                  <button onClick={() => remove(e)} className="p-2 rounded-lg border border-rose-200 text-rose-600 hover:bg-rose-50" title="Delete"><Trash2 className="w-4 h-4" /></button>
-                </div>
-              </li>
-            ))}
-          </ul>
+      <Card
+        title={monthLabel}
+        subtitle="The analyzer reads this calendar first on every scan."
+        actions={(
+          <>
+            <Button onClick={() => move(-1)} aria-label="Previous month" className="!px-2.5">
+              <ChevronLeft className="w-4 h-4" />
+            </Button>
+            <Button onClick={() => move(1)} aria-label="Next month" className="!px-2.5">
+              <ChevronRight className="w-4 h-4" />
+            </Button>
+            <Button variant="primary" onClick={() => openAdd()}>
+              <Plus className="w-4 h-4" /> Add event
+            </Button>
+          </>
         )}
-      </div>
+      >
+        <div className="px-5 pb-5">
+          {error && <div className="mb-3"><ErrorNote>{error}</ErrorNote></div>}
 
-      {form && (
-        <Modal isOpen onClose={() => setForm(null)} title={form.original ? 'Edit event' : 'Add event'}>
+          <div className="grid grid-cols-7 gap-1.5 text-center text-[11px] font-semibold text-ink-500 uppercase mb-1.5">
+            {DAYS.map((d) => <div key={d}>{d}</div>)}
+          </div>
+
+          <div className="grid grid-cols-7 gap-1.5">
+            {cells.map((day, i) => {
+              if (!day) return <div key={`blank-${i}`} />;
+              const key = iso(cursor.y, cursor.m, day);
+              const list = byDate[key] || [];
+              const isToday = key === todayIso;
+              return (
+                <button
+                  key={key}
+                  type="button"
+                  onClick={() => (list.length ? openEdit(list[0]) : openAdd(key))}
+                  className={`min-h-[72px] rounded-[18px] p-2 text-left transition-colors outline-none focus-visible:ring-2 focus-visible:ring-iris-500 ${
+                    isToday ? 'bg-iris-50 ring-1 ring-iris-300' : 'bg-ink-50 hover:bg-iris-50'
+                  }`}
+                >
+                  <span className={`text-xs font-bold ${isToday ? 'text-iris-700' : 'text-ink-700'}`}>{day}</span>
+                  {list.slice(0, 2).map((e) => (
+                    <span
+                      key={e.name}
+                      className="block mt-1 truncate rounded-full bg-gradient-to-r from-iris-600 to-iris-500 text-white text-[10px] font-semibold px-2 py-0.5"
+                    >
+                      {e.name}
+                    </span>
+                  ))}
+                  {list.length > 2 && <span className="block text-[10px] text-ink-500 mt-0.5">+{list.length - 2} more</span>}
+                </button>
+              );
+            })}
+          </div>
+
+          <p className="text-xs text-ink-500 mt-4">
+            Events in the next 60 days are used. Within 21 days they count as a rising signal.
+          </p>
+        </div>
+      </Card>
+
+      <Card title={`Events in ${monthLabel}`} subtitle={`${monthEvents.length} on the calendar`}>
+        {monthEvents.length === 0 ? (
+          <p className="px-5 pb-5 text-sm text-ink-500">
+            Nothing this month. Pick a day above, or use Add event.
+          </p>
+        ) : (
+          <Table
+            rows={monthEvents}
+            rowKey={(e) => `${e.name}${e.date}`}
+            columns={[
+              {
+                key: 'name',
+                label: 'Event',
+                render: (e) => (
+                  <>
+                    <span className="font-semibold text-ink-900">{e.name}</span>
+                    {e.date_type === 'movable' && (
+                      <span className="block text-xs text-ink-500">date varies each year</span>
+                    )}
+                  </>
+                ),
+              },
+              { key: 'date', label: 'Date', render: (e) => <span className="text-ink-700">{e.date}</span> },
+              { key: 'region', label: 'Region', render: (e) => <span className="text-ink-700">{e.region}</span> },
+              {
+                key: 'keywords',
+                label: 'Products people buy',
+                render: (e) => (
+                  <span className="text-ink-600">{e.keywords.map((k) => k.keyword).join(', ')}</span>
+                ),
+              },
+              {
+                key: 'actions',
+                label: '',
+                align: 'right',
+                render: (e) => (
+                  <span className="inline-flex gap-2">
+                    <Button onClick={() => openEdit(e)} aria-label={`Edit ${e.name}`} className="!px-2.5">
+                      <Pencil className="w-4 h-4" />
+                    </Button>
+                    <Button variant="danger" onClick={() => setDoomed(e)} aria-label={`Delete ${e.name}`} className="!px-2.5">
+                      <Trash2 className="w-4 h-4" />
+                    </Button>
+                  </span>
+                ),
+              },
+            ]}
+          />
+        )}
+      </Card>
+
+      <Drawer
+        open={!!form}
+        title={form?.original ? 'Edit event' : 'Add event'}
+        subtitle="The analyzer matches these products against your shelves."
+        onClose={() => setForm(null)}
+        footer={(
+          <>
+            <Button onClick={() => setForm(null)}>Cancel</Button>
+            <Button variant="primary" busy={busy} onClick={save}>
+              {busy ? 'Saving' : 'Save event'}
+            </Button>
+          </>
+        )}
+      >
+        {form && (
           <form onSubmit={save} className="space-y-4">
-            <div>
-              <label className="block text-xs font-semibold text-slate-600 uppercase mb-1">Event name</label>
-              <input value={form.values.name} onChange={(e) => setForm({ ...form, values: { ...form.values, name: e.target.value } })} autoFocus
-                className="w-full px-3 py-2 rounded-xl border border-slate-200 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500" placeholder="e.g. Ganesh Chaturthi" />
-            </div>
+            <Field label="Event name" required>
+              <input
+                value={form.values.name}
+                onChange={(e) => set({ name: e.target.value })}
+                autoFocus
+                className={inputClass}
+                placeholder="e.g. Ganesh Chaturthi"
+              />
+            </Field>
+
             <div className="grid grid-cols-2 gap-3">
-              <div>
-                <label className="block text-xs font-semibold text-slate-600 uppercase mb-1">Date</label>
-                <input type="date" value={form.values.date} onChange={(e) => setForm({ ...form, values: { ...form.values, date: e.target.value } })}
-                  className="w-full px-3 py-2 rounded-xl border border-slate-200 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500" />
-              </div>
-              <div>
-                <label className="block text-xs font-semibold text-slate-600 uppercase mb-1">Region</label>
-                <input value={form.values.region} onChange={(e) => setForm({ ...form, values: { ...form.values, region: e.target.value } })}
-                  className="w-full px-3 py-2 rounded-xl border border-slate-200 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500" placeholder="Goa or All India" />
-              </div>
+              <Field label="Date" required>
+                <input
+                  type="date"
+                  value={form.values.date}
+                  onChange={(e) => set({ date: e.target.value })}
+                  className={inputClass}
+                />
+              </Field>
+              <Field label="Region" hint="Where it is celebrated.">
+                <input
+                  value={form.values.region}
+                  onChange={(e) => set({ region: e.target.value })}
+                  className={inputClass}
+                  placeholder="Goa or All India"
+                />
+              </Field>
             </div>
-            <div>
-              <label className="block text-xs font-semibold text-slate-600 uppercase mb-1">Date repeats?</label>
-              <select value={form.values.date_type} onChange={(e) => setForm({ ...form, values: { ...form.values, date_type: e.target.value } })}
-                className="w-full px-3 py-2 rounded-xl border border-slate-200 text-sm bg-white focus:outline-none focus:ring-2 focus:ring-blue-500">
+
+            <Field label="Does the date repeat?">
+              <select
+                value={form.values.date_type}
+                onChange={(e) => set({ date_type: e.target.value })}
+                className={inputClass}
+              >
                 <option value="fixed">Same date every year</option>
                 <option value="movable">Date changes each year (check before adding)</option>
               </select>
-            </div>
-            <div>
-              <label className="block text-xs font-semibold text-slate-600 uppercase mb-1">Products people buy for it</label>
-              <input value={form.values.keywords} onChange={(e) => setForm({ ...form, values: { ...form.values, keywords: e.target.value } })}
-                className="w-full px-3 py-2 rounded-xl border border-slate-200 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500" placeholder="separate with commas: modak, sweets, flowers" />
-              <p className="text-xs text-slate-500 mt-1">These are your own guesses, not measured demand.</p>
-            </div>
-            {formError && <p className="text-sm text-rose-600">{formError}</p>}
-            <div className="flex justify-end gap-3 pt-2 border-t border-slate-100">
-              <button type="button" onClick={() => setForm(null)} className="px-4 py-2 rounded-xl text-sm font-medium border border-slate-200 text-slate-600 hover:bg-slate-50">Cancel</button>
-              <button type="submit" disabled={busy} className="px-5 py-2 rounded-xl text-sm font-medium bg-blue-600 text-white hover:bg-blue-700 shadow-sm disabled:opacity-60">{busy ? 'Saving…' : 'Save'}</button>
-            </div>
+            </Field>
+
+            <Field
+              label="Products people buy for it"
+              required
+              hint="Separate with commas: modak, sweets, flowers."
+            >
+              <input
+                value={form.values.keywords}
+                onChange={(e) => set({ keywords: e.target.value })}
+                className={inputClass}
+                placeholder="modak, sweets, flowers"
+              />
+            </Field>
+
+            <Notice tone="amber">
+              These keywords are your own judgement, not measured demand. The engine uses them to
+              decide which shelves an event touches.
+            </Notice>
+
+            {formError && <ErrorNote>{formError}</ErrorNote>}
+
+            {/* Enter in any field should save, same as the footer button. */}
+            <button type="submit" className="hidden" aria-hidden="true" tabIndex={-1} />
           </form>
-        </Modal>
-      )}
+        )}
+      </Drawer>
+
+      <Drawer
+        open={!!doomed}
+        title="Delete this event?"
+        subtitle={doomed ? `${doomed.name} on ${doomed.date}` : undefined}
+        onClose={() => setDoomed(null)}
+        width="max-w-md"
+        footer={(
+          <>
+            <Button onClick={() => setDoomed(null)}>Keep it</Button>
+            <Button variant="danger" busy={busy} onClick={remove}>
+              {busy ? 'Deleting' : 'Delete event'}
+            </Button>
+          </>
+        )}
+      >
+        {doomed && (
+          <div className="space-y-4">
+            <Notice tone="amber">
+              The analyzer will stop treating this date as a reason to stock up. Past scans that
+              already used it keep their record.
+            </Notice>
+            <p className="text-sm text-ink-600">
+              Products it covers: {doomed.keywords.map((k) => k.keyword).join(', ') || 'none'}
+            </p>
+          </div>
+        )}
+      </Drawer>
     </div>
   );
 }

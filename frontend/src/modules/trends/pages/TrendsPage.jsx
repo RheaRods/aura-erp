@@ -1,228 +1,443 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { RefreshCw, AlertCircle, TrendingUp } from 'lucide-react';
-import { useCurrentUser } from '../../../lib/auth/CurrentUserContext';
+import '@fontsource-variable/urbanist';
+import '@/modules/procurement/procurement.css';
+import { Ban, Lightbulb, Play, Radar, RefreshCw, Sparkles, TrendingUp } from 'lucide-react';
+import { useCurrentUser } from '@/lib/auth/CurrentUserContext';
+import { TabSwitch } from '@/components/ui/TabSwitch';
+import { Button, Card, ErrorNote, Table } from '@/modules/procurement/components/ui';
+import {
+  Avatar, Bars, PageHead, Split, StatCard, StatRow,
+} from '@/modules/procurement/components/board';
 import { trendsApi } from '../trendsApi';
-import { RecommendationCard } from '../components/RecommendationCard';
-import { IdeaCard } from '../components/IdeaCard';
-import { DecisionModal } from '../components/DecisionModal';
-import { EventsCalendar } from '../components/EventsCalendar';
-import { SOURCE_LABELS, formatUtc } from '../components/TrendUi';
+import { DecisionDrawer } from '../components/DecisionDrawer';
+import { RunEngine } from '../components/RunEngine';
+import { TrendCard } from '../components/TrendCard';
+import { KindSplitDonut, PriorityChip, StatusChip } from '../components/TrendUi';
+
+/*
+ * Trend Analyzer.
+ *
+ * The agent watches the outside world, decides what could matter to this shop,
+ * and leaves a card for the manager. It never orders anything: approving only
+ * records that a person agreed.
+ *
+ * Built from the shared parts in DESIGN.md so this page looks like the rest of
+ * the app.
+ */
 
 const TABS = [
-  { id: 'pending', label: 'Pending' },
-  { id: 'approved', label: 'Approved' },
-  { id: 'rejected', label: 'Rejected' },
-  { id: 'ignored', label: 'Ignored' },
-  { id: 'ideas', label: 'New product ideas' },
-  { id: 'calendar', label: 'Events calendar' },
+  { id: 'stocked', label: 'Trending now', icon: TrendingUp },
+  { id: 'new', label: 'New products', icon: Sparkles },
+  { id: 'blocked', label: 'Blocked', icon: Ban },
 ];
+
+const DECISIONS = [
+  { value: 'pending', label: 'To review' },
+  { value: 'approved', label: 'Approved' },
+  { value: 'rejected', label: 'Not now' },
+  { value: 'ignored', label: 'Never again' },
+  { value: '', label: 'All' },
+];
+
 const PRIORITY_ORDER = { urgent: 0, high: 1, normal: 2, low: 3 };
-const DONE_TEXT = { approve: 'Recommendation approved', reject: 'Recommendation rejected', ignore: 'Recommendation ignored', edit: 'Quantity updated' };
+
+const title = (s) => (s ? s.charAt(0).toUpperCase() + s.slice(1) : '');
+
+/** Turns a saved recommendation row into what the board shows. */
+function fromRecommendation(r) {
+  const original = r.original_payload_json || {};
+  const payload = r.payload_json || {};
+  return {
+    key: `rec-${r.recommend_id}`,
+    id: r.recommend_id,
+    kind: 'stocked',
+    name: r.product_name,
+    status: r.status,
+    priority: r.priority,
+    quantity: r.recommend_qty,
+    aiQuantity: original.suggested_qty ?? null,
+    score: original.trend_score ?? null,
+    direction: original.trend_direction ?? null,
+    confidence: original.trend_confidence ?? null,
+    stock: original.stock_now ?? null,
+    cover: original.days_of_cover ?? null,
+    daily: original.avg_daily_sales ?? null,
+    keywords: payload.keywords || original.keywords || [],
+    note: original.note || r.reason,
+    evidence: r.evidence || [],
+    history: payload.history || [],
+    decisionNote: r.rejection_reason || null,
+    edited: r.edited,
+  };
+}
+
+/** Turns a saved new-product idea into what the board shows. */
+function fromIdea(o, insight) {
+  const summary = insight?.source_summary || {};
+  return {
+    key: `idea-${o.opportunity_id}`,
+    id: o.opportunity_id,
+    kind: 'new',
+    name: o.product_name,
+    status: o.decision_status || 'pending',
+    priority: o.priority,
+    quantity: o.recommendation_qty,
+    aiQuantity: (o.decision_history || [])[0]?.quantity_before ?? o.recommendation_qty,
+    score: insight?.trend_score ?? null,
+    direction: summary.direction ?? null,
+    confidence: summary.confidence ?? null,
+    category: insight?.category ?? null,
+    evidence: summary.evidence || [],
+    history: o.decision_history || [],
+    decisionNote: o.decision_note || null,
+    note: insight?.reason || '',
+  };
+}
 
 export function TrendsPage({ showToast = () => {} }) {
   const { profile } = useCurrentUser();
-  const decidedBy = profile?.full_name || 'Prototype user';
+  const by = profile?.full_name || 'Manager';
 
+  const [tab, setTab] = useState('stocked');
+  const [status, setStatus] = useState('pending');
   const [detail, setDetail] = useState(null);
-  const [loading, setLoading] = useState(true);
+  const [blocked, setBlocked] = useState([]);
+  const [state, setState] = useState({ loading: true, error: null });
   const [running, setRunning] = useState(false);
-  const [loadError, setLoadError] = useState(null);
-  const [tab, setTab] = useState('pending');
-  const [modal, setModal] = useState(null); // { mode, rec, kind: 'rec' | 'idea' }
-  const [busy, setBusy] = useState(false);
-  const [modalError, setModalError] = useState(null);
+  const [decision, setDecision] = useState(null);
+  const [blocking, setBlocking] = useState(false);
 
   const load = useCallback(async () => {
-    setLoadError(null);
+    setState({ loading: true, error: null });
     try {
-      const latest = await trendsApi.latestRun();
-      setDetail(latest ? await trendsApi.getRun(latest.run_id) : null);
+      const runs = await trendsApi.runs();
+      const latest = Array.isArray(runs) ? runs[0] : null;
+      const [full, blockList] = await Promise.all([
+        latest ? trendsApi.run(latest.run_id) : Promise.resolve(null),
+        trendsApi.blocked().catch(() => ({ blocked: [] })),
+      ]);
+      setDetail(full);
+      setBlocked(blockList.blocked || []);
+      setState({ loading: false, error: null });
     } catch (e) {
-      setLoadError(e.message);
-    } finally {
-      setLoading(false);
+      setState({ loading: false, error: e.message });
     }
   }, []);
 
   useEffect(() => { load(); }, [load]);
 
-  const recs = detail?.recommendations || [];
-  const insights = detail?.insights || [];
-  const ideas = insights.filter((i) => i.source_summary?.match_status === 'new_product_opportunity');
-  const opportunities = detail?.opportunities || [];
-  const ideaOpp = (insight) => opportunities.find((o) => o.insights_id === insight.insights_id && o.inventory_status === 'new_product_opportunity');
-  const ideaStatus = (insight) => ideaOpp(insight)?.decision_status || 'pending';
-
-  const evidenceByKeyword = useMemo(() => {
+  const insightsById = useMemo(() => {
     const map = {};
-    insights.forEach((i) => { map[String(i.product_name).toLowerCase()] = i.source_summary?.evidence || []; });
+    (detail?.insights || []).forEach((i) => { map[i.insights_id] = i; });
     return map;
-  }, [insights]);
+  }, [detail]);
 
-  const counts = {
-    pending: recs.filter((r) => r.status === 'pending').length,
-    approved: recs.filter((r) => r.status === 'approved').length,
-    rejected: recs.filter((r) => r.status === 'rejected').length,
-    ignored: recs.filter((r) => r.status === 'ignored').length,
-    ideas: ideas.filter((i) => ideaStatus(i) === 'pending').length,
-    calendar: null,
+  const stocked = useMemo(
+    () => (detail?.recommendations || []).map(fromRecommendation),
+    [detail],
+  );
+
+  const ideas = useMemo(
+    () => (detail?.opportunities || [])
+      .filter((o) => o.inventory_status === 'new_product_opportunity')
+      .map((o) => fromIdea(o, insightsById[o.insights_id])),
+    [detail, insightsById],
+  );
+
+  // Trending now is everything the run turned up, new and stocked together,
+  // each card saying which it is. New products narrows to the new ones.
+  const all = tab === 'new' ? ideas : [...stocked, ...ideas];
+  const rows = all
+    .filter((r) => !status || r.status === status)
+    .sort((a, b) => (PRIORITY_ORDER[a.priority] ?? 9) - (PRIORITY_ORDER[b.priority] ?? 9) || (b.score ?? 0) - (a.score ?? 0));
+  const everything = [...stocked, ...ideas];
+  const glanceRows = [...all].sort(
+    (a, b) => (PRIORITY_ORDER[a.priority] ?? 9) - (PRIORITY_ORDER[b.priority] ?? 9) || (b.score ?? 0) - (a.score ?? 0),
+  );
+  const countOf = (s) => all.filter((r) => !s || r.status === s).length;
+
+  const waiting = [...stocked, ...ideas].filter((r) => r.status === 'pending');
+  const urgent = waiting.filter((r) => r.priority === 'urgent' || r.priority === 'high');
+  const sources = detail?.sources || [];
+  const sourcesOk = sources.filter((s) => s.status === 'ok').length;
+
+  // --- decisions -----------------------------------------------------------
+
+  const decide = async ({ quantity, note }) => {
+    const { mode, item } = decision;
+    const api = item.kind === 'new'
+      ? { approve: trendsApi.ideaApprove, reject: trendsApi.ideaReject, ignore: trendsApi.ideaIgnore, edit: trendsApi.ideaEdit }
+      : { approve: trendsApi.approve, reject: trendsApi.reject, ignore: trendsApi.ignore, edit: trendsApi.edit };
+
+    const body = { decided_by: by };
+    if (quantity !== undefined) body.quantity = quantity;
+    if (note) body[mode === 'reject' ? 'reason' : 'note'] = note;
+
+    await api[mode](item.id, body);
+
+    // Ignoring means "never again", so the name goes on the blocked list too.
+    if (mode === 'ignore') {
+      await trendsApi.block(item.name, note || 'Ignored by the manager', by).catch(() => {});
+    }
+    showToast(mode === 'ignore' ? `${title(item.name)} will not be suggested again` : `${title(item.name)} ${mode}d`);
+    await load();
   };
 
-  const visibleRecs = recs
-    .filter((r) => r.status === tab)
-    .sort((a, b) => (PRIORITY_ORDER[a.priority] ?? 9) - (PRIORITY_ORDER[b.priority] ?? 9)
-      || (b.original_payload_json?.trend_score ?? 0) - (a.original_payload_json?.trend_score ?? 0));
-
-  const handleRun = async () => {
-    setRunning(true);
+  const unblock = async (name, kind) => {
     try {
-      const res = await trendsApi.runAgent('Goa');
-      showToast(res.status === 'completed' ? 'Scan finished. New recommendations are ready.' : 'The scan ran, but no source worked.', res.status === 'completed' ? 'success' : 'error');
-      setTab('pending');
+      await trendsApi.unblock(name, kind);
+      showToast(`${title(name)} can be suggested again`);
       await load();
     } catch (e) {
-      showToast(e.status === 409 ? 'A scan is already running. Please wait.' : e.message, 'error');
-    } finally {
-      setRunning(false);
+      showToast(e.message, 'error');
     }
   };
 
-  const evidenceFor = (rec) => {
-    const keys = rec.payload_json?.keywords || rec.original_payload_json?.keywords || [];
-    return keys.flatMap((k) => evidenceByKeyword[String(k).toLowerCase()] || []);
+  const blockCategory = async ({ note }) => {
+    await trendsApi.block(note.trim(), 'Blocked from the Blocked tab', by, 'category');
+    showToast(`Nothing from ${title(note.trim())} will be suggested again`);
+    setBlocking(false);
+    await load();
   };
 
-  const openModal = (mode, rec) => { setModalError(null); setModal({ mode, rec, kind: 'rec' }); };
+  // --- blocked tab ---------------------------------------------------------
 
-  // For an idea the dialog gets the same shape as a recommendation.
-  const openIdeaModal = (mode, opp, name) => {
-    const history = opp.decision_history || [];
-    const original = history.length ? history[0].quantity_before : opp.recommendation_qty;
-    setModalError(null);
-    setModal({
-      mode, kind: 'idea', opp,
-      rec: { product_name: name, recommend_qty: opp.recommendation_qty, original_payload_json: { suggested_qty: original } },
-    });
-  };
+  if (tab === 'blocked') {
+    return (
+      <Shell onRun={() => setRunning(true)} running={running} onFinished={load} state={state}>
+        <div className="mb-5">
+          <TabSwitch
+            tone="light"
+            label="Which suggestions to show"
+            value={tab}
+            onChange={setTab}
+            tabs={TABS.map(({ id, label, icon }) => ({ value: id, label, icon }))}
+          />
+        </div>
 
-  const submitDecision = async (payload) => {
-    setBusy(true);
-    setModalError(null);
-    try {
-      if (modal.kind === 'idea') {
-        const call = { approve: trendsApi.ideaApprove, reject: trendsApi.ideaReject, ignore: trendsApi.ideaIgnore, edit: trendsApi.ideaEdit }[modal.mode];
-        const updated = await call(modal.opp.opportunity_id, { ...payload, decided_by: decidedBy });
-        setDetail((d) => ({ ...d, opportunities: d.opportunities.map((o) => (o.opportunity_id === updated.opportunity_id ? updated : o)) }));
-      } else {
-        const call = { approve: trendsApi.approve, reject: trendsApi.reject, ignore: trendsApi.ignore, edit: trendsApi.edit }[modal.mode];
-        const updated = await call(modal.rec.recommend_id, { ...payload, decided_by: decidedBy });
-        setDetail((d) => ({ ...d, recommendations: d.recommendations.map((r) => (r.recommend_id === updated.recommend_id ? updated : r)) }));
-      }
-      showToast(DONE_TEXT[modal.mode]);
-      setModal(null);
-    } catch (e) {
-      setModalError(e.message);
-    } finally {
-      setBusy(false);
-    }
-  };
+        <Card
+          title="Never suggest these again"
+          subtitle="Ignoring a card adds the product here. You can also shut out a whole shelf, so every brand of it is dropped at once."
+          actions={<Button variant="primary" onClick={() => setBlocking(true)}><Ban className="w-4 h-4" /> Block a category</Button>}
+        >
+          {blocked.length === 0
+            ? <p className="px-5 pb-5 text-ink-500">Nothing blocked yet. Use “Never again” on a card you don’t want, or shut out a whole shelf.</p>
+            : (
+              <Table
+                columns={[
+                  { key: 'name', label: 'Name', render: (b) => <span className="font-semibold capitalize">{b.name}</span> },
+                  {
+                    key: 'kind',
+                    label: 'Blocks',
+                    render: (b) => (b.kind === 'category'
+                      ? <span className="inline-flex px-2.5 py-1 rounded-full text-xs font-semibold border bg-iris-50 text-iris-700 border-iris-200">the whole shelf</span>
+                      : <span className="inline-flex px-2.5 py-1 rounded-full text-xs font-semibold border bg-ink-100 text-ink-600 border-ink-200">this product</span>),
+                  },
+                  { key: 'reason', label: 'Why', render: (b) => b.reason || '—' },
+                  { key: 'blocked_by', label: 'By', render: (b) => b.blocked_by || '—' },
+                  { key: 'blocked_at', label: 'When', render: (b) => (b.blocked_at || '').slice(0, 10) },
+                  { key: 'undo', label: '', align: 'right', render: (b) => <Button onClick={() => unblock(b.name, b.kind)}>Allow again</Button> },
+                ]}
+                rows={blocked}
+                rowKey={(b) => `${b.kind}-${b.name}`}
+              />
+            )}
+        </Card>
 
-  const run = detail?.run;
-  const sources = detail?.sources || [];
+        <DecisionDrawer
+          open={blocking}
+          mode="blockCategory"
+          item={{ name: 'a whole category' }}
+          onClose={() => setBlocking(false)}
+          onConfirm={blockCategory}
+        />
+      </Shell>
+    );
+  }
+
+  // --- the two card tabs ---------------------------------------------------
 
   return (
-    <div className="space-y-6">
-      {/* Header */}
-      <div className="bg-white rounded-2xl p-6 border border-slate-200 shadow-sm flex flex-col lg:flex-row justify-between items-start lg:items-center gap-4">
-        <div>
-          <h2 className="text-xl font-bold text-slate-900">Trend Analyzer</h2>
-          <p className="text-sm text-slate-500 mt-1">Spots products that may sell more soon, and suggests what to do. You decide.</p>
-          {run && (
-            <p className="text-xs text-slate-500 mt-2">
-              Last scan: {formatUtc(run.completed_at || run.started_at)} · <span className="capitalize">{run.status}</span>
-            </p>
+    <Shell onRun={() => setRunning(true)} running={running} onFinished={load} state={state}>
+      <StatRow>
+        <StatCard label="Waiting for you" icon={Lightbulb} value={waiting.length} unit={waiting.length === 1 ? 'card' : 'cards'}
+                  note={urgent.length ? `${urgent.length} worth looking at first` : 'nothing urgent'}>
+          <Split parts={[
+            { label: 'Already stocked', value: stocked.filter((r) => r.status === 'pending').length, className: 'bg-iris-500' },
+            { label: 'New to you', value: ideas.filter((r) => r.status === 'pending').length, className: 'bg-amber-400' },
+          ]} />
+        </StatCard>
+
+        <StatCard label="Trending, already stocked" icon={TrendingUp} value={stocked.length} unit="found"
+                  note="products on your shelves with outside interest" />
+
+        <StatCard label="New product ideas" icon={Sparkles} tone="amber" value={ideas.length} unit="found"
+                  note="not in your Item Master yet" />
+
+        <StatCard label="Sources read" icon={Radar} tone={sourcesOk ? 'green' : 'red'} value={sourcesOk} unit={`of ${sources.length || 3}`}
+                  note={sourcesOk ? 'news, searches and video' : 'run the engine to read them'}>
+          {sources.length > 0 && (
+            <Bars items={sources.map((s) => ({ label: s.source_name?.slice(0, 2) || '?', value: s.status === 'ok' ? 1 : 0, title: s.source_name }))} />
           )}
-        </div>
-        <button
-          onClick={handleRun} disabled={running}
-          className="bg-blue-600 hover:bg-blue-700 disabled:opacity-60 text-white px-5 py-2.5 rounded-xl text-sm font-medium flex items-center gap-2 shadow-sm transition-colors"
-        >
-          <RefreshCw className={`w-4 h-4 ${running ? 'animate-spin' : ''}`} />
-          {running ? 'Scanning… about 20 seconds' : 'Run agent now'}
-        </button>
+        </StatCard>
+      </StatRow>
+
+      <div className="mb-5">
+        <TabSwitch
+          tone="light"
+          label="Which suggestions to show"
+          value={tab}
+          onChange={setTab}
+          tabs={TABS.map(({ id, label, icon }) => ({ value: id, label, icon }))}
+        />
       </div>
 
-      {/* Sources, honestly labelled */}
-      {run && (
-        <div className="flex flex-wrap items-center gap-2 text-xs">
-          {sources.map((s) => (
-            <span key={s.source_id} title={s.query || ''} className={`px-3 py-1 rounded-full border font-medium ${s.status === 'ok' ? 'bg-emerald-50 text-emerald-700 border-emerald-200' : 'bg-rose-50 text-rose-700 border-rose-200'}`}>
-              {SOURCE_LABELS[s.source_name] || s.source_name}: {s.status === 'ok' ? 'worked' : 'failed'}
-            </span>
-          ))}
-          <span className="text-slate-500">Not connected yet: social media, weather.</span>
-        </div>
-      )}
+      <div className="mb-5 grid gap-4 lg:grid-cols-[minmax(0,1fr)_300px]">
+        <Card>
+          {all.length === 0 ? (
+            <p className="p-5 text-ink-500">Nothing yet. Run the trend engine.</p>
+          ) : (
+            <ul className="p-2.5 max-h-[21rem] overflow-y-auto space-y-0.5">
+              {glanceRows.map((r) => {
+                const waiting = r.status === 'pending';
+                const Row = waiting ? 'button' : 'div';
+                return (
+                  <li key={r.key}>
+                    <Row
+                      {...(waiting
+                        ? { type: 'button', onClick: () => setDecision({ mode: 'approve', item: r }) }
+                        : {})}
+                      className={`w-full flex items-center gap-3 px-2.5 py-2 rounded-[16px] text-left transition-colors ${
+                        waiting ? 'hover:bg-iris-50 cursor-pointer' : ''
+                      }`}
+                    >
+                      <Avatar name={r.name} size="w-8 h-8 text-[11px]" />
 
-      {loadError && (
-        <div className="flex items-start gap-2 bg-rose-50 border border-rose-200 text-rose-700 rounded-2xl p-4 text-sm">
-          <AlertCircle className="w-5 h-5 flex-shrink-0" /> <span>{loadError}</span>
-        </div>
-      )}
+                      <span className="min-w-0 flex-1">
+                        <span className="block text-sm font-semibold text-ink-900 capitalize truncate">{title(r.name)}</span>
+                        <span className="block text-xs text-ink-500 truncate">
+                          {r.kind === 'new'
+                            ? r.category || 'uncategorised'
+                            : (r.keywords || []).join(', ') || 'on your shelves'}
+                        </span>
+                      </span>
 
-      {/* Tabs */}
-      {(detail || tab === 'calendar') && (
-        <div className="grid grid-cols-2 md:grid-cols-6 gap-3">
-          {TABS.map((t) => (
-            <button
-              key={t.id} onClick={() => setTab(t.id)}
-              className={`text-left rounded-2xl border p-4 transition-colors ${tab === t.id ? 'bg-slate-900 border-slate-900 text-white' : 'bg-white border-slate-200 text-slate-700 hover:bg-slate-50'}`}
-            >
-              <span className={`text-xs font-medium uppercase tracking-wide ${tab === t.id ? 'text-slate-300' : 'text-slate-500'}`}>{t.label}</span>
-              <p className="text-2xl font-bold mt-1">{counts[t.id] ?? '📅'}</p>
-            </button>
-          ))}
-        </div>
-      )}
+                      <span
+                        className={`hidden sm:inline-flex shrink-0 w-[74px] justify-center px-2 py-0.5 rounded-full text-[11px] font-semibold ${
+                          r.kind === 'new' ? 'bg-iris-50 text-iris-700' : 'bg-emerald-50 text-emerald-700'
+                        }`}
+                      >
+                        {r.kind === 'new' ? 'New' : 'Stocked'}
+                      </span>
 
-      {/* Cards */}
-      {loading && <p className="text-sm text-slate-500">Loading…</p>}
+                      <span className="shrink-0 flex sm:w-[112px] justify-center">
+                        {waiting ? <PriorityChip priority={r.priority} /> : <StatusChip status={r.status} />}
+                      </span>
 
-      {tab === 'calendar' && <EventsCalendar showToast={showToast} />}
+                      <span className="shrink-0 w-10 text-right">
+                        <span className="text-sm font-bold text-ink-900 tabular-nums">
+                          {r.score != null ? (r.score / 10).toFixed(1) : '--'}
+                        </span>
+                      </span>
+                    </Row>
+                  </li>
+                );
+              })}
+            </ul>
+          )}
+        </Card>
 
-      {!loading && !detail && !loadError && tab !== 'calendar' && (
-        <div className="bg-white rounded-2xl border border-dashed border-slate-300 p-10 text-center">
-          <TrendingUp className="w-8 h-8 text-slate-400 mx-auto" />
-          <p className="font-semibold text-slate-800 mt-3">No scan yet</p>
-          <p className="text-sm text-slate-500 mt-1">Click “Run agent now” to look for trends.</p>
-        </div>
-      )}
+        <Card>
+          <div className="p-5">
+            <KindSplitDonut
+              stocked={everything.filter((r) => r.kind !== 'new').length}
+              fresh={everything.filter((r) => r.kind === 'new').length}
+            />
+          </div>
+        </Card>
+      </div>
 
-      {detail && tab !== 'ideas' && tab !== 'calendar' && (
-        visibleRecs.length === 0
-          ? <p className="text-sm text-slate-500 bg-white rounded-2xl border border-slate-200 p-6">Nothing here.</p>
-          : (
-            <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
-              {visibleRecs.map((r) => (
-                <RecommendationCard key={r.recommend_id} rec={r} evidence={evidenceFor(r)} onAction={openModal} />
-              ))}
-            </div>
-          )
-      )}
-
-      {detail && tab === 'ideas' && (
-        ideas.length === 0
-          ? <p className="text-sm text-slate-500 bg-white rounded-2xl border border-slate-200 p-6">No new product ideas in this scan.</p>
-          : <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">{ideas.map((i) => <IdeaCard key={i.insights_id} insight={i} opportunity={ideaOpp(i)} onAction={openIdeaModal} />)}</div>
-      )}
-
-      {modal && (
-        <DecisionModal
-          key={`${modal.kind}-${modal.opp?.opportunity_id ?? modal.rec.recommend_id}-${modal.mode}`}
-          mode={modal.mode} rec={modal.rec} busy={busy} error={modalError}
-          onClose={() => setModal(null)} onSubmit={submitDecision}
+      <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
+        <TabSwitch
+          label="Filter by what you decided"
+          value={status}
+          onChange={setStatus}
+          tabs={DECISIONS.map((d) => ({ ...d, count: countOf(d.value) }))}
         />
+        <p className="text-sm text-ink-500">
+          {rows.length} {rows.length === 1 ? 'card' : 'cards'}
+          {tab === 'new' ? ' you don\u2019t stock yet' : ' trending right now'}
+        </p>
+      </div>
+
+      {state.loading && <p className="text-ink-500">Reading the last run\u2026</p>}
+
+      {!state.loading && rows.length === 0 && (
+        <Card title={status === 'pending' ? 'Nothing waiting' : 'Nothing under this filter'}>
+          <p className="px-5 pb-5 text-ink-500">
+            {status === 'pending'
+              ? 'Run the trend engine to look at what is happening outside.'
+              : 'Try another filter.'}
+          </p>
+        </Card>
       )}
+
+      {rows.length > 0 && (
+        <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
+          {rows.map((r) => (
+            <TrendCard key={r.key} item={r} onAction={(mode, item) => setDecision({ mode, item })} />
+          ))}
+        </div>
+      )}
+
+      <div className="mt-6">
+        <Card title="How the agent decided" subtitle="Every score comes from a written formula, never from the AI.">
+          <div className="px-5 pb-5 text-[15px] text-ink-600 space-y-2">
+            <p>The AI reads real headlines and names the products in them, then judges whether this shop could sell each one. It never sets a number.</p>
+            <p>The direction of a trend is measured from the dates of its own articles, and the score, the match against your Item Master and the suggested quantity all come from formulas. The same news always gives the same result.</p>
+            <p className="text-ink-500">Social media reaches us through news coverage and YouTube: Instagram has no public source we could check.</p>
+          </div>
+        </Card>
+      </div>
+
+      <DecisionDrawer
+        open={Boolean(decision)}
+        mode={decision?.mode}
+        item={decision?.item}
+        onClose={() => setDecision(null)}
+        onConfirm={decide}
+      />
+    </Shell>
+  );
+}
+
+/** The page frame: tab bar, heading, run button, and the engine drawer. */
+function Shell({ onRun, running, onFinished, state, children }) {
+  const [open, setOpen] = useState(false);
+  useEffect(() => { if (running) setOpen(true); }, [running]);
+
+  return (
+    <div className="procurement -mx-2 md:-mx-4 -my-1 md:-my-4 rounded-[32px] bg-page p-3 sm:p-5 md:p-6">
+      <PageHead
+        title="Trend Analyzer"
+        subtitle="What the outside world is buying, and what it means for your shelves."
+        actions={
+          <>
+            <Button onClick={() => window.location.reload()} aria-label="Reload"><RefreshCw className="w-4 h-4" /></Button>
+            <Button variant="primary" className="px-5 py-3" onClick={() => { setOpen(true); onRun(); }}>
+              <Play className="w-4 h-4" /> Run trend engine
+            </Button>
+          </>
+        }
+      />
+
+      {state?.error && (
+        <div className="mb-4"><ErrorNote>{state.error}</ErrorNote></div>
+      )}
+
+      {children}
+
+      <RunEngine open={open} onClose={() => setOpen(false)} onFinished={onFinished} />
     </div>
   );
 }

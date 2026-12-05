@@ -20,6 +20,11 @@ final class ScanResultMapper
         if (($rec['action'] ?? '') === 'needs_human_review') {
             return 'low';
         }
+        // Trending, but the formula says there is already enough for the next 21 days
+        // including the trend uplift. Worth knowing about, not worth acting on today.
+        if (($rec['action'] ?? '') === 'enough_stock') {
+            return 'low';
+        }
         $stock = $rec['stock_now'] ?? null;
         if ($stock !== null && (int) $stock === 0) {
             return 'urgent';

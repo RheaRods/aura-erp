@@ -5,6 +5,12 @@ fastapi==0.165.0
 uvicorn[standard]==0.55.0
 python-dotenv==1.2.4
 
+# demand forecasting (no LLM: plain statistics over the shop's own sales)
+pandas==2.3.3
+numpy==2.3.4
+statsmodels==0.14.6
+scipy>=1.14,<2
+
 # tests
 pytest==9.2.0
 httpx==0.28.1

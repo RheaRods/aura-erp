@@ -17,6 +17,7 @@ from core.security import require_token
 from core.settings import get_settings
 from procurement.router import router as procurement_router
 from trends.api import router as trends_router
+from forecast.api import router as forecast_router
 
 
 @asynccontextmanager
@@ -53,4 +54,5 @@ def health() -> dict:
 
 app.include_router(procurement_router)
 app.include_router(trends_router)
+app.include_router(forecast_router)
 

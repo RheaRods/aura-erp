@@ -1,299 +1,243 @@
-import React, { useState } from 'react';
-import { Search, Filter, PackagePlus, X } from 'lucide-react';
+import React, { useMemo, useState } from 'react';
+import '@fontsource-variable/urbanist';
+import '@/modules/procurement/procurement.css';
+import { TabSwitch } from '@/components/ui/TabSwitch';
+import { AlertTriangle, Boxes, PackagePlus, PackageX, Search } from 'lucide-react';
+import { Button, Drawer, ErrorNote, Field, Section, StatusBadge, inputClass } from '@/modules/procurement/components/ui';
+import {
+  Bars, Board, PageHead, PanelButton, PanelFoot, PanelHead, Split, StatCard, StatRow, Tiles,
+} from '@/modules/procurement/components/board';
+import { inr, num, shortDate } from '@/modules/procurement/utils/format';
 
-export function Inventory({ inventoryData, onAddItem, loading = false, error = null, onRetry }) {
-  const [searchQuery, setSearchQuery] = useState('');
-  const [selectedCategory, setSelectedCategory] = useState('All');
-  const [isModalOpen, setIsModalOpen] = useState(false);
-  
-  // State for the new item form
-  const [formData, setFormData] = useState({
-    sku: '',
-    product: '',
-    category: 'Grains',
-    brand: '',
-    sellingPrice: 0,
-    expiry: '',
-    available: 0,
-    reorderLevel: 10,
-    unitCost: 0
+/*
+ * Inventory. Every product comes from item_master in the shared database, with
+ * its stock added up from the batches that are still usable.
+ *
+ * Adding a product saves it, and writes the matching stock_ledger row, so the
+ * two stock tables never drift apart.
+ */
+
+const TONE = { 'In Stock': 'green', 'Low Stock': 'amber', 'Out of Stock': 'red' };
+const EMPTY = { sku: '', product: '', category: '', brand: '', sellingPrice: '', expiry: '', available: '', reorderLevel: 10, unitCost: '' };
+
+export function Inventory({ inventoryData = [], onAddItem, loading = false, error = null, onRetry }) {
+  const [query, setQuery] = useState('');
+  const [category, setCategory] = useState('');
+  const [adding, setAdding] = useState(false);
+  const [form, setForm] = useState(EMPTY);
+  const [busy, setBusy] = useState(false);
+  const [formError, setFormError] = useState(null);
+
+  const categories = useMemo(
+    () => [...new Set(inventoryData.map((i) => i.category).filter(Boolean))].sort(),
+    [inventoryData],
+  );
+
+  const rows = inventoryData.filter((i) => {
+    const q = query.trim().toLowerCase();
+    const hit = !q || (i.product || '').toLowerCase().includes(q) || (i.sku || '').toLowerCase().includes(q);
+    return hit && (!category || i.category === category);
   });
 
-  // Categories come from the real products, so nothing is hard-coded.
-  const realCategories = [...new Set(inventoryData.map(i => i.category).filter(Boolean))].sort();
-  const categories = ['All', ...realCategories];
-  const formCategories = realCategories.length ? realCategories : ['Grains'];
+  const countIn = (s) => inventoryData.filter((i) => i.status === s).length;
+  const countCat = (c) => inventoryData.filter((i) => !c || i.category === c).length;
+  const stockValue = inventoryData.reduce((sum, i) => sum + (Number(i.unitCost) || 0) * (Number(i.available) || 0), 0);
+  const needsAttention = countIn('Low Stock') + countIn('Out of Stock');
 
-  const filteredInventory = inventoryData.filter(item => {
-    const matchesSearch = (item.product || '').toLowerCase().includes(searchQuery.toLowerCase()) || (item.sku || '').toLowerCase().includes(searchQuery.toLowerCase());
-    const matchesCategory = selectedCategory === 'All' || item.category === selectedCategory;
-    return matchesSearch && matchesCategory;
-  });
-
-  const handleSubmit = async (e) => {
+  const save = async (e) => {
     e.preventDefault();
-    if (!formData.sku || !formData.product) return;
+    if (!form.sku.trim() || !form.product.trim()) return setFormError('A product needs a SKU and a name.');
+    if (!form.category) return setFormError('Pick a category.');
+    if (Number(form.sellingPrice) <= 0) return setFormError('Give a selling price.');
 
-    // Saved by the backend. The modal closes only if the save worked.
+    setBusy(true); setFormError(null);
     const saved = await onAddItem({
-      sku: formData.sku.trim(),
-      product_name: formData.product.trim(),
-      category: formData.category,
-      brand: formData.brand.trim() || null,
-      selling_price: Number(formData.sellingPrice),
-      ...(formData.expiry ? { expiry_date: formData.expiry } : {}),
-      reorder_level: Number(formData.reorderLevel),
-      initial_stock: Number(formData.available),
-      unit_cost: Number(formData.unitCost),
+      sku: form.sku.trim(),
+      product_name: form.product.trim(),
+      category: form.category,
+      brand: form.brand.trim() || null,
+      selling_price: Number(form.sellingPrice),
+      reorder_level: Number(form.reorderLevel) || 0,
+      initial_stock: Number(form.available) || 0,
+      unit_cost: Number(form.unitCost) || 0,
+      ...(form.expiry ? { expiry_date: form.expiry } : {}),
     });
-    if (!saved) return;
+    setBusy(false);
+    if (!saved) return setFormError('That did not save. The message above the page says why.');
+    setAdding(false);
+    setForm({ ...EMPTY, category: categories[0] || '' });
+  };
 
-    setIsModalOpen(false);
-    setFormData({
-      sku: '', product: '', category: formCategories[0], brand: '', sellingPrice: 0, expiry: '', available: 0, reorderLevel: 10, unitCost: 0
-    });
+  const panel = (item) => {
+    const low = item.status !== 'In Stock';
+    return (
+      <>
+        <PanelHead
+          over={<span className="font-semibold">{item.sku}</span>}
+          badges={<StatusBadge dark label={item.status} />}
+          title={item.product}
+        />
+        <Tiles items={[
+          ['On the shelf', num(item.available)],
+          ['Reorder at', num(item.reorderLevel)],
+          ['Sells for', item.sellingPrice != null ? inr(item.sellingPrice) : '—'],
+          ['Costs you', item.unitCost != null ? inr(item.unitCost) : '—'],
+        ]} />
+        <p className="mt-4 text-[15px] text-white/90">
+          {item.brand ? `${item.brand} · ` : ''}{item.category || 'No category'}
+          {item.nextExpiry ? ` · oldest batch expires ${shortDate(item.nextExpiry)}` : ' · no expiry recorded'}
+        </p>
+        <PanelFoot text={
+          item.status === 'Out of Stock' ? 'Next: none left. Order it before someone asks for it.'
+          : item.status === 'Low Stock' ? `Next: below the reorder level of ${num(item.reorderLevel)}. Worth ordering.`
+          : 'Nothing to do. Stock is above the reorder level.'
+        }>
+          {low && <PanelButton ghost onClick={() => setAdding(true)}>Add a product</PanelButton>}
+        </PanelFoot>
+      </>
+    );
   };
 
   return (
-    <div className="space-y-6">
-      <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
-        <div>
-          <h2 className="text-xl font-bold text-slate-900">Inventory & Stock Management</h2>
-          <p className="text-sm text-slate-500 mt-1">Monitor stock levels, batches and warehouse availability.</p>
-        </div>
-        <button 
-          onClick={() => setIsModalOpen(true)}
-          className="bg-blue-600 hover:bg-blue-700 text-white px-4 py-2 rounded-lg text-sm font-medium flex items-center gap-2 shadow-xs transition-colors"
-        >
-          <PackagePlus className="w-4 h-4" /> Add New Item
-        </button>
-      </div>
+    <div className="procurement -mx-2 md:-mx-4 -my-1 md:-my-4 rounded-[32px] bg-page p-3 sm:p-5 md:p-6">
+      <PageHead
+        title="Inventory"
+        subtitle="What is on the shelves right now, product by product."
+        actions={
+          <>
+            <label className="relative">
+              <span className="sr-only">Search products</span>
+              <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-ink-500" aria-hidden="true" />
+              <input
+                value={query}
+                onChange={(e) => setQuery(e.target.value)}
+                placeholder="Search name or SKU"
+                className={`${inputClass} pl-10 w-full sm:w-64`}
+              />
+            </label>
+            <Button variant="primary" className="px-5 py-3" onClick={() => { setForm({ ...EMPTY, category: categories[0] || '' }); setFormError(null); setAdding(true); }}>
+              <PackagePlus className="w-4 h-4" /> Add product
+            </Button>
+          </>
+        }
+      />
 
-      {error && (
-        <div className="bg-rose-50 border border-rose-200 text-rose-700 rounded-xl p-4 text-sm flex items-center justify-between">
-          <span>Could not load inventory: {error}</span>
-          {onRetry && <button onClick={onRetry} className="font-semibold underline">Retry</button>}
-        </div>
-      )}
-      {loading && !error && <p className="text-sm text-slate-500">Loading inventory from the database...</p>}
+      {error && <div className="mb-4"><ErrorNote>{error} {onRetry && <button type="button" onClick={onRetry} className="font-semibold underline">Try again</button>}</ErrorNote></div>}
 
-      {/* KPI Cards */}
-      <div className="grid grid-cols-1 sm:grid-cols-4 gap-4">
-        <div className="bg-white p-5 rounded-xl border border-slate-200 shadow-xs">
-          <span className="text-xs font-medium text-slate-500 uppercase">Total SKUs</span>
-          <p className="text-2xl font-bold text-slate-900 mt-2">{inventoryData.length}</p>
-        </div>
-        <div className="bg-white p-5 rounded-xl border border-slate-200 shadow-xs">
-          <span className="text-xs font-medium text-slate-500 uppercase">In Stock</span>
-          <p className="text-2xl font-bold text-emerald-600 mt-2">{inventoryData.filter(i => i.status === 'In Stock').length}</p>
-        </div>
-        <div className="bg-white p-5 rounded-xl border border-slate-200 shadow-xs">
-          <span className="text-xs font-medium text-slate-500 uppercase">Low Stock</span>
-          <p className="text-2xl font-bold text-amber-600 mt-2">{inventoryData.filter(i => i.status === 'Low Stock').length}</p>
-        </div>
-        <div className="bg-white p-5 rounded-xl border border-slate-200 shadow-xs">
-          <span className="text-xs font-medium text-slate-500 uppercase">Out of Stock</span>
-          <p className="text-2xl font-bold text-rose-600 mt-2">{inventoryData.filter(i => i.status === 'Out of Stock').length}</p>
-        </div>
-      </div>
+      <StatRow>
+        <StatCard label="Products" icon={Boxes} value={inventoryData.length} unit="in the list"
+                  note={categories.length ? `${categories.length} categories` : 'no categories yet'}>
+          <Split parts={[
+            { label: 'In stock', value: countIn('In Stock'), className: 'bg-iris-500' },
+            { label: 'Low', value: countIn('Low Stock'), className: 'bg-amber-400' },
+            { label: 'Out', value: countIn('Out of Stock'), className: 'bg-rose-400' },
+          ]} />
+        </StatCard>
 
-      {/* Search & Filter Toolbar */}
-      <div className="bg-white p-4 rounded-xl border border-slate-200 shadow-xs flex flex-col sm:flex-row justify-between gap-4">
-        <div className="relative flex-1">
-          <Search className="absolute left-3 top-3 w-4 h-4 text-slate-400" />
-          <input 
-            type="text"
-            placeholder="Search by product name or SKU..."
-            value={searchQuery}
-            onChange={(e) => setSearchQuery(e.target.value)}
-            className="w-full pl-9 pr-4 py-2 rounded-lg border border-slate-200 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
+        <StatCard label="Need ordering" icon={AlertTriangle} tone={needsAttention ? 'amber' : 'green'}
+                  value={needsAttention} unit={needsAttention === 1 ? 'product' : 'products'}
+                  note={needsAttention ? 'at or below the reorder level' : 'everything is above its reorder level'} />
+
+        <StatCard label="None left" icon={PackageX} tone={countIn('Out of Stock') ? 'red' : 'green'}
+                  value={countIn('Out of Stock')} unit="products"
+                  note={countIn('Out of Stock') ? 'nothing on the shelf' : 'nothing has run out'} />
+
+        <StatCard label="Stock value" icon={Boxes} value={inr(Math.round(stockValue))}
+                  note="what the shelves cost you">
+          {categories.length > 0 && (
+            <Bars items={categories.slice(0, 6).map((c) => ({ label: c.slice(0, 2), value: countCat(c), title: `${c}: ${countCat(c)}` }))} />
+          )}
+        </StatCard>
+      </StatRow>
+
+      <Board
+        title={query ? `Matching “${query}”` : 'Every product'}
+        filters={
+          <TabSwitch
+            className="capitalize"
+            label="Filter by category"
+            value={category}
+            onChange={setCategory}
+            tabs={['', ...categories].map((c) => ({ value: c, label: c || 'All', count: countCat(c) }))}
           />
-        </div>
-        <div className="flex items-center gap-2 overflow-x-auto pb-1 sm:pb-0">
-          <Filter className="w-4 h-4 text-slate-400 flex-shrink-0" />
-          {categories.map(cat => (
-            <button
-              key={cat}
-              onClick={() => setSelectedCategory(cat)}
-              className={`px-3 py-1.5 rounded-lg text-xs font-medium whitespace-nowrap transition-colors ${
-                selectedCategory === cat ? 'bg-slate-900 text-white' : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
-              }`}
-            >
-              {cat}
-            </button>
-          ))}
-        </div>
-      </div>
+        }
+        list={{ loading, error: null, offline: false }}
+        rows={rows}
+        rowKey={(i) => i.id}
+        onOpen={() => {}}
+        emptyTitle={query || category ? 'Nothing matches' : 'No products yet'}
+        emptyText={query || category ? 'Try another search or category.' : 'Add your first product to see it here.'}
+        row={(i) => ({
+          name: i.product,
+          sub: `${i.sku}${i.brand ? ` · ${i.brand}` : ''}`,
+          value: num(i.available),
+          badge: <StatusBadge dark tone={TONE[i.status]} label={i.status} />,
+        })}
+        detail={panel}
+      />
 
-      {/* Inventory Table */}
-      <div className="bg-white rounded-xl border border-slate-200 shadow-xs overflow-hidden">
-        <div className="overflow-x-auto">
-          <table className="w-full text-left text-sm text-slate-600">
-            <thead className="bg-slate-50 text-xs font-semibold text-slate-500 uppercase tracking-wider border-b border-slate-200">
-              <tr>
-                <th className="px-6 py-3">SKU</th>
-                <th className="px-6 py-3">Product Name</th>
-                <th className="px-6 py-3">Category</th>
-                <th className="px-6 py-3">Brand</th>
-                <th className="px-6 py-3">Available</th>
-                <th className="px-6 py-3">Reorder Lvl</th>
-                <th className="px-6 py-3">Unit Cost</th>
-                <th className="px-6 py-3">Status</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-slate-100">
-              {filteredInventory.map((item) => (
-                <tr key={item.id} className="hover:bg-slate-50/60">
-                  <td className="px-6 py-4 font-medium text-slate-900">{item.sku}</td>
-                  <td className="px-6 py-4 font-semibold text-slate-900">{item.product}</td>
-                  <td className="px-6 py-4">{item.category}</td>
-                  <td className="px-6 py-4 text-slate-500">{item.brand || '-'}</td>
-                  <td className="px-6 py-4 font-medium">{item.available}</td>
-                  <td className="px-6 py-4">{item.reorderLevel}</td>
-                  <td className="px-6 py-4 font-semibold text-slate-900">{item.unitCost != null ? `₹${item.unitCost}` : '-'}</td>
-                  <td className="px-6 py-4">
-                    <span className={`inline-flex px-2.5 py-1 rounded-full text-xs font-semibold ${
-                      item.status === 'In Stock' ? 'bg-emerald-50 text-emerald-700 border border-emerald-200' :
-                      item.status === 'Low Stock' ? 'bg-amber-50 text-amber-700 border border-amber-200' :
-                      'bg-rose-50 text-rose-700 border border-rose-200'
-                    }`}>
-                      {item.status}
-                    </span>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      </div>
-
-      {/* Create New Item Modal */}
-      {isModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center">
-          <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-sm" onClick={() => setIsModalOpen(false)} />
-          <div className="relative bg-white rounded-xl shadow-2xl border border-slate-200 w-full max-w-lg mx-4 z-10 overflow-hidden">
-            <div className="flex items-center justify-between px-6 py-4 border-b border-slate-100 bg-slate-50">
-              <h3 className="font-semibold text-slate-900 text-lg">Add New Inventory Item</h3>
-              <button onClick={() => setIsModalOpen(false)} className="text-slate-400 hover:text-slate-700">
-                <X className="w-5 h-5" />
-              </button>
+      <Drawer
+        open={adding}
+        title="Add a product"
+        subtitle="It is saved to the shared product list, and its opening stock is recorded in the ledger."
+        onClose={() => setAdding(false)}
+        footer={
+          <>
+            <Button onClick={() => setAdding(false)}>Cancel</Button>
+            <Button variant="primary" busy={busy} onClick={save}>Save product</Button>
+          </>
+        }
+      >
+        <form onSubmit={save}>
+          <Section title="What it is">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              <Field label="SKU" required hint="Your own code for it, e.g. BB-061">
+                <input value={form.sku} onChange={(e) => setForm({ ...form, sku: e.target.value })} className={inputClass} autoFocus />
+              </Field>
+              <Field label="Product name" required>
+                <input value={form.product} onChange={(e) => setForm({ ...form, product: e.target.value })} className={inputClass} />
+              </Field>
+              <Field label="Category" required>
+                <select value={form.category} onChange={(e) => setForm({ ...form, category: e.target.value })} className={inputClass}>
+                  <option value="">Choose one</option>
+                  {categories.map((c) => <option key={c} value={c}>{c}</option>)}
+                </select>
+              </Field>
+              <Field label="Brand" hint="Leave empty if it has none.">
+                <input value={form.brand} onChange={(e) => setForm({ ...form, brand: e.target.value })} className={inputClass} />
+              </Field>
             </div>
-            <form onSubmit={handleSubmit} className="p-6 space-y-4">
-              <div className="grid grid-cols-2 gap-4">
-                <div>
-                  <label className="block text-xs font-semibold text-slate-600 uppercase mb-1">SKU Code</label>
-                  <input 
-                    type="text" 
-                    value={formData.sku}
-                    onChange={(e) => setFormData({...formData, sku: e.target.value})}
-                    placeholder="e.g. SKU-NEW-001"
-                    className="w-full px-3 py-2 rounded-lg border border-slate-200 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
-                    required
-                  />
-                </div>
-                <div>
-                  <label className="block text-xs font-semibold text-slate-600 uppercase mb-1">Product Name</label>
-                  <input 
-                    type="text" 
-                    value={formData.product}
-                    onChange={(e) => setFormData({...formData, product: e.target.value})}
-                    placeholder="Product Title"
-                    className="w-full px-3 py-2 rounded-lg border border-slate-200 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
-                    required
-                  />
-                </div>
-              </div>
-              <div className="grid grid-cols-2 gap-4">
-                <div>
-                  <label className="block text-xs font-semibold text-slate-600 uppercase mb-1">Category</label>
-                  <select 
-                    value={formData.category}
-                    onChange={(e) => setFormData({...formData, category: e.target.value})}
-                    className="w-full px-3 py-2 rounded-lg border border-slate-200 text-sm bg-white focus:outline-none focus:ring-2 focus:ring-blue-500"
-                  >
-                    {formCategories.map(c => <option key={c}>{c}</option>)}
-                  </select>
-                </div>
-                <div>
-                  <label className="block text-xs font-semibold text-slate-600 uppercase mb-1">Brand</label>
-                  <input
-                    type="text"
-                    value={formData.brand}
-                    onChange={(e) => setFormData({...formData, brand: e.target.value})}
-                    className="w-full px-3 py-2 rounded-lg border border-slate-200 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
-                  />
-                </div>
-              </div>
-              <div className="grid grid-cols-2 gap-4">
-                <div>
-                  <label className="block text-xs font-semibold text-slate-600 uppercase mb-1">Selling Price (₹)</label>
-                  <input
-                    type="number" min="0" step="0.01" value={formData.sellingPrice}
-                    onChange={(e) => setFormData({...formData, sellingPrice: e.target.value})}
-                    className="w-full px-3 py-2 rounded-lg border border-slate-200 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
-                    required
-                  />
-                </div>
-                <div>
-                  <label className="block text-xs font-semibold text-slate-600 uppercase mb-1">Expiry (optional)</label>
-                  <input
-                    type="date" value={formData.expiry}
-                    onChange={(e) => setFormData({...formData, expiry: e.target.value})}
-                    className="w-full px-3 py-2 rounded-lg border border-slate-200 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
-                  />
-                </div>
-              </div>
-              <div className="grid grid-cols-3 gap-4">
-                <div>
-                  <label className="block text-xs font-semibold text-slate-600 uppercase mb-1">Initial Stock</label>
-                  <input 
-                    type="number" 
-                    value={formData.available}
-                    onChange={(e) => setFormData({...formData, available: e.target.value})}
-                    className="w-full px-3 py-2 rounded-lg border border-slate-200 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
-                    required
-                  />
-                </div>
-                <div>
-                  <label className="block text-xs font-semibold text-slate-600 uppercase mb-1">Reorder Lvl</label>
-                  <input 
-                    type="number" 
-                    value={formData.reorderLevel}
-                    onChange={(e) => setFormData({...formData, reorderLevel: e.target.value})}
-                    className="w-full px-3 py-2 rounded-lg border border-slate-200 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
-                    required
-                  />
-                </div>
-                <div>
-                  <label className="block text-xs font-semibold text-slate-600 uppercase mb-1">Unit Cost (₹)</label>
-                  <input 
-                    type="number" 
-                    value={formData.unitCost}
-                    onChange={(e) => setFormData({...formData, unitCost: e.target.value})}
-                    className="w-full px-3 py-2 rounded-lg border border-slate-200 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
-                    required
-                  />
-                </div>
-              </div>
-              <div className="flex justify-end gap-3 pt-4 border-t border-slate-100">
-                <button 
-                  type="button" 
-                  onClick={() => setIsModalOpen(false)}
-                  className="px-4 py-2 rounded-lg text-sm font-medium border border-slate-200 text-slate-600 hover:bg-slate-50"
-                >
-                  Cancel
-                </button>
-                <button 
-                  type="submit"
-                  className="px-4 py-2 rounded-lg text-sm font-medium bg-blue-600 text-white hover:bg-blue-700 shadow-xs"
-                >
-                  Add Item
-                </button>
-              </div>
-            </form>
-          </div>
-        </div>
-      )}
+          </Section>
+
+          <Section title="Money">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              <Field label="Selling price (₹)" required>
+                <input type="number" min="0" step="0.01" value={form.sellingPrice} onChange={(e) => setForm({ ...form, sellingPrice: e.target.value })} className={inputClass} />
+              </Field>
+              <Field label="What it costs you (₹)" hint="Leave empty if you don't know yet.">
+                <input type="number" min="0" step="0.01" value={form.unitCost} onChange={(e) => setForm({ ...form, unitCost: e.target.value })} className={inputClass} />
+              </Field>
+            </div>
+          </Section>
+
+          <Section title="Stock">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              <Field label="How many you have now" hint="0 is fine: stock usually arrives later.">
+                <input type="number" min="0" value={form.available} onChange={(e) => setForm({ ...form, available: e.target.value })} className={inputClass} />
+              </Field>
+              <Field label="Tell me when it drops below" hint="Your reorder level.">
+                <input type="number" min="0" value={form.reorderLevel} onChange={(e) => setForm({ ...form, reorderLevel: e.target.value })} className={inputClass} />
+              </Field>
+              <Field label="Expiry date" hint="Only if this batch expires.">
+                <input type="date" value={form.expiry} onChange={(e) => setForm({ ...form, expiry: e.target.value })} className={inputClass} />
+              </Field>
+            </div>
+            {formError && <p className="text-sm text-rose-600 mt-3">{formError}</p>}
+          </Section>
+        </form>
+      </Drawer>
     </div>
   );
 }
+
+export default Inventory;

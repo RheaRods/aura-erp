@@ -1,8 +1,10 @@
 <?php
 
+use App\Modules\Trends\Controllers\BlockedController;
 use App\Modules\Trends\Controllers\DraftOrderController;
 use App\Modules\Trends\Controllers\EventsController;
 use App\Modules\Trends\Controllers\IdeaDecisionController;
+use App\Modules\Trends\Controllers\StagedRunController;
 use App\Modules\Trends\Controllers\TrendDecisionController;
 use App\Modules\Trends\Controllers\TrendRunController;
 use App\Modules\Trends\Controllers\TrendsStatusController;
@@ -50,3 +52,13 @@ Route::patch('/draft/items', [DraftOrderController::class, 'setQuantity'])->name
 Route::post('/draft/items/remove', [DraftOrderController::class, 'removeItem'])->name('draft.items.remove');
 Route::delete('/draft', [DraftOrderController::class, 'cancel'])->name('draft.cancel');
 Route::get('/draft/export', [DraftOrderController::class, 'export'])->name('draft.export');
+
+// "Run trend engine", one step at a time, so the page can show the agent working.
+Route::post('/run/start', [StagedRunController::class, 'start'])->name('run.start');
+Route::post('/run/{id}/extract', [StagedRunController::class, 'extract'])->whereNumber('id')->name('run.extract');
+Route::post('/run/{id}/analyze', [StagedRunController::class, 'analyze'])->whereNumber('id')->name('run.analyze');
+
+// Products the manager never wants suggested again.
+Route::get('/blocked', [BlockedController::class, 'index'])->name('blocked.index');
+Route::post('/blocked', [BlockedController::class, 'store'])->name('blocked.store');
+Route::delete('/blocked', [BlockedController::class, 'destroy'])->name('blocked.destroy');

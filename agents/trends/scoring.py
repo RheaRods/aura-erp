@@ -39,7 +39,9 @@ from pydantic import BaseModel
 from trends.models import Signal
 
 DIRECTION_POINTS = {"increasing": 60, "stable": 25, "unknown": 10, "decreasing": 0}
-SOURCE_WEIGHT = {"google_trends": 1.0, "festival": 0.8, "news": 0.6, "news_discovery": 0.6}
+SOURCE_WEIGHT = {"google_trends": 1.0, "festival": 0.8, "youtube": 0.7, "news": 0.6, "news_discovery": 0.6}
+# youtube sits between the two: being among today's most-watched is real behaviour, but it is
+# a snapshot of attention, not a measured rise, so its signals carry an "unknown" direction.
 DEFAULT_SOURCE_WEIGHT = 0.5
 CORROBORATION_BONUS = 20
 PROXIMITY_BONUS = [(7, 20), (21, 10)]  # (within N days, bonus)

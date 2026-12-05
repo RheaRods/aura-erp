@@ -56,7 +56,8 @@ class TrendRunService
     {
         try {
             $snapshots = $this->reader->snapshots(now());
-            $response = Http::acceptJson()
+                        $response = Http::acceptJson()
+                ->withToken((string) config('trends.agents_token'))
                 ->timeout((int) config('trends.agents_timeout_seconds'))
                 ->post(rtrim((string) config('trends.agents_url'), '/').'/trends/scan', [
                     'region' => $region,

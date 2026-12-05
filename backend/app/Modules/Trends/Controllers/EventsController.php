@@ -52,7 +52,7 @@ class EventsController extends Controller
     private function forward(string $method, string $path, ?array $body = null, array $query = []): JsonResponse
     {
         try {
-            $client = Http::acceptJson()->timeout(15);
+            $client = Http::acceptJson()->withToken((string) config('trends.agents_token'))->timeout(15);
             $url = rtrim((string) config('trends.agents_url'), '/').$path;
             $res = match ($method) {
                 'get' => $client->get($url),

@@ -13,10 +13,10 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
  *   - hover gives a tooltip, so no chart needs a number printed on every point.
  */
 
-const ACCENT = '#2563eb';        // blue-600, the ERP accent
-const GRID = '#e2e8f0';          // slate-200, recessive
-const AXIS_TEXT = '#64748b';     // slate-500
-const TRACK = '#f1f5f9';         // slate-100, the empty part of a bar
+const ACCENT = '#5546e0';        // iris-600, the AURA accent
+const GRID = '#eeecf8';          // ink-100, recessive
+const AXIS_TEXT = '#68668a';     // ink-500
+const TRACK = '#eeecf8';         // ink-100, the empty part of a bar
 
 /** Full rupee amount, e.g. ₹1,23,456 */
 export const inr = (n) => '₹' + Math.round(Number(n) || 0).toLocaleString('en-IN');
@@ -69,7 +69,7 @@ function Tip({ x, y, width, children }) {
   const left = Math.min(Math.max(x, 8), Math.max(8, width - 160));
   return (
     <div
-      className="pointer-events-none absolute z-10 rounded-lg bg-slate-900 px-2.5 py-1.5 text-xs text-white shadow-lg"
+      className="pointer-events-none absolute z-10 rounded-[14px] bg-ink-900 px-3 py-2 text-xs text-white shadow-[0_10px_30px_rgba(40,34,110,0.28)]"
       style={{ left, top: Math.max(0, y - 8), transform: 'translateY(-100%)', minWidth: 110 }}
     >
       {children}
@@ -89,18 +89,18 @@ export function StatTile({ label, value, previous, format = num, hint }) {
   const up = pct !== null && pct >= 0;
 
   return (
-    <div className="bg-white p-5 rounded-xl border border-slate-200 shadow-xs">
-      <span className="text-xs font-medium text-slate-500 uppercase tracking-wide">{label}</span>
-      <p className="text-2xl font-bold text-slate-900 mt-2 tabular-nums">{format(now)}</p>
+    <div className="rise bg-white p-5 rounded-3xl border border-white bg-gradient-to-b from-white to-[#f7f6fe] shadow-[0_1px_2px_rgba(40,34,110,0.06)]">
+      <span className="text-sm font-semibold text-ink-700">{label}</span>
+      <p className="text-[1.75rem] leading-tight font-bold tracking-tight text-ink-900 mt-1 tabular-nums">{format(now)}</p>
       {pct !== null ? (
         <p className="text-xs mt-1.5">
-          <span className={up ? 'text-emerald-700 font-semibold' : 'text-rose-700 font-semibold'}>
+          <span className={up ? 'text-emerald-700 font-semibold' : 'text-rose-600 font-semibold'}>
             {up ? '▲' : '▼'} {Math.abs(pct).toFixed(1)}%
           </span>
-          <span className="text-slate-500"> vs previous period</span>
+          <span className="text-ink-500"> vs previous period</span>
         </p>
       ) : (
-        <p className="text-xs mt-1.5 text-slate-400">{hint || 'no earlier period to compare'}</p>
+        <p className="text-xs mt-1.5 text-ink-400">{hint || 'no earlier period to compare'}</p>
       )}
     </div>
   );
@@ -125,7 +125,7 @@ export function AreaTrend({ data, xKey = 'date', yKey = 'revenue', format = inr,
     setHover(i);
   }, [data.length, pad.left, pad.right]);
 
-  if (!data || data.length === 0) return <p className="text-sm text-slate-500 py-8 text-center">No sales in this period.</p>;
+  if (!data || data.length === 0) return <p className="text-sm text-ink-500 py-8 text-center">No sales in this period.</p>;
 
   const h = height;
   const plotW = Math.max(0, width - pad.left - pad.right);
@@ -148,7 +148,7 @@ export function AreaTrend({ data, xKey = 'date', yKey = 'revenue', format = inr,
              onMouseMove={onMove} onMouseLeave={() => setHover(null)}>
           <defs>
             <linearGradient id="auraArea" x1="0" y1="0" x2="0" y2="1">
-              <stop offset="0%" stopColor={ACCENT} stopOpacity="0.18" />
+              <stop offset="0%" stopColor={ACCENT} stopOpacity="0.22" />
               <stop offset="100%" stopColor={ACCENT} stopOpacity="0" />
             </linearGradient>
           </defs>
@@ -186,7 +186,7 @@ export function AreaTrend({ data, xKey = 'date', yKey = 'revenue', format = inr,
         <Tip x={xOf(hover) - 55} y={yOf(values[hover])} width={width}>
           <div className="font-semibold">{shortDate(data[hover][xKey])}</div>
           <div className="tabular-nums">{format(values[hover])}</div>
-          <div className="text-slate-300 tabular-nums">
+          <div className="text-ink-300 tabular-nums">
             {num(data[hover].units)} units · {num(data[hover].orders)} orders
           </div>
         </Tip>
@@ -203,7 +203,7 @@ export function AreaTrend({ data, xKey = 'date', yKey = 'revenue', format = inr,
 export function BarList({ items, labelKey = 'name', valueKey = 'revenue', format = inr, sub }) {
   const [ref, width] = useWidth();
   const [hover, setHover] = useState(null);
-  if (!items || items.length === 0) return <p className="text-sm text-slate-500 py-6 text-center">Nothing to show.</p>;
+  if (!items || items.length === 0) return <p className="text-sm text-ink-500 py-6 text-center">Nothing to show.</p>;
   const max = Math.max(...items.map((i) => Number(i[valueKey]) || 0), 1);
 
   return (
@@ -215,8 +215,8 @@ export function BarList({ items, labelKey = 'name', valueKey = 'revenue', format
           <li key={it.product_id ?? it[labelKey] ?? i}
               onMouseEnter={() => setHover(i)} onMouseLeave={() => setHover(null)}>
             <div className="flex items-baseline justify-between gap-3 mb-1">
-              <span className="text-sm text-slate-700 truncate min-w-0">{it[labelKey]}</span>
-              <span className="text-sm font-semibold text-slate-900 tabular-nums flex-shrink-0">{format(v)}</span>
+              <span className="text-sm text-ink-700 truncate min-w-0">{it[labelKey]}</span>
+              <span className="text-sm font-semibold text-ink-900 tabular-nums flex-shrink-0">{format(v)}</span>
             </div>
             {width > 0 && (
               <svg width={width} height="10" role="img" aria-label={`${it[labelKey]}: ${format(v)}`}>
@@ -226,7 +226,7 @@ export function BarList({ items, labelKey = 'name', valueKey = 'revenue', format
                       style={{ transition: 'opacity .15s' }} />
               </svg>
             )}
-            {sub && <p className="text-xs text-slate-500 mt-0.5">{sub(it)}</p>}
+            {sub && <p className="text-xs text-ink-500 mt-0.5">{sub(it)}</p>}
           </li>
         );
       })}
@@ -275,7 +275,7 @@ export function ColumnChart({ data, labelKey = 'day', valueKey = 'revenue', form
         <Tip x={hover * slot + slot / 2 - 55} y={pad.top + plotH - (Number(data[hover][valueKey]) / max) * plotH} width={width}>
           <div className="font-semibold">{data[hover][labelKey]}</div>
           <div className="tabular-nums">{format(data[hover][valueKey])}</div>
-          <div className="text-slate-300 tabular-nums">{num(data[hover].orders)} orders</div>
+          <div className="text-ink-300 tabular-nums">{num(data[hover].orders)} orders</div>
         </Tip>
       )}
     </div>

@@ -4,6 +4,8 @@ import { Sidebar } from './components/layout/Sidebar';
 import { TopHeader } from './components/layout/TopHeader';
 import { Toast } from './components/ui/Toast';
 import { TrendsPage } from './modules/trends/pages/TrendsPage';
+import { ForecastPage } from './modules/forecast/pages/ForecastPage';
+import forecastApi from './modules/forecast/forecastApi';
 import { Dashboard } from './pages/Dashboard';
 import { Inventory } from './pages/Inventory';
 import { ProcurementPage as Procurement } from './modules/procurement/pages/ProcurementPage';
@@ -50,6 +52,12 @@ export function App() {
   useEffect(() => {
     if (currentRoute === 'inventory') loadInventory();
   }, [currentRoute, loadInventory]);
+
+  // Warm Demand Forecast in the background so its page opens filled. Never blocks or fails the app.
+  useEffect(() => {
+    const t = setTimeout(() => forecastApi.prefetch(), 1500);
+    return () => clearTimeout(t);
+  }, []);
 
   useEffect(() => {
     localStorage.setItem('aura_sidebar_collapsed', isCollapsed);
@@ -124,6 +132,7 @@ export function App() {
           )}
 
           {currentRoute === 'trends' && <TrendsPage showToast={showToast} />}
+          {currentRoute === 'forecast' && <ForecastPage showToast={showToast} />}
           
           {currentRoute === 'procurement' && (
             <Procurement 

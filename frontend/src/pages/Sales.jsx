@@ -1,47 +1,44 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { TrendingUp, RefreshCw, AlertTriangle, ShoppingCart } from 'lucide-react';
-import api from '../lib/api';
-import { AreaTrend, BarList, ColumnChart, StatTile, inr, inrShort, num } from '../components/charts/Charts';
+import '@fontsource-variable/urbanist';
+import '@/modules/procurement/procurement.css';
+import { CalendarDays, Receipt, ShoppingBag, TrendingUp, TriangleAlert, Wallet } from 'lucide-react';
+import api from '@/lib/api';
+import { Button, Card, ErrorNote, Notice, StatusBadge, Table } from '@/modules/procurement/components/ui';
+import {
+  Area, Bars, Board, PageHead, PanelFoot, PanelHead, Split, StatCard, StatRow, Tiles,
+} from '@/modules/procurement/components/board';
+import { AreaTrend, BarList, ColumnChart, inr as inrFull, inrShort, num } from '@/components/charts/Charts';
+import { inr, inrWhole } from '@/modules/procurement/utils/format';
+import { TabSwitch } from '@/components/ui/TabSwitch';
 
 /*
- * Sales. READ ONLY: everything here comes from the sales_order table in Supabase.
+ * Sales. Everything comes from the sales_order table. READ ONLY: nothing on
+ * this page changes a record.
  *
- * The POS terminal that used to live on this page has been removed. It was mock
- * data that never reached the database, and new sales will arrive from the real
- * store system later.
+ * Every period is counted back from the LATEST SALE in the data, not from
+ * today, because the demo sales stop on 30 Nov. Counting from today would make
+ * every figure read low, and the header says which dates are shown.
  *
- * Every period is anchored on the LATEST SALE in the data, not on today's date,
- * because the demo sales stop on 30 Nov 2026. The header says which dates are shown.
+ * The POS terminal that used to sit here has gone: it was mock data that never
+ * reached the database, and real sales will arrive from the store system.
  */
 
 const RANGES = [
-  { id: 7, label: '7 days' },
-  { id: 30, label: '30 days' },
-  { id: 90, label: '90 days' },
-  { id: 0, label: 'All time' },
+  { value: 7, label: '7 days' },
+  { value: 30, label: '30 days' },
+  { value: 90, label: '90 days' },
+  { value: 0, label: 'All time' },
 ];
 
-const METRICS = [
-  { id: 'revenue', label: 'Revenue', format: inr, tick: inrShort },
-  { id: 'units', label: 'Units', format: num, tick: num },
-  { id: 'orders', label: 'Orders', format: num, tick: num },
-];
-
-function Card({ title, subtitle, children, className = '' }) {
-  return (
-    <div className={`bg-white rounded-xl p-5 border border-slate-200 shadow-xs ${className}`}>
-      <h3 className="font-bold text-slate-900 text-base">{title}</h3>
-      {subtitle && <p className="text-xs text-slate-500 mt-0.5 mb-3">{subtitle}</p>}
-      <div className={subtitle ? '' : 'mt-4'}>{children}</div>
-    </div>
-  );
-}
+const METRICS = {
+  revenue: { label: 'Money taken', format: inrFull, tick: inrShort },
+  units: { label: 'Units sold', format: num, tick: num },
+  orders: { label: 'Orders', format: num, tick: num },
+};
 
 export function Sales() {
-  const [tab, setTab] = useState('overview');
   const [days, setDays] = useState(30);
   const [metric, setMetric] = useState('revenue');
-
   const [data, setData] = useState(null);
   const [orders, setOrders] = useState(null);
   const [state, setState] = useState({ loading: true, error: null });
@@ -49,173 +46,186 @@ export function Sales() {
   const load = useCallback(async () => {
     setState({ loading: true, error: null });
     try {
-      // Two requests, sent together so the round trips overlap.
       const [analytics, orderList] = await Promise.all([
         api.get('/api/sales/analytics', { query: { days } }),
-        api.get('/api/sales/orders', { query: { per_page: 100 } }),
+        api.get('/api/sales/orders', { query: { per_page: 60 } }),
       ]);
       setData(analytics);
       setOrders(orderList);
       setState({ loading: false, error: null });
-    } catch (err) {
-      setState({ loading: false, error: err.message });
+    } catch (e) {
+      setState({ loading: false, error: e.message });
     }
   }, [days]);
 
   useEffect(() => { load(); }, [load]);
 
-  const chosen = METRICS.find((m) => m.id === metric) || METRICS[0];
   const period = data?.period;
-  const summary = data?.summary;
+  const sum = data?.summary;
+  const daily = data?.daily || [];
+  const chosen = METRICS[metric];
+  const spark = daily.slice(-14);
+
+  const panel = (p) => (
+    <>
+      <PanelHead over={<span className="font-semibold">{p.sku || 'No SKU'}</span>} title={p.name} />
+      <Tiles items={[
+        ['Money taken', inr(p.revenue)],
+        ['Units sold', num(p.units)],
+        ['Per unit', p.units ? inr(p.revenue / p.units) : '—'],
+        ['Share of sales', sum?.revenue ? `${Math.round((p.revenue / sum.revenue) * 100)}%` : '—'],
+      ]} />
+      <p className="mt-4 text-[15px] text-white/90">
+        Between {period?.from} and {period?.to} this was one of your best sellers.
+      </p>
+      <PanelFoot text="Nothing to do here: this page only shows what has already been sold." />
+    </>
+  );
 
   return (
-    <div className="space-y-6">
-      {/* Header */}
-      <div className="flex items-start justify-between gap-4 flex-wrap">
-        <div>
-          <h2 className="text-xl font-bold text-slate-900">Sales</h2>
-          <p className="text-sm text-slate-500 mt-1">
-            {period
-              ? <>Showing {period.from} to {period.to} ({period.days} days), compared with {period.compared_with.from} to {period.compared_with.to}.</>
-              : 'Historical sales recorded in the database.'}
-          </p>
-        </div>
-        <div className="flex items-center gap-2">
-          <div className="flex bg-slate-200 p-1 rounded-lg">
-            {RANGES.map((r) => (
-              <button key={r.id} onClick={() => setDays(r.id)}
-                className={`px-3 py-1.5 rounded-md text-xs font-semibold transition-colors ${days === r.id ? 'bg-white text-slate-900 shadow-xs' : 'text-slate-600 hover:text-slate-900'}`}>
-                {r.label}
-              </button>
-            ))}
-          </div>
-          <button onClick={load} disabled={state.loading} title="Reload"
-            className="p-2 rounded-lg border border-slate-200 text-slate-600 hover:bg-slate-50 disabled:opacity-50">
-            <RefreshCw className={`w-4 h-4 ${state.loading ? 'animate-spin' : ''}`} />
-          </button>
-        </div>
-      </div>
+    <div className="procurement -mx-2 md:-mx-4 -my-1 md:-my-4 rounded-[32px] bg-page p-3 sm:p-5 md:p-6">
+      <PageHead
+        title="Sales"
+        subtitle={period
+          ? `${period.from} to ${period.to} · compared with ${period.compared_with.from} to ${period.compared_with.to}`
+          : 'What the shop has already sold.'}
+        actions={
+          <TabSwitch label="How far back to look" value={days} onChange={setDays} tabs={RANGES} />
+        }
+      />
 
-      {/* Tabs */}
-      <div className="flex bg-slate-200 p-1 rounded-lg w-fit">
-        {[['overview', 'Overview'], ['orders', 'Order log']].map(([id, label]) => (
-          <button key={id} onClick={() => setTab(id)}
-            className={`px-4 py-1.5 rounded-md text-xs font-semibold transition-colors ${tab === id ? 'bg-white text-slate-900 shadow-xs' : 'text-slate-600'}`}>
-            {label}
-          </button>
-        ))}
-      </div>
+      {state.error && <div className="mb-4"><ErrorNote>{state.error} <button type="button" onClick={load} className="font-semibold underline">Try again</button></ErrorNote></div>}
 
-      {state.error && (
-        <div className="bg-rose-50 border border-rose-200 text-rose-700 rounded-xl p-4 text-sm flex items-center justify-between gap-3">
-          <span>Could not load sales: {state.error}</span>
-          <button onClick={load} className="font-semibold underline flex-shrink-0">Retry</button>
-        </div>
-      )}
-      {state.loading && !state.error && <p className="text-sm text-slate-500">Loading sales from the database…</p>}
-
-      {/* The newest sale is older than today: say so rather than let the figures mislead. */}
       {period && period.days_since_last_sale > 1 && (
-        <div className="bg-amber-50 border border-amber-200 text-amber-800 rounded-xl px-4 py-3 text-xs flex items-start gap-2">
-          <AlertTriangle className="w-4 h-4 flex-shrink-0 mt-0.5" />
-          <span>
-            The most recent sale in the database is {period.data_last}, {period.days_since_last_sale} days ago.
-            Periods are counted back from that date, not from today, so the figures stay comparable.
-          </span>
+        <div className="mb-5">
+          <Notice tone="amber">
+            <span className="flex items-start gap-2">
+              <TriangleAlert className="w-4 h-4 flex-shrink-0 mt-0.5" />
+              <span>The newest sale on record is {period.data_last}, {period.days_since_last_sale} days ago. Periods are counted back from that day, not today, so the figures stay comparable.</span>
+            </span>
+          </Notice>
         </div>
       )}
 
-      {data?.empty && <p className="text-sm text-slate-500">There are no sales in the database yet.</p>}
+      {sum && (
+        <StatRow>
+          <StatCard label="Money taken" icon={Wallet} value={inrWhole(sum.revenue)}
+                    note={changeNote(sum.revenue, sum.previous.revenue)}>
+            <Area values={spark.map((d) => d.revenue)} label="Money taken over the last two weeks" />
+          </StatCard>
 
-      {tab === 'overview' && summary && (
-        <>
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-            <StatTile label="Revenue" value={summary.revenue} previous={summary.previous.revenue} format={inr} />
-            <StatTile label="Orders" value={summary.orders} previous={summary.previous.orders} format={num} />
-            <StatTile label="Units sold" value={summary.units} previous={summary.previous.units} format={num} />
-            <StatTile label="Average order" value={summary.avg_order_value} format={inr} hint="revenue ÷ orders" />
-          </div>
+          <StatCard label="Orders" icon={Receipt} value={num(sum.orders)} unit="orders"
+                    note={changeNote(sum.orders, sum.previous.orders)}>
+            <Area values={spark.map((d) => d.orders)} label="Orders over the last two weeks" />
+          </StatCard>
 
-          <Card title={`${chosen.label} over time`} subtitle="Hover the chart to read any day. The marked point is the best day in this period.">
-            <div className="flex bg-slate-100 p-1 rounded-lg w-fit mb-4">
-              {METRICS.map((m) => (
-                <button key={m.id} onClick={() => setMetric(m.id)}
-                  className={`px-3 py-1 rounded-md text-xs font-semibold transition-colors ${metric === m.id ? 'bg-white text-slate-900 shadow-xs' : 'text-slate-600'}`}>
-                  {m.label}
-                </button>
-              ))}
-            </div>
-            <AreaTrend data={data.daily} yKey={chosen.id} format={chosen.format} tickFormat={chosen.tick} />
-          </Card>
+          <StatCard label="Units sold" icon={ShoppingBag} tone="green" value={num(sum.units)} unit="units"
+                    note={changeNote(sum.units, sum.previous.units)}>
+            <Bars items={(data.weekday || []).map((w) => ({ label: w.day.slice(0, 2), value: w.units, title: `${w.day}: ${num(w.units)} units` }))} />
+          </StatCard>
 
-          <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-            <Card title="Best selling products" subtitle="By revenue in this period. Longest bar sells most.">
-              <BarList items={data.top_products} labelKey="name" valueKey="revenue"
-                       sub={(p) => `${num(p.units)} units · ${p.sku || 'no SKU'}`} />
-            </Card>
-            <Card title="Sales by category" subtitle="Where the money comes from, ranked.">
-              <BarList items={data.categories} labelKey="category" valueKey="revenue"
-                       sub={(c) => `${num(c.units)} units`} />
-            </Card>
-          </div>
-
-          <Card title="Which days sell best" subtitle="Total for each weekday across the whole period.">
-            <ColumnChart data={data.weekday} labelKey="day" valueKey="revenue" format={inr} />
-          </Card>
-        </>
+          <StatCard label="Average order" icon={TrendingUp} value={inr(sum.avg_order_value)}
+                    note="money taken ÷ orders">
+            <Split parts={[
+              { label: 'Orders', value: sum.orders, className: 'bg-iris-500' },
+              { label: 'Extra units', value: Math.max(0, sum.units - sum.orders), className: 'bg-amber-400' },
+            ]} />
+          </StatCard>
+        </StatRow>
       )}
 
-      {tab === 'orders' && orders && (
-        <div className="space-y-4">
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-            <StatTile label="Orders in history" value={orders.summary.orders} format={num} hint="whole database" />
-            <StatTile label="Total sales" value={orders.summary.revenue} format={inr} hint="whole database" />
-            <div className="bg-white p-5 rounded-xl border border-slate-200 shadow-xs">
-              <span className="text-xs font-medium text-slate-500 uppercase tracking-wide">Period on record</span>
-              <p className="text-sm font-semibold text-slate-900 mt-3">{orders.summary.first_date} to {orders.summary.last_date}</p>
-            </div>
-          </div>
+      {data?.top_products?.length > 0 && (
+        <Board
+          title="Your best sellers"
+          filters={
+            <TabSwitch
+              label="What to chart"
+              value={metric}
+              onChange={setMetric}
+              tabs={Object.entries(METRICS).map(([k, m]) => ({ value: k, label: m.label }))}
+            />
+          }
+          list={{ loading: state.loading, error: null, offline: false }}
+          rows={data.top_products}
+          rowKey={(p) => p.product_id}
+          onOpen={() => {}}
+          emptyTitle="No sales yet"
+          emptyText="Nothing has been sold in this period."
+          row={(p) => ({
+            name: p.name,
+            sub: `${num(p.units)} units${p.sku ? ` · ${p.sku}` : ''}`,
+            value: inr(p.revenue),
+            badge: <StatusBadge dark label={`#${data.top_products.indexOf(p) + 1}`} />,
+          })}
+          detail={panel}
+        />
+      )}
 
-          <div className="bg-white rounded-xl border border-slate-200 shadow-xs overflow-hidden">
-            <div className="overflow-x-auto">
-              <table className="w-full text-left text-sm text-slate-600">
-                <thead className="bg-slate-50 text-xs font-semibold text-slate-500 uppercase tracking-wider border-b border-slate-200">
-                  <tr>
-                    <th className="px-6 py-3">Order ID</th>
-                    <th className="px-6 py-3">Products</th>
-                    <th className="px-6 py-3">Units</th>
-                    <th className="px-6 py-3">Total amount</th>
-                    <th className="px-6 py-3">Store</th>
-                    <th className="px-6 py-3">Date</th>
-                    <th className="px-6 py-3">Status</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-100">
-                  {orders.orders.map((o) => (
-                    <tr key={o.id} className="hover:bg-slate-50/60">
-                      <td className="px-6 py-4 font-medium text-slate-900">{o.id}</td>
-                      <td className="px-6 py-4">{o.lines}</td>
-                      <td className="px-6 py-4">{o.items}</td>
-                      <td className="px-6 py-4 font-semibold text-slate-900 tabular-nums">{inr(o.total)}</td>
-                      <td className="px-6 py-4">{o.store || '—'}</td>
-                      <td className="px-6 py-4 text-slate-500 text-xs">{o.date}</td>
-                      <td className="px-6 py-4">
-                        <span className="inline-flex px-2.5 py-1 rounded-full text-xs font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200">
-                          {o.status}
-                        </span>
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
+      <div className="mt-5">
+        <Card title={`${chosen.label} day by day`} subtitle="Hover anywhere on the line to read that day. The marked point is the best day of the period.">
+          <div className="px-5 pb-5">
+            <AreaTrend data={daily} yKey={metric} format={chosen.format} tickFormat={chosen.tick} />
           </div>
-          <p className="text-xs text-slate-400">
-            Showing the latest {orders.orders.length} of {num(orders.summary.orders)} orders.
-            Status reads “Completed” for every row because the sales_order table has no status column.
-          </p>
+        </Card>
+      </div>
+
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 mt-5">
+        <Card title="Where the money comes from" subtitle="Each category, biggest first.">
+          <div className="px-5 pb-5">
+            <BarList items={data?.categories || []} labelKey="category" valueKey="revenue" sub={(c) => `${num(c.units)} units`} />
+          </div>
+        </Card>
+        <Card title="Which days sell best" subtitle="Every Monday added together, every Tuesday, and so on.">
+          <div className="px-5 pb-5">
+            <ColumnChart data={data?.weekday || []} labelKey="day" valueKey="revenue" format={inrFull} />
+          </div>
+        </Card>
+      </div>
+
+      {orders && (
+        <div className="mt-5">
+          <Card
+            title="Every order"
+            subtitle={`The latest ${orders.orders.length} of ${num(orders.summary.orders)} orders, from ${orders.summary.first_date} to ${orders.summary.last_date}.`}
+            actions={<Button onClick={load} busy={state.loading}>Reload</Button>}
+          >
+            <Table
+              columns={[
+                { key: 'id', label: 'Order', render: (o) => <span className="font-semibold text-ink-900">{o.id}</span> },
+                { key: 'lines', label: 'Products', render: (o) => num(o.lines) },
+                { key: 'items', label: 'Units', render: (o) => num(o.items) },
+                { key: 'total', label: 'Total', align: 'right', render: (o) => <span className="font-bold text-ink-900">{inr(o.total)}</span> },
+                { key: 'store', label: 'Store', render: (o) => o.store || '—' },
+                { key: 'date', label: 'When', render: (o) => <span className="text-ink-500">{o.date}</span> },
+                { key: 'status', label: '', render: () => <StatusBadge tone="green" label="completed" /> },
+              ]}
+              rows={orders.orders}
+              rowKey={(o) => o.id}
+            />
+            <p className="px-5 py-4 text-[13px] text-ink-500">
+              Every order reads “completed” because the sales table keeps no status. It is a label, not data.
+            </p>
+          </Card>
+        </div>
+      )}
+
+      {state.loading && !data && (
+        <div className="flex items-center gap-3 text-ink-500 mt-5">
+          <CalendarDays className="w-4 h-4" /> Reading the sales history…
         </div>
       )}
     </div>
   );
 }
+
+/** "12.4% more than the period before", or honest silence when there is nothing to compare. */
+function changeNote(now, before) {
+  const a = Number(now) || 0;
+  const b = Number(before);
+  if (!Number.isFinite(b) || b <= 0) return 'no earlier period to compare';
+  const pct = ((a - b) / b) * 100;
+  if (Math.abs(pct) < 0.05) return 'the same as the period before';
+  return `${Math.abs(pct).toFixed(1)}% ${pct > 0 ? 'more' : 'less'} than the period before`;
+}
+
+export default Sales;

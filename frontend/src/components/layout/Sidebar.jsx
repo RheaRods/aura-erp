@@ -8,6 +8,7 @@ import {
   Settings,
   Users,
   TrendingUp,
+  BarChart3,
   PanelLeftClose,
   PanelLeftOpen,
   X
@@ -25,6 +26,7 @@ const NAV_GROUPS = [
       { id: 'sales', label: 'Sales & POS', icon: Store },
       { id: 'accounts', label: 'Accounts / Invoices', icon: Receipt },
       { id: 'trends', label: 'Trend Analyzer', icon: TrendingUp },
+      { id: 'forecast', label: 'Demand Forecast', icon: BarChart3 },
     ]
   },
   {

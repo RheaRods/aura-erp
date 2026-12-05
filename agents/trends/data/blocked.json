@@ -1,0 +1,10 @@
+{
+  "blocked": [
+    {
+      "name": "gold spot",
+      "reason": "not needed",
+      "blocked_by": "Manager",
+      "blocked_at": "2026-12-04 16:28:16"
+    }
+  ]
+}
