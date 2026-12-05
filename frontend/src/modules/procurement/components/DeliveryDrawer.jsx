@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { Star } from 'lucide-react';
+import { ScanLine, Star } from 'lucide-react';
 import procurementApi from '../api/procurementApi';
 import { useApi, useMutation } from '../hooks/useApi';
 import { Drawer, DetailList, Section, StatusBadge, Button, ErrorNote, Notice, Field, ItemStatus, SellingPrice, inputClass } from './ui';
@@ -20,6 +20,11 @@ export default function DeliveryDrawer({ poId, onClose, onChanged, goTo }) {
   const [cancelled, setCancelled] = useState(null); // what happened after "it isn't coming"
   useEffect(() => setCancelled(null), [poId]);
   const refresh = () => { detail.reload(); onChanged?.(); };
+  // The bill usually comes with the goods, so it can be scanned from Receive goods and from Invoice.
+  // Accounts checks it against this order and what was received (a bill for goods not yet received is held there).
+  const scanBill = po && (() => openBillScan({
+    supplierId: po.supplier_id ?? po.supplier?.supplier_id, poId: po.id, poNumber: po.po_number, supplierName: po.supplier?.name,
+  }));
 
   return (
     <Drawer
@@ -59,7 +64,7 @@ export default function DeliveryDrawer({ poId, onClose, onChanged, goTo }) {
 
           {po.request?.request_type === 'new_item' && (po.goods_receipts || []).length > 0 && <NewItemSection po={po} onDone={refresh} />}
 
-          {RECEIVABLE.includes(po.status) && <ReceiptForm key={`${po.id}-${(po.goods_receipts || []).length}`} po={po} onDone={refresh} />}
+          {RECEIVABLE.includes(po.status) && <ReceiptForm key={`${po.id}-${(po.goods_receipts || []).length}`} po={po} onDone={refresh} onScanBill={scanBill} />}
 
           <NotComing key={`${po.id}-${po.status}`} po={po} onDone={res => { setCancelled(res); refresh(); }} />
 
@@ -89,10 +94,7 @@ export default function DeliveryDrawer({ poId, onClose, onChanged, goTo }) {
           {po.status !== 'cancelled' && (
             <InvoiceSection
               invoices={detail.data.invoices}
-              // a bill is checked against what arrived, so it can be scanned once something was received
-              onScan={(po.goods_receipts || []).length > 0 ? () => openBillScan({
-                supplierId: po.supplier_id ?? po.supplier?.supplier_id, poId: po.id, poNumber: po.po_number, supplierName: po.supplier?.name,
-              }) : undefined}
+              onScan={scanBill}
             />
           )}
           <p className="text-xs text-ink-500 mt-4">Created {dateTime(po.created_at)}</p>
@@ -302,7 +304,7 @@ function DeliveryActions({ po, onDone }) {
 }
 
 /** Goods receipt + delivery review for one line. Saving also writes supplier history. */
-function ReceiptForm({ po, onDone }) {
+function ReceiptForm({ po, onDone, onScanBill }) {
   const open = po.lines.filter(l => Number(l.received_quantity) < Number(l.quantity));
   const [lineId, setLineId] = useState(open[0]?.id || po.lines[0]?.id || '');
   const line = po.lines.find(l => l.id === lineId);
@@ -335,7 +337,7 @@ function ReceiptForm({ po, onDone }) {
 
   if (!line) return null;
   return (
-    <Section title="Receive goods">
+    <Section title="Receive goods" action={onScanBill && <Button onClick={onScanBill}><ScanLine className="w-4 h-4" /> Scan the bill</Button>}>
       {open.length === 0 && <Notice tone="green">Everything on this PO has been received. You can still record an extra delivery.</Notice>}
       <div className="space-y-3 mt-2">
         {po.lines.length > 1 && (
