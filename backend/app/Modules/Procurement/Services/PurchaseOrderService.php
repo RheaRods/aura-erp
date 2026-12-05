@@ -546,6 +546,11 @@ class PurchaseOrderService
             if (GoodsReceipt::query()->where('po_id', $po->id)->exists()) {
                 throw new ProcurementException("Status follows received quantities: {$po->po_number} already has a goods receipt, so its delivery status can't be changed by hand.");
             }
+            // Delivered means the goods were counted. Accounts checks the bill against what was
+            // received, so an order marked delivered with nothing recorded would be billed against 0.
+            if ($status === S::DELIVERED) {
+                throw new ProcurementException("Record what arrived in Receive goods: {$po->po_number} becomes delivered by itself once everything is received.");
+            }
             $old = $po->status;
             $this->transition($po, $status);
             $this->audit->log('DELIVERY_STATUS', 'purchase_order', $po->id, ['status' => $old], ['status' => $status]);
