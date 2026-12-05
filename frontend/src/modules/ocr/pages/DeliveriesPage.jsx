@@ -1,7 +1,7 @@
 import { useState, useEffect } from "react";
 import {
     PackageX, Hourglass, Mail, Check, X, Clock, Send, ArrowRight, Loader2, Truck,
-    PackageCheck, Pencil, AlertTriangle, Lock, Ban, Inbox, RefreshCw, ArrowLeft,
+    PackageCheck, Pencil, AlertTriangle, Lock, Ban, Inbox, RefreshCw, ArrowLeft, CheckCircle2,
 } from "lucide-react";
 import { Button, Card, Drawer, Section, DetailList, Field, inputClass, StatusBadge, LoadState } from "@/modules/procurement/components/ui";
 import {
@@ -99,7 +99,10 @@ function EmailStep({ c, busy, onDraft, onSend }) {
     const [drafting, setDrafting] = useState(null);
     const [sending, setSending] = useState(false);
     const [failed, setFailed] = useState(null);
+    const [handed, setHanded] = useState(null); // the email just sent: its box stays on screen instead of the form
     const sent = (c.emails || []).filter((e) => e.status === "sent").length;
+    // the newest email of this case tells whether the one just handed over went out
+    const latest = (c.emails || []).reduce((a, e) => (!a || e.email_id > a.email_id ? e : a), null);
 
     /**
      * Fetches the wording and opens the editor.
@@ -128,12 +131,29 @@ function EmailStep({ c, busy, onDraft, onSend }) {
         }
     };
 
+    if (!open && handed) {
+        const status = sending || !latest || latest.status === "draft" ? "sending" : latest.status;
+        return (<div>
+          {status === "sending" ? (
+            <p className="flex items-center gap-2 rounded-[20px] bg-iris-50 p-4 text-[15px] text-iris-700">
+              <Loader2 className="h-4 w-4 shrink-0 animate-spin"/>
+              Sending your email to {c.supplier}. You can carry on, this finishes by itself.</p>
+          ) : status === "sent" ? (
+            <div className="rounded-[20px] bg-emerald-50 p-4 text-[15px] text-emerald-800">
+              <p className="flex items-center gap-2 font-bold"><CheckCircle2 className="h-5 w-5 shrink-0"/> Email sent to {c.supplier}</p>
+              <p className="mt-1">&ldquo;{latest.subject}&rdquo; went to {latest.to_address}{latest.sent_at ? ` on ${shortDate(latest.sent_at)}` : ""}. Their reply will show in this case.</p>
+            </div>
+          ) : (
+            <p className="flex items-start gap-2 rounded-[20px] bg-rose-50 p-4 text-[15px] text-rose-700">
+              <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0"/> The email did not go{latest.error ? `: ${latest.error}` : ""}. Write it again to retry.</p>
+          )}
+          {status !== "sending" && (
+            <div className="mt-3"><Button onClick={() => setHanded(null)}><Mail className="h-4 w-4"/> Write another email</Button></div>)}
+        </div>);
+    }
+
     if (!open) {
         return (<div>
-          {sending && (
-            <p className="mb-3 flex items-center gap-2 rounded-[20px] bg-iris-50 p-4 text-[15px] text-iris-600">
-              <Loader2 className="h-4 w-4 animate-spin"/>
-              Handing the message to Gmail for {c.supplier}... you can carry on, this finishes by itself.</p>)}
           <div className="flex flex-wrap gap-2">
             <Button variant="primary" onClick={() => start("enquiry")}>
               {drafting === "enquiry" ? <Loader2 className="h-4 w-4 animate-spin"/> : <Mail className="h-4 w-4"/>}
@@ -173,8 +193,9 @@ function EmailStep({ c, busy, onDraft, onSend }) {
               setOpen(false);
               setFailed(null);
               setSending(true);
+              setHanded(payload);
               Promise.resolve(onSend(c.case_id, payload))
-                  .then((ok) => { if (!ok) { setOpen(true); setFailed("The email did not go. Check the message above and try again."); } })
+                  .then((ok) => { if (!ok) { setHanded(null); setOpen(true); setFailed("The email did not go. Check the message above and try again."); } })
                   .finally(() => setSending(false));
           }}>
           <Send className="h-4 w-4"/> Approve and send</Button>
