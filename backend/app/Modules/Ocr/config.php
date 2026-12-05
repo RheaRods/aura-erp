@@ -36,6 +36,8 @@ return [
     // Marks a diverted email with [TEST] so it cannot be mistaken for a real one. Set false only to show
     // the email exactly as a supplier would receive it. The diversion still happens, so nothing goes out.
     'mail_test_marker' => (bool) env('OCR_MAIL_TEST_MARKER', true),
+    // Send the email before answering the browser. Needed on Vercel, where nothing runs after the reply.
+    'mail_send_now' => (bool) env('OCR_MAIL_SEND_NOW', env('VERCEL') || env('AWS_LAMBDA_FUNCTION_NAME')),
 
     // ---- reading supplier replies out of the shop's mailbox ----
     // OFF until the mailbox is set up. Replies are filed as suggestions for a manager to confirm; nothing

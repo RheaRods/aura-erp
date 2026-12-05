@@ -132,7 +132,8 @@ function EmailStep({ c, busy, onDraft, onSend }) {
     };
 
     if (!open && handed) {
-        const status = sending || !latest || latest.status === "draft" ? "sending" : latest.status;
+        const status = stuck(latest ?? {}) ? "failed"
+            : sending || !latest || latest.status === "draft" ? "sending" : latest.status;
         return (<div>
           {status === "sending" ? (
             <p className="flex items-center gap-2 rounded-[20px] bg-iris-50 p-4 text-[15px] text-iris-700">
@@ -212,9 +213,18 @@ function EmailStep({ c, busy, onDraft, onSend }) {
  * supplier's reply needs to know which of them it answers. Showing every message in full would bury the
  * case, so each is one line until it is opened.
  */
+/** A send that has not finished after two minutes never will (the server stopped before sending it). */
+function stuck(e) {
+    if (e.status !== "draft" || !e.created_at) return false;
+    const at = Date.parse(String(e.created_at).replace(" ", "T").replace(/([+-]\d\d)$/, "$1:00"));
+
+    return Number.isFinite(at) && Date.now() - at > 2 * 60 * 1000;
+}
+
 function SentEmail({ e }) {
     const [open, setOpen] = useState(false);
-    const failed = e.status === "failed";
+    const notSent = stuck(e);
+    const failed = e.status === "failed" || notSent;
 
     return (<div className={`mb-2 rounded-[20px] p-4 ${failed ? "bg-rose-50" : "bg-ink-50"}`}>
       <button type="button" onClick={() => setOpen((v) => !v)} className="flex w-full items-start gap-3 text-left">
@@ -224,7 +234,7 @@ function SentEmail({ e }) {
           <span className="block text-sm text-ink-500">
             {/* a row sits at "draft" only between pressing send and the mail server accepting it */}
             {e.to_address} · {e.status === "sent" ? `sent ${shortDate(e.sent_at)}`
-                : e.status === "draft" ? "sending..." : e.status}
+                : notSent ? "not sent" : e.status === "draft" ? "sending..." : e.status}
             {e.approved_by ? ` · approved by ${e.approved_by}` : ""}
           </span>
         </span>

@@ -438,7 +438,7 @@ class DeliveryCaseService
          * becomes 'sent', so nothing is ever reported as delivered when it was not - and if it is refused,
          * the row records 'failed' with the reason and the manager sees it in the history.
          */
-        $job = dispatch(function () use ($id, $case, $row, $by, $subject, $purpose) {
+        $send = function () use ($id, $case, $row, $by, $subject, $purpose) {
             try {
                 $sent = $this->mailer->deliver($row, $case);
                 DB::table('delivery_cases')->where('case_id', $id)->update([
@@ -450,7 +450,18 @@ class DeliveryCaseService
                 // deliver() has already marked the row failed with the reason; nothing else to undo
                 Log::warning('[ocr] deferred send failed for case '.$id.': '.$e->getMessage());
             }
-        });
+        };
+
+        // On Vercel nothing runs after the reply: the function is frozen as soon as the browser has its
+        // answer, so a send pushed past the response never happens and the email stays 'sending' forever.
+        // There the email is sent before answering; the manager waits a second or two, and it really goes.
+        if (config('ocr.mail_send_now')) {
+            $send();
+
+            return $this->find($id);
+        }
+
+        $job = dispatch($send);
 
         // With no queue set up (QUEUE_CONNECTION=sync, the default) Laravel would run this immediately and
         // the manager would be waiting on the mail server after all, so it is pushed past the response
