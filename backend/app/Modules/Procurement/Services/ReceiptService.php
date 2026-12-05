@@ -2,6 +2,7 @@
 
 namespace App\Modules\Procurement\Services;
 
+use App\Modules\Procurement\Support\OrderRequests;
 use App\Modules\Procurement\Models\GoodsReceipt;
 use App\Modules\Procurement\Models\PurchaseOrder;
 use App\Modules\Procurement\Support\ActingUser;
@@ -91,9 +92,11 @@ class ReceiptService
 
             $historyId = $this->history->recordReceipt($po, $line->fresh(), $receipt);
 
-            // Every line fully received -> the request is fulfilled.
+            // An item fully received -> its request is fulfilled, even while other items are still coming.
             if ($fullyReceived) {
                 $this->orders->fulfilRequest($po);
+            } elseif ((float) $line->fresh()->received_quantity >= (float) $line->quantity && ($requestId = OrderRequests::ofLine($line, $po))) {
+                $this->orders->fulfilRequestId($requestId, $po->po_number);
             }
 
             return ['receipt' => $receipt, 'purchase_order' => $po->fresh(['lines', 'goodsReceipts']), 'history_id' => $historyId];

@@ -13,6 +13,7 @@ use App\Modules\Procurement\Requests\UpdatePurchaseOrderRequest;
 use App\Modules\Procurement\Services\Agents\AiEmailService;
 use App\Modules\Procurement\Services\InvoiceLookup;
 use App\Modules\Procurement\Services\SupplierPromises;
+use App\Modules\Procurement\Support\OrderRequests;
 use App\Modules\Procurement\Services\PurchaseOrderService;
 use App\Modules\Procurement\Services\ReceiptService;
 use App\Modules\Procurement\Services\SupplierMailer;
@@ -41,7 +42,7 @@ class PurchaseOrderController extends Controller
         ]);
 
         $page = PurchaseOrder::query()
-            ->with(['supplier:supplier_id,name,city', 'request:id,request_number,priority,product_name', 'dispatchAttempts', 'lines:id,po_id,quantity,received_quantity'])
+            ->with(['supplier:supplier_id,name,city', 'request:id,request_number,priority,product_name', 'dispatchAttempts', 'lines:id,po_id,line_number,item_description,quantity,received_quantity'])
             ->withCount(['vendorResponses as pending_decisions_count' => fn ($q) => $q->whereIn('intent', ['counter', 'partial'])->whereNull('handled_at'),
                 'vendorResponses as pending_checks_count' => fn ($q) => $q->awaitingCheck()])
             ->addSelect(['invoice_status' => InvoiceLookup::worstStatus()])
@@ -80,6 +81,7 @@ class PurchaseOrderController extends Controller
                 'automation' => config('procurement.automation'),
                 'asked_at' => $purchaseOrder->status === 'sent' ? AuditLog::query()->where('entity_id', $purchaseOrder->id)->where('action', 'SUPPLIER_ASKED')->max('created_at') : null,
             ],
+            'approved_amount' => OrderRequests::approvedAmount($purchaseOrder), // all its items together
             'created_by_name' => $names[$purchaseOrder->created_by] ?? null,
             'approved_by_name' => $names[$purchaseOrder->approved_by] ?? null,
             'invoices' => in_array($purchaseOrder->status, self::STAGES['deliveries'], true) ? $invoices->forOrder($purchaseOrder) : [],

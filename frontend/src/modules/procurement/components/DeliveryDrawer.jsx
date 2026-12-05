@@ -55,7 +55,7 @@ export default function DeliveryDrawer({ poId, onClose, onChanged, goTo }) {
               </div>
             )}
             <div className="mt-3">
-              <DetailList items={[['Expected', date(po.expected_delivery)], ['Product', po.request?.product_name], ['Total', inr(po.total_amount)], po.cancellation_reason && ['Why cancelled', po.cancellation_reason]]} />
+              <DetailList items={[['Expected', date(po.expected_delivery)], [po.lines.length > 1 ? 'Items' : 'Product', po.lines.length > 1 ? po.lines.map(l => `${num(l.quantity)} ${l.item_description}`).join(', ') : po.request?.product_name], ['Total', inr(po.total_amount)], po.cancellation_reason && ['Why cancelled', po.cancellation_reason]]} />
             </div>
             <DeliveryActions key={po.status} po={po} onDone={refresh} />
           </Section>
