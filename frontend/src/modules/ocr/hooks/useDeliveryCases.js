@@ -99,7 +99,8 @@ export function useDeliveryCases(onError) {
         sendEmail: async (id, d) => {
             const out = await step(() => sendCaseEmail(id, d),
                 (x) => `Message handed to the mail server for ${x.supplier}. The history will show it as sent once it goes.`);
-            if (out) setTimeout(() => refresh(id), 5000);
+            // looked at twice, so a slow mail server still ends in "sent" or "failed" on screen
+            if (out) { setTimeout(() => refresh(id), 5000); setTimeout(() => refresh(id), 15000); }
 
             return out;
         },
