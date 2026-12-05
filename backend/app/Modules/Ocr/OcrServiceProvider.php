@@ -4,7 +4,9 @@ namespace App\Modules\Ocr;
 
 use App\Modules\Ocr\Console\CheckSupplierReplies;
 use App\Modules\Ocr\Listeners\PostStockOnGoodsReceipt;
+use App\Modules\Ocr\Services\InvoiceService;
 use Illuminate\Console\Scheduling\Schedule;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Route;
@@ -36,6 +38,7 @@ class OcrServiceProvider extends ServiceProvider
         $this->loadMigrationsFrom(__DIR__.'/Database/migrations');
 
         $this->postStockWhenGoodsAreReceived();
+        $this->recheckBillsWhenGoodsAreReceived();
 
         // php artisan ocr:check-replies - reads the mailbox and files supplier replies. Registered only
         // for the console, so it costs a web request nothing.
@@ -81,6 +84,33 @@ class OcrServiceProvider extends ServiceProvider
      * listener's own guards could run. Catching it at the registration point means the worst case is a
      * line in the log and stock not posted, never a goods receipt that refuses to save.
      */
+    /**
+     * A bill is matched when it is saved. If the goods are counted after that, the bill would keep saying
+     * "nothing received". So when Procurement saves a goods receipt, every bill on that order is matched
+     * again (InvoiceService::recheck, the same as the Re-check button). It runs after the receipt is
+     * committed, and a failure only logs: it can never stop a delivery from saving. Paid and rejected
+     * bills keep their payment status (recheck leaves them).
+     */
+    private function recheckBillsWhenGoodsAreReceived(): void
+    {
+        Event::listen('eloquent.created: '.self::GOODS_RECEIPT, function ($receipt): void {
+            $poId = $receipt->po_id ?? null;
+            if (! $poId) {
+                return;
+            }
+            DB::afterCommit(function () use ($poId): void {
+                try {
+                    $bills = DB::table('invoices')->where('purchase_order_id', $poId)->pluck('invoice_id');
+                    foreach ($bills as $id) {
+                        app(InvoiceService::class)->recheck((int) $id);
+                    }
+                } catch (\Throwable $e) {
+                    Log::error('[ocr] bills were not re-checked after goods were received on PO '.$poId.': '.$e->getMessage());
+                }
+            });
+        });
+    }
+
     private function postStockWhenGoodsAreReceived(): void
     {
         Event::listen('eloquent.created: '.self::GOODS_RECEIPT, function ($receipt): void {

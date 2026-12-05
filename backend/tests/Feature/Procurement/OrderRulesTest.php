@@ -80,8 +80,8 @@ class OrderRulesTest extends TestCase
             'po_dispatch_attempts' => ['po_id', 'supplier_id:integer', 'rank:integer', 'sent_at', 'deadline_at', 'reminder_sent_at', 'outcome'],
             'vendor_responses' => ['po_id', 'supplier_id:integer', 'channel', 'raw_text', 'intent', 'counter_price:decimal', 'counter_qty:decimal', 'confidence:decimal', 'handled_by', 'handled_at', 'received_at'],
             'goods_receipts' => ['po_id', 'po_line_id', 'quantity_received:decimal', 'quantity_accepted:decimal', 'damaged_qty:decimal', 'is_over_receipt:boolean', 'received_by', 'received_date', 'notes', 'condition', 'wrong_brand:boolean', 'rating:integer', 'review_comments'],
-            'invoices' => ['invoice_id:integer', 'purchase_order_id', 'invoice_number', 'invoice_date', 'due_date', 'grand_total:decimal', 'total_amount:decimal', 'match_status', 'match_note', 'payment_status'],
-            'invoice_line_items' => ['line_id:integer', 'invoice_id:integer', 'line_number:integer', 'item_name', 'quantity:decimal', 'unit_cost:decimal', 'po_line_id', 'po_quantity:decimal', 'received_quantity:decimal', 'po_rate:decimal', 'match_status', 'match_note'],
+            'invoices' => ['invoice_id:integer', 'purchase_order_id', 'invoice_number', 'invoice_date', 'due_date', 'grand_total:decimal', 'total_amount:decimal', 'match_status', 'match_note', 'payment_status', 'matched_at', 'sent_for_approval_at', 'approved_at', 'approved_by'],
+            'invoice_line_items' => ['line_id:integer', 'invoice_id:integer', 'line_number:integer', 'item_name', 'quantity:decimal', 'unit_cost:decimal', 'po_line_id', 'po_quantity:decimal', 'received_quantity:decimal', 'po_rate:decimal', 'match_status', 'match_note', 'needs_review:boolean', 'product_id:integer'],
         ];
         foreach ($tables as $name => $columns) {
             Schema::create($name, function (Blueprint $t) use ($columns) {
@@ -425,6 +425,20 @@ class OrderRulesTest extends TestCase
 
         $this->receive($po, (float) $po->lines()->first()->quantity)->assertCreated();
         $this->assertSame('delivered', $po->fresh()->status);
+    }
+
+    public function test_a_bill_saved_before_the_goods_is_checked_again_when_they_are_counted(): void
+    {
+        $po = $this->confirmedOrder();
+        $line = $po->lines()->first();
+        DB::table('invoices')->insert(['invoice_id' => 7, 'purchase_order_id' => $po->id, 'invoice_number' => 'B-1', 'match_status' => 'mismatch', 'payment_status' => 'processing']);
+        DB::table('invoice_line_items')->insert(['line_id' => 1, 'invoice_id' => 7, 'line_number' => 1, 'item_name' => 'Butter',
+            'quantity' => $line->quantity, 'unit_cost' => $line->unit_price, 'po_line_id' => $line->id, 'received_quantity' => 0, 'match_status' => 'not_received']);
+
+        $this->receive($po, (float) $line->quantity)->assertCreated();
+
+        $this->assertEquals((float) $line->quantity, (float) DB::table('invoice_line_items')->where('line_id', 1)->value('received_quantity'));
+        $this->assertSame('matched', DB::table('invoices')->where('invoice_id', 7)->value('match_status'));
     }
 
     public function test_cancelling_the_rest_closes_a_partly_received_order(): void
