@@ -81,6 +81,8 @@ class OrderRulesTest extends TestCase
             'vendor_responses' => ['po_id', 'supplier_id:integer', 'channel', 'raw_text', 'intent', 'counter_price:decimal', 'counter_qty:decimal', 'confidence:decimal', 'handled_by', 'handled_at', 'received_at'],
             'goods_receipts' => ['po_id', 'po_line_id', 'quantity_received:decimal', 'quantity_accepted:decimal', 'damaged_qty:decimal', 'is_over_receipt:boolean', 'received_by', 'received_date', 'notes', 'condition', 'wrong_brand:boolean', 'rating:integer', 'review_comments'],
             'invoices' => ['invoice_id:integer', 'purchase_order_id', 'invoice_number', 'invoice_date', 'due_date', 'grand_total:decimal', 'total_amount:decimal', 'match_status', 'match_note', 'payment_status', 'matched_at', 'sent_for_approval_at', 'approved_at', 'approved_by'],
+            'delivery_cases' => ['case_id:integer', 'case_number', 'status', 'po_id', 'po_line_id'],
+            'delivery_case_commitments' => ['commitment_id:integer', 'case_id:integer', 'kind', 'status', 'quantity_promised:decimal', 'quantity_fulfilled:decimal', 'promised_date'],
             'invoice_line_items' => ['line_id:integer', 'invoice_id:integer', 'line_number:integer', 'item_name', 'quantity:decimal', 'unit_cost:decimal', 'po_line_id', 'po_quantity:decimal', 'received_quantity:decimal', 'po_rate:decimal', 'match_status', 'match_note', 'needs_review:boolean', 'product_id:integer'],
         ];
         foreach ($tables as $name => $columns) {
@@ -439,6 +441,28 @@ class OrderRulesTest extends TestCase
 
         $this->assertEquals((float) $line->quantity, (float) DB::table('invoice_line_items')->where('line_id', 1)->value('received_quantity'));
         $this->assertSame('matched', DB::table('invoices')->where('invoice_id', 7)->value('match_status'));
+    }
+
+    public function test_the_order_shows_what_the_supplier_promised_to_send_for_free(): void
+    {
+        $po = $this->confirmedOrder();
+        $line = $po->lines()->first();
+        DB::table('delivery_cases')->insert([
+            ['case_id' => 1, 'case_number' => 'DC-1', 'status' => 'in_progress', 'po_id' => $po->id, 'po_line_id' => $line->id],
+            ['case_id' => 2, 'case_number' => 'DC-2', 'status' => 'awaiting_supplier', 'po_id' => $po->id, 'po_line_id' => $line->id],
+            ['case_id' => 3, 'case_number' => 'DC-3', 'status' => 'closed', 'po_id' => $po->id, 'po_line_id' => $line->id],
+        ]);
+        DB::table('delivery_case_commitments')->insert([
+            ['commitment_id' => 1, 'case_id' => 1, 'kind' => 'replacement', 'status' => 'accepted', 'quantity_promised' => 5, 'quantity_fulfilled' => 2, 'promised_date' => '2026-12-15'],
+            ['commitment_id' => 2, 'case_id' => 1, 'kind' => 'collection', 'status' => 'accepted', 'quantity_promised' => 5, 'quantity_fulfilled' => 0, 'promised_date' => null],
+            ['commitment_id' => 3, 'case_id' => 1, 'kind' => 'replacement', 'status' => 'cancelled', 'quantity_promised' => 9, 'quantity_fulfilled' => 0, 'promised_date' => null],
+        ]);
+
+        // 5 promised, 2 already came: 3 still on the way. Collections, cancelled promises and closed cases don't count.
+        $this->assertEquals(
+            [$line->id => ['promised' => 3.0, 'dates' => ['2026-12-15'], 'cases' => ['DC-1'], 'asking' => ['DC-2']]],
+            app(\App\Modules\Procurement\Services\SupplierPromises::class)->forOrder($po),
+        );
     }
 
     public function test_cancelling_the_rest_closes_a_partly_received_order(): void

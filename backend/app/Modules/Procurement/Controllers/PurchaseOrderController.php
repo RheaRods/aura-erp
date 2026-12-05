@@ -12,6 +12,7 @@ use App\Modules\Procurement\Requests\StoreGoodsReceiptRequest;
 use App\Modules\Procurement\Requests\UpdatePurchaseOrderRequest;
 use App\Modules\Procurement\Services\Agents\AiEmailService;
 use App\Modules\Procurement\Services\InvoiceLookup;
+use App\Modules\Procurement\Services\SupplierPromises;
 use App\Modules\Procurement\Services\PurchaseOrderService;
 use App\Modules\Procurement\Services\ReceiptService;
 use App\Modules\Procurement\Services\SupplierMailer;
@@ -55,7 +56,7 @@ class PurchaseOrderController extends Controller
         ]);
     }
 
-    public function show(PurchaseOrder $purchaseOrder, AiEmailService $ai, SupplierMailer $mailer, InvoiceLookup $invoices): JsonResponse
+    public function show(PurchaseOrder $purchaseOrder, AiEmailService $ai, SupplierMailer $mailer, InvoiceLookup $invoices, SupplierPromises $promises): JsonResponse
     {
         $purchaseOrder->load([
             'lines.product:product_id,sku,product_name,unit_of_measure,selling_price,reorder_level,status',
@@ -82,6 +83,7 @@ class PurchaseOrderController extends Controller
             'created_by_name' => $names[$purchaseOrder->created_by] ?? null,
             'approved_by_name' => $names[$purchaseOrder->approved_by] ?? null,
             'invoices' => in_array($purchaseOrder->status, self::STAGES['deliveries'], true) ? $invoices->forOrder($purchaseOrder) : [],
+            'supplier_promises' => in_array($purchaseOrder->status, self::STAGES['deliveries'], true) ? (object) $promises->forOrder($purchaseOrder) : (object) [],
             'ai_email_draft' => $unsent ? $ai->latestDraft($purchaseOrder) : null,
         ]);
     }
