@@ -23,7 +23,7 @@ export default function DashboardLive({ user, onNavigate }) {
 
   const hr = new Date().getHours();
   const greeting = hr < 12 ? 'Good morning' : hr < 17 ? 'Good afternoon' : 'Good evening';
-  const first = (user?.name || '').split(' ')[0];
+  const first = user?.name && user.name !== 'Console user' ? user.name.split(' ')[0] : '';
 
   const orders = pos.data?.data || [];
   const open = orders.filter((p) => OPEN_PO.includes(p.status));

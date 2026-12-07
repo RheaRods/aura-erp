@@ -111,7 +111,9 @@ export default function AdminApp({ role = 'admin', user, getToken, onSignOut }) 
   };
 
   const signOut = onSignOut || (() => notify('Signed out (prototype session)'));
-  const me = user || { name: 'Rohan Mehta', email: 'owner@aurastore.in', role };
+  // Live mode has no login yet: the server uses a fixed acting user from its .env, so we show that honestly instead of a made-up person.
+  const me = user || (DEMO ? { name: 'Rohan Mehta', email: 'owner@aurastore.in', role }
+    : { name: 'Console user', email: 'Acting user is set on the server (no login yet)', role });
 
   if (!allowed.length) {                                      // e.g. role 'buyer', or role not loaded
     return (
