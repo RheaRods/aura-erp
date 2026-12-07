@@ -130,37 +130,55 @@ function StillNeeded({ po, goTo, promises }) {
           const toOrder = Math.round((need - free) * 10000) / 10000;
           const by = p?.dates?.length ? ` by ${p.dates.map(date).join(', ')}` : '';
           const asking = p?.asking?.length > 0;
+          const who = po.supplier?.name || 'The supplier';
+          const unit = line.product?.unit_of_measure || '';
           return (
-            <li key={line.id} className="flex flex-wrap items-center justify-between gap-3">
-              <div className="min-w-0">
-                <p className="font-bold text-ink-900">{num(need)} {line.product?.unit_of_measure || ''} {line.item_description}</p>
-                <p className="text-sm text-ink-500">{why}</p>
-              </div>
-              {toOrder > 0 && (
-                <Button
-                  variant={asking ? undefined : 'primary'}
-                  disabled={!canOrder}
-                  onClick={() => goTo('requests', { orderAgain: { product_id: line.product_id, product_name: line.item_description, quantity: toOrder, po_number: po.po_number, reason: `From ${po.po_number}: ${why}` } })}
-                >
-                  Order {num(toOrder)} again
-                </Button>
-              )}
-              {free > 0 && (
-                <div className="basis-full">
-                  <Notice tone="amber">
-                    {po.supplier?.name || 'The supplier'} promised to send <b>{num(free)}</b> for free{by} (case {p.cases.join(', ')} in Accounts).
-                    {toOrder > 0 ? ` Order only the other ${num(toOrder)}.` : " Don't order these again, or you pay twice."}
-                  </Notice>
+            <li key={line.id} className="rounded-2xl bg-ink-50 p-4">
+              <p className="font-bold text-ink-900">{num(need)} {unit} {line.item_description}</p>
+              <p className="text-sm text-ink-500">{why}</p>
+
+              {/* where the missing goods stand, one line each */}
+              <ul className="mt-3 space-y-1.5 text-sm">
+                {free > 0 && (
+                  <li className="flex gap-2 text-ink-700">
+                    <span className="mt-1.5 h-2 w-2 shrink-0 rounded-full bg-emerald-500" />
+                    <span><b>{num(free)}</b> coming free from {who}{by}. Case {p.cases.join(', ')} in Accounts tracks them.</span>
+                  </li>
+                )}
+                {asking && (
+                  <li className="flex gap-2 text-ink-700">
+                    <span className="mt-1.5 h-2 w-2 shrink-0 rounded-full bg-amber-500" />
+                    <span>Accounts has asked {who} to replace them (case {p.asking.join(', ')}). No answer yet.</span>
+                  </li>
+                )}
+                {toOrder > 0 && (
+                  <li className="flex gap-2 text-ink-700">
+                    <span className="mt-1.5 h-2 w-2 shrink-0 rounded-full bg-iris-500" />
+                    <span><b>{num(toOrder)}</b> still to order{free > 0 ? ', after the free ones' : ''}.</span>
+                  </li>
+                )}
+              </ul>
+
+              {toOrder > 0 ? (
+                <div className="mt-3">
+                  <Button
+                    variant={asking ? undefined : 'primary'}
+                    disabled={!canOrder}
+                    onClick={() => goTo('requests', { orderAgain: { product_id: line.product_id, product_name: line.item_description, quantity: toOrder, po_number: po.po_number, reason: `From ${po.po_number}: ${why}` } })}
+                  >
+                    Order {num(toOrder)} again
+                  </Button>
+                  <p className="mt-1.5 text-sm text-ink-500">
+                    {!canOrder
+                      ? 'You can order it again once it is active in the item master.'
+                      : asking
+                        ? `Better to wait for their answer: if ${who} replaces them for free, you don't need a new order. This button starts a new request for ${num(toOrder)}, which you pay for.`
+                        : `Starts a new request for ${num(toOrder)}, filled in for you. You pick the supplier in Vendor Ranking, and it is a new order you pay for.`}
+                  </p>
                 </div>
+              ) : (
+                <p className="mt-3 text-sm text-ink-500">Nothing to order: {who} is replacing all of them, so ordering again would make you pay twice.</p>
               )}
-              {asking && (
-                <div className="basis-full">
-                  <Notice tone="amber">
-                    Accounts has asked {po.supplier?.name || 'the supplier'} about these (case {p.asking.join(', ')}). They may send them for free: wait for their answer before ordering again.
-                  </Notice>
-                </div>
-              )}
-              {!canOrder && toOrder > 0 && <p className="basis-full text-sm text-ink-500">You can order it again once it is active in the item master.</p>}
             </li>
           );
         })}
