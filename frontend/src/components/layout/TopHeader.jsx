@@ -2,31 +2,33 @@ import React, { useState, useRef, useEffect } from 'react';
 import { MapPin, Bell, User, Settings, LogOut, Menu, ChevronDown, Check } from 'lucide-react';
 import { useCurrentUser, DEV_ROLE_SWITCHER } from '../../lib/auth/CurrentUserContext';
 
-// Shown until there is a real app login and nobody is signed in.
-const PROTOTYPE_USER = { name: 'Rhea Rodrigues', role: 'Manager' };
-
+// The database enum is admin | manager | staff.
 const ACTING_ROLES = [
   { id: 'manager', label: 'Manager', profileRole: 'manager' },
-  { id: 'staff', label: 'Staff', profileRole: 'buyer' },
+  { id: 'staff', label: 'Staff', profileRole: 'staff' },
 ];
+
+function initialsOf(name) {
+  const words = (name || '').trim().split(/\s+/).filter(Boolean);
+  if (words.length === 0) return '??';
+  return words.map((w) => w[0]).join('').slice(0, 2).toUpperCase();
+}
 
 export function TopHeader({ currentRoute, setIsMobileOpen }) {
   const [showProfileMenu, setShowProfileMenu] = useState(false);
   const [switchError, setSwitchError] = useState(null);
   const [switching, setSwitching] = useState(false);
+  const [signingOut, setSigningOut] = useState(false);
   const menuRef = useRef(null);
-  const { profile, user, actAs } = useCurrentUser();
+  const { profile, user, actAs, signOut } = useCurrentUser();
 
-  const displayName = profile?.full_name || PROTOTYPE_USER.name;
+  // Nothing renders this header unless someone is signed in, so there is no
+  // prototype fallback any more. A blank name means a row with no name set.
+  const displayName = user?.name || profile?.full_name || 'Unnamed user';
   const displayRole = profile?.role
     ? profile.role.charAt(0).toUpperCase() + profile.role.slice(1)
-    : PROTOTYPE_USER.role;
-  const initials = displayName
-    .split(' ')
-    .map(w => w[0])
-    .join('')
-    .slice(0, 2)
-    .toUpperCase();
+    : '';
+  const initials = initialsOf(displayName);
 
   const handleActAs = async (roleId) => {
     setSwitching(true);
@@ -34,6 +36,16 @@ export function TopHeader({ currentRoute, setIsMobileOpen }) {
     const { error } = await actAs(roleId);
     if (error) setSwitchError(error);
     setSwitching(false);
+  };
+
+  const handleSignOut = async () => {
+    if (signingOut) return;
+    setSigningOut(true);
+    // Clears the token locally even if the backend call fails, so a person
+    // who asks to sign out always ends up signed out.
+    await signOut();
+    setShowProfileMenu(false);
+    setSigningOut(false);
   };
 
   useEffect(() => {
@@ -113,7 +125,7 @@ export function TopHeader({ currentRoute, setIsMobileOpen }) {
             <div className="absolute right-0 mt-2 w-64 bg-white rounded-3xl shadow-[0_18px_50px_-12px_rgba(40,34,110,0.35)] p-2 z-50">
               <div className="px-3 pt-2 pb-3 mb-1 border-b border-ink-100">
                 <p className="font-bold text-ink-900">{displayName}</p>
-                <p className="text-[13px] text-ink-500 truncate">{user?.email || 'rhearodrigues106@gmail.com'}</p>
+                <p className="text-[13px] text-ink-500 truncate">{user?.email}</p>
               </div>
               {DEV_ROLE_SWITCHER && (
                 <div className="px-3 py-2 mb-1 border-b border-ink-100">
@@ -142,10 +154,11 @@ export function TopHeader({ currentRoute, setIsMobileOpen }) {
               </button>
               <div className="border-t border-ink-100 my-1"></div>
               <button 
-                onClick={() => alert('Signed out successfully (Prototype session)')}
-                className="w-full flex items-center gap-2.5 px-3 py-2.5 rounded-2xl text-sm text-rose-700 hover:bg-rose-50 font-medium"
+                onClick={handleSignOut}
+                disabled={signingOut}
+                className="w-full flex items-center gap-2.5 px-3 py-2.5 rounded-2xl text-sm text-rose-700 hover:bg-rose-50 font-medium disabled:opacity-50"
               >
-                <LogOut className="w-4 h-4 text-rose-500" /> Sign out
+                <LogOut className="w-4 h-4 text-rose-500" /> {signingOut ? 'Signing out…' : 'Sign out'}
               </button>
             </div>
           )}
