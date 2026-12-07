@@ -1,0 +1,16 @@
+// TEMPLATE: what src/main.jsx looks like once login is added.
+import React from 'react';
+import ReactDOM from 'react-dom/client';
+import AdminApp from './admin/AdminApp.jsx';
+import AuthGate from './auth/AuthGate.jsx';
+import './index.css';
+
+ReactDOM.createRoot(document.getElementById('root')).render(
+  <React.StrictMode>
+    <AuthGate>
+      {({ user, role, getToken, signOut }) => (
+        <AdminApp user={user} role={role} getToken={getToken} onSignOut={signOut} />
+      )}
+    </AuthGate>
+  </React.StrictMode>,
+);
