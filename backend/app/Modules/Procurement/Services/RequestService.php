@@ -4,6 +4,8 @@ namespace App\Modules\Procurement\Services;
 
 use App\Modules\Procurement\Models\ItemMaster;
 use App\Modules\Procurement\Models\ProcurementRequest;
+use App\Modules\Procurement\Models\PurchaseOrder;
+use App\Modules\Procurement\Support\OrderRequests;
 use App\Modules\Procurement\Support\ActingUser;
 use App\Modules\Procurement\Support\ApprovalRules;
 use App\Modules\Procurement\Support\NumberGenerator;
@@ -47,12 +49,10 @@ class RequestService
             'product:product_id,sku,product_name,category,unit_of_measure,selling_price,reorder_level,status',
             'supplier:supplier_id,name,city',
             'shortlist.supplier:supplier_id,name,city,rating',
-            'purchaseOrders' => fn ($q) => $q->orderBy('created_at'),
-            'purchaseOrders.supplier:supplier_id,name',
-            'purchaseOrders.lines',
-            'purchaseOrders.dispatchAttempts',
-            'purchaseOrders.vendorResponses',
         ]);
+        // Its orders, including ones it joined as an extra item.
+        $request->setRelation('purchaseOrders', OrderRequests::whereCarries(PurchaseOrder::query(), $request->id)
+            ->with(['supplier:supplier_id,name', 'lines', 'dispatchAttempts', 'vendorResponses'])->orderBy('created_at')->get());
 
         // Same rule as excludedSupplierIds(), from the rows loaded above.
         $excluded = $request->purchaseOrders->flatMap->dispatchAttempts
@@ -155,8 +155,7 @@ class RequestService
     public function excludedSupplierIds(ProcurementRequest $request): array
     {
         return DB::table('po_dispatch_attempts as a')
-            ->join('purchase_orders as po', 'po.id', '=', 'a.po_id')
-            ->where('po.procurement_request_id', $request->id)
+            ->whereIn('a.po_id', OrderRequests::whereCarries(PurchaseOrder::query(), $request->id)->select('purchase_orders.id'))
             ->whereIn('a.outcome', self::FAILED)
             ->distinct()
             ->pluck('a.supplier_id')

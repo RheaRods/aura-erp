@@ -22,7 +22,9 @@ class PoLine extends Model
 
     protected $fillable = [
         'po_id', 'line_number', 'item_description', 'quantity', 'unit_price', 'product_id',
-        'received_quantity', // line_total is GENERATED ALWAYS AS (quantity * unit_price): never write it
+        'received_quantity',
+        'procurement_request_id', // only once P7 has added the column: see Support\OrderRequests
+        // line_total is GENERATED ALWAYS AS (quantity * unit_price): never write it
     ];
 
     protected $casts = [
@@ -37,6 +39,11 @@ class PoLine extends Model
     public function product(): BelongsTo
     {
         return $this->belongsTo(ItemMaster::class, 'product_id', 'product_id');
+    }
+
+    public function request(): BelongsTo
+    {
+        return $this->belongsTo(ProcurementRequest::class, 'procurement_request_id');
     }
 
     public function purchaseOrder(): BelongsTo

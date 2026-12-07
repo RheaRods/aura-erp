@@ -15,6 +15,7 @@ use App\Modules\Procurement\Support\ActingUser;
 use App\Modules\Procurement\Support\ApprovalRules;
 use App\Modules\Procurement\Support\BusinessHours;
 use App\Modules\Procurement\Support\NumberGenerator;
+use App\Modules\Procurement\Support\OrderRequests;
 use App\Modules\Procurement\Support\ProcurementException;
 use App\Modules\Procurement\Support\PurchaseOrderStatus as S;
 use Carbon\CarbonImmutable;
@@ -40,7 +41,8 @@ class PurchaseOrderService
     // ------------------------------------------------------------------ draft
 
     /**
-     * Draft PO + one line for a shortlist rank. $approvedBy set = already
+     * The item of a shortlist rank, on an order to that supplier: added to an unsent order the
+     * supplier already has (one supplier, one order), or a new draft PO. $approvedBy set = already
      * approved (satisfies trg_po_approval_before_send); null = needs approval.
      */
     public function createDraftForRank(
@@ -56,6 +58,17 @@ class PurchaseOrderService
         $status = $approvedBy ? S::DRAFT : S::PENDING_APPROVAL;
         // They may have said they can't deliver before a later day: don't order for an earlier one.
         $expected = max($request->required_date?->toDateString(), PriceRequestService::offeredDelivery($request->id, $row->supplier_id));
+        $line = [
+            'item_description' => $request->product?->product_name ?? $request->product_name ?? $request->title,
+            'product_id' => $request->product_id,
+            'quantity' => $quantity,
+            'unit_price' => $unitPrice,
+            'received_quantity' => 0,
+        ] + (OrderRequests::linked() ? ['procurement_request_id' => $request->id] : []);
+
+        if ($open = $this->openOrderFor((int) $row->supplier_id, $request)) {
+            return $this->addLine($open, $request, $row, $line, $approvedBy, $expected);
+        }
 
         $po = PurchaseOrder::create([
             'po_number' => $this->numbers->poNumber(),
@@ -74,15 +87,7 @@ class PurchaseOrderService
             'vendor_confirmation_status' => 'pending',
         ]);
 
-        PoLine::create([
-            'po_id' => $po->id,
-            'line_number' => 1,
-            'item_description' => $request->product?->product_name ?? $request->product_name ?? $request->title,
-            'product_id' => $request->product_id,
-            'quantity' => $quantity,
-            'unit_price' => $unitPrice,
-            'received_quantity' => 0,
-        ]);
+        PoLine::create(['po_id' => $po->id, 'line_number' => 1] + $line);
 
         $this->audit->log($row->rank === 1 ? 'PO_DRAFT_CREATED' : 'PO_FALLBACK_CREATED', 'purchase_order', $po->id, null, [
             'po_number' => $po->po_number,
@@ -92,6 +97,54 @@ class PurchaseOrderService
             'total_amount' => (float) $po->total_amount,
             'status' => $status,
             'auto_approved' => $autoApproved,
+        ]);
+
+        return $po;
+    }
+
+    /**
+     * An order to this supplier that is not sent yet, so another item can join it. New items
+     * (not yet in the item master) keep an order of their own: adding them to the item master
+     * works on their whole order.
+     */
+    private function openOrderFor(int $supplierId, ProcurementRequest $request): ?PurchaseOrder
+    {
+        if (! OrderRequests::linked() || $request->request_type === 'new_item') {
+            return null;
+        }
+
+        return PurchaseOrder::query()->with(['lines', 'request'])->lockForUpdate()
+            ->where('supplier_id', $supplierId)
+            ->whereIn('status', [S::DRAFT, S::PENDING_APPROVAL, S::APPROVED])
+            ->whereHas('request', fn ($q) => $q->where(fn ($w) => $w->whereNull('request_type')->orWhere('request_type', '!=', 'new_item')))
+            ->orderBy('created_at')->first();
+    }
+
+    /** Adds the item as the next line. A bigger order than was approved, or an item not approved yet, needs approval again. */
+    private function addLine(PurchaseOrder $po, ProcurementRequest $request, ProcurementShortlist $row, array $line, ?string $approvedBy, ?string $expected): PurchaseOrder
+    {
+        $old = ['status' => $po->status, 'total_amount' => (float) $po->total_amount, 'expected_delivery' => $po->expected_delivery?->toDateString()];
+        PoLine::create(['po_id' => $po->id, 'line_number' => (int) $po->lines->max('line_number') + 1] + $line);
+        $po->load('lines');
+        $po->total_amount = $this->linesTotal($po);
+        // One delivery brings everything, so it comes on the latest date any item needs.
+        if ($expected && (! $po->expected_delivery || $expected > $po->expected_delivery->toDateString())) {
+            $po->expected_delivery = $expected;
+        }
+        $reapproval = false;
+        if ($po->approved_by && (! $approvedBy || ! $this->withinApproval($po, $po->approved_by))) {
+            $po->approved_by = null;
+            $po->approved_at = null;
+            $po->status = S::PENDING_APPROVAL;
+            $reapproval = true;
+        }
+        $po->save();
+
+        $this->audit->log('PO_LINE_ADDED', 'purchase_order', $po->id, $old, [
+            'po_number' => $po->po_number, 'request_id' => $request->id, 'rank' => $row->rank, 'supplier_id' => $row->supplier_id,
+            'item' => $line['item_description'], 'quantity' => $line['quantity'], 'unit_price' => $line['unit_price'],
+            'total_amount' => (float) $po->total_amount, 'status' => $po->status, 'needs_reapproval' => $reapproval,
+            'expected_delivery' => $po->expected_delivery?->toDateString(),
         ]);
 
         return $po;
@@ -172,7 +225,7 @@ class PurchaseOrderService
             $this->transition($po, S::CANCELLED, ['cancellation_reason' => $comment]);
             $this->audit->log('PO_REJECTED', 'purchase_order', $po->id, ['status' => $old], ['status' => S::CANCELLED, 'comment' => $comment]);
 
-            return $this->fallback($po, "PO {$po->po_number} rejected by manager");
+            return $this->fallbackAll($po, "PO {$po->po_number} rejected by manager");
         });
     }
 
@@ -293,6 +346,11 @@ class PurchaseOrderService
                 $this->rules->requireRole(...ApprovalRules::APPROVER_ROLES);
             }
 
+            $items = $po->lines->count();
+            if ($items > 1 && ($intent === 'partial' || ($intent === 'counter' && ! empty($data['counter_price'])))) {
+                throw new ProcurementException("{$po->po_number} has {$items} items, so a new price or a smaller quantity can't be recorded for the whole order. "
+                    .'Agree it with the supplier, then record Confirm or Decline. A new delivery date alone can be recorded.');
+            }
             if ($intent === 'partial' && (float) $data['counter_qty'] >= (float) $po->lines->sum('quantity')) {
                 throw new ProcurementException('A partial quantity must be less than the ordered quantity.');
             }
@@ -587,24 +645,43 @@ class PurchaseOrderService
 
             $next = null;
             if ($arrived) {
-                $this->fulfilRequest($po);
+                // Items that came are done; an item that never came goes to its next supplier.
+                foreach ($po->lines as $line) {
+                    $requestId = OrderRequests::ofLine($line, $po);
+                    if (! $requestId) {
+                        continue;
+                    }
+                    if ((float) $line->received_quantity > 0) {
+                        $this->fulfilRequestId($requestId, $po->po_number);
+                    } else {
+                        $next = $this->fallback($requestId, $po, "{$line->item_description} never arrived on {$po->po_number}") ?? $next;
+                    }
+                }
             } else {
                 PoDispatchAttempt::query()->where('po_id', $po->id)->where('outcome', 'confirmed')->update(['outcome' => 'cancelled']);
-                $next = $po->procurement_request_id ? $this->fallback($po, "{$po->po_number} never arrived") : null;
+                $next = $this->fallbackAll($po, "{$po->po_number} never arrived");
             }
 
             return ['purchase_order' => $po->fresh(['lines']), 'fallback_po' => $next];
         });
     }
 
-    /** Nothing more is coming for this order's request. */
+    /** Nothing more is coming for any request on this order. */
     public function fulfilRequest(PurchaseOrder $po): void
     {
-        $request = ProcurementRequest::query()->lockForUpdate()->find($po->procurement_request_id);
+        foreach (OrderRequests::ofOrder($po) as $requestId) {
+            $this->fulfilRequestId($requestId, $po->po_number);
+        }
+    }
+
+    /** Nothing more is coming for this request. */
+    public function fulfilRequestId(string $requestId, string $poNumber): void
+    {
+        $request = ProcurementRequest::query()->lockForUpdate()->find($requestId);
         if ($request && $request->status !== 'fulfilled') {
             $old = $request->status;
             $request->update(['status' => 'fulfilled']);
-            $this->audit->log('REQUEST_FULFILLED', 'procurement_request', $request->id, ['status' => $old], ['status' => 'fulfilled', 'po_number' => $po->po_number]);
+            $this->audit->log('REQUEST_FULFILLED', 'procurement_request', $request->id, ['status' => $old], ['status' => 'fulfilled', 'po_number' => $poNumber]);
         }
     }
 
@@ -661,7 +738,19 @@ class PurchaseOrderService
             'status' => S::DECLINED, 'reason' => $reason, 'attempt_id' => $attempt->id,
         ]);
 
-        return $this->fallback($po, $reason);
+        return $this->fallbackAll($po, $reason);
+    }
+
+    /** Every item on the failed order goes to its own next supplier. Returns the first new order. */
+    private function fallbackAll(PurchaseOrder $failed, string $reason): ?PurchaseOrder
+    {
+        $first = null;
+        foreach (OrderRequests::ofOrder($failed) as $requestId) {
+            $next = $this->fallback($requestId, $failed, $reason); // every item, not only until one is placed
+            $first ??= $next;
+        }
+
+        return $first;
     }
 
     /**
@@ -670,10 +759,10 @@ class PurchaseOrderService
      * fallback_max_increase_pct above the approved amount; otherwise it waits
      * as pending_approval. No ranks left: request goes back for rediscovery.
      */
-    private function fallback(PurchaseOrder $failed, string $reason): ?PurchaseOrder
+    private function fallback(string $requestId, PurchaseOrder $failed, string $reason): ?PurchaseOrder
     {
-        $request = ProcurementRequest::query()->lockForUpdate()->findOrFail($failed->procurement_request_id);
-        $tried = PurchaseOrder::query()->where('procurement_request_id', $request->id)->whereNotNull('supplier_id')->pluck('supplier_id')->all();
+        $request = ProcurementRequest::query()->lockForUpdate()->findOrFail($requestId);
+        $tried = OrderRequests::whereCarries(PurchaseOrder::query(), $request->id)->whereNotNull('supplier_id')->pluck('supplier_id')->all();
         $next = ProcurementShortlist::query()
             ->where('request_id', $request->id)->where('status', 'approved')
             ->whereNotIn('supplier_id', $tried)
@@ -710,7 +799,8 @@ class PurchaseOrderService
 
     private function withinApproval(PurchaseOrder $po, string $approverId): bool
     {
-        $approved = (float) ($po->request?->total_estimate ?? 0);
+        // What was approved for every item on the order, together.
+        $approved = OrderRequests::approvedAmount($po);
         $limit = $this->rules->limitForRole($this->rules->roleOfUser($approverId) ?? '');
         $maxAllowed = $approved * (1 + config('procurement.fallback_max_increase_pct', 10) / 100);
 

@@ -436,6 +436,8 @@ function ResponseStep({ c, busy, onRecord, seed, onSeedUsed }) {
         </Field>
         <Field label="Date they promised">
           <input className={inputClass} type="date" min={tomorrow()} value={r.promised_date} onChange={(e) => setRow(i, "promised_date", e.target.value)}/>
+          {!r.promised_date && <p className="mt-1.5 text-sm text-amber-600">
+            No date in their email? Leave this empty and save. Then send a Follow-up email asking when they will deliver.</p>}
         </Field>
       </div>))}
 
@@ -482,6 +484,8 @@ function Commitment({ c, k, busy, on }) {
         {k.quantity_rejected > 0 ? ` · ${num(k.quantity_rejected)} rejected again` : ""}
         {k.overdue_days > 0 ? ` · ${k.overdue_days} day(s) overdue` : ""}
       </p>
+      {live && !k.promised_date && <p className="mt-1 text-sm text-amber-600">
+        No date promised yet. Send a Follow-up email to ask when they will deliver.</p>}
       {k.cancel_reason && <p className="mt-1 text-sm text-ink-500">Cancelled: {k.cancel_reason}</p>}
 
       {live && !mode && (<div className="mt-3 flex flex-wrap gap-2">

@@ -55,13 +55,13 @@ export default function DeliveryDrawer({ poId, onClose, onChanged, goTo }) {
               </div>
             )}
             <div className="mt-3">
-              <DetailList items={[['Expected', date(po.expected_delivery)], ['Product', po.request?.product_name], ['Total', inr(po.total_amount)], po.cancellation_reason && ['Why cancelled', po.cancellation_reason]]} />
+              <DetailList items={[['Expected', date(po.expected_delivery)], [po.lines.length > 1 ? 'Items' : 'Product', po.lines.length > 1 ? po.lines.map(l => `${num(l.quantity)} ${l.item_description}`).join(', ') : po.request?.product_name], ['Total', inr(po.total_amount)], po.cancellation_reason && ['Why cancelled', po.cancellation_reason]]} />
             </div>
             <DeliveryActions key={po.status} po={po} onDone={refresh} />
           </Section>
 
           {cancelled && <CancelResult result={cancelled} po={po} goTo={goTo} />}
-          <StillNeeded po={po} goTo={goTo} />
+          <StillNeeded po={po} goTo={goTo} promises={detail.data.supplier_promises} />
 
           {po.request?.request_type === 'new_item' && (po.goods_receipts || []).length > 0 && <NewItemSection po={po} onDone={refresh} />}
 
@@ -106,7 +106,7 @@ export default function DeliveryDrawer({ poId, onClose, onChanged, goTo }) {
 }
 
 /** The order is finished, but some goods were missing or damaged: one click starts a request for them. */
-function StillNeeded({ po, goTo }) {
+function StillNeeded({ po, goTo, promises }) {
   const finished = po.status === 'closed' || (RECEIVABLE.includes(po.status) && receiptProgress(po) === 'full');
   if (!finished) return null;
   const short = po.lines
@@ -124,25 +124,47 @@ function StillNeeded({ po, goTo }) {
           const bad = Math.round((need - missing) * 10000) / 10000;
           const why = [missing > 0 && `${num(missing)} did not come`, bad > 0 && `${num(bad)} not accepted`].filter(Boolean).join(', ');
           const canOrder = line.product_id && (!line.product?.status || line.product.status === 'active');
+          // What the supplier already promised to bring for free, from the Accounts case on this line.
+          const p = promises?.[line.id];
+          const free = Math.min(need, Number(p?.promised || 0));
+          const toOrder = Math.round((need - free) * 10000) / 10000;
+          const by = p?.dates?.length ? ` by ${p.dates.map(date).join(', ')}` : '';
+          const asking = p?.asking?.length > 0;
           return (
             <li key={line.id} className="flex flex-wrap items-center justify-between gap-3">
               <div className="min-w-0">
                 <p className="font-bold text-ink-900">{num(need)} {line.product?.unit_of_measure || ''} {line.item_description}</p>
                 <p className="text-sm text-ink-500">{why}</p>
               </div>
-              <Button
-                variant="primary"
-                disabled={!canOrder}
-                onClick={() => goTo('requests', { orderAgain: { product_id: line.product_id, product_name: line.item_description, quantity: need, po_number: po.po_number, reason: `From ${po.po_number}: ${why}` } })}
-              >
-                Order {num(need)} again
-              </Button>
-              {!canOrder && <p className="basis-full text-sm text-ink-500">You can order it again once it is active in the item master.</p>}
+              {toOrder > 0 && (
+                <Button
+                  variant={asking ? undefined : 'primary'}
+                  disabled={!canOrder}
+                  onClick={() => goTo('requests', { orderAgain: { product_id: line.product_id, product_name: line.item_description, quantity: toOrder, po_number: po.po_number, reason: `From ${po.po_number}: ${why}` } })}
+                >
+                  Order {num(toOrder)} again
+                </Button>
+              )}
+              {free > 0 && (
+                <div className="basis-full">
+                  <Notice tone="amber">
+                    {po.supplier?.name || 'The supplier'} promised to send <b>{num(free)}</b> for free{by} (case {p.cases.join(', ')} in Accounts).
+                    {toOrder > 0 ? ` Order only the other ${num(toOrder)}.` : " Don't order these again, or you pay twice."}
+                  </Notice>
+                </div>
+              )}
+              {asking && (
+                <div className="basis-full">
+                  <Notice tone="amber">
+                    Accounts has asked {po.supplier?.name || 'the supplier'} about these (case {p.asking.join(', ')}). They may send them for free: wait for their answer before ordering again.
+                  </Notice>
+                </div>
+              )}
+              {!canOrder && toOrder > 0 && <p className="basis-full text-sm text-ink-500">You can order it again once it is active in the item master.</p>}
             </li>
           );
         })}
       </ul>
-      {RECEIVABLE.includes(po.status) && <p className="mt-3 text-sm text-ink-500">Is the supplier sending new ones for free? Then don't order again. Record them below when they arrive.</p>}
     </Section>
   );
 }
