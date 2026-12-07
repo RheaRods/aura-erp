@@ -113,7 +113,7 @@ export default function FinancePage({ initialTab, expenses, invoices, pos = [], 
                 <Gauge value={pct(T.gross, T.revenue)} max={60} label="Gross margin" color={C.blue} />
                 <Gauge value={pct(T.net, T.revenue)} max={30} label="Net margin" color={C.emerald} />
               </div>
-              <p className="text-xs font-semibold text-ink-500 uppercase tracking-wider mt-5 mb-2">Where each ₹100 of sales goes</p>
+              <p className="text-[13px] font-semibold text-ink-500 mt-5 mb-2">Where each ₹100 of sales goes</p>
               <SplitBar parts={[{ name: 'Goods sold', value: T.cogs, color: C.amber }, { name: 'Running costs', value: T.opex, color: C.rose }, { name: 'Profit', value: T.net, color: C.emerald }]} />
             </Card>
           </div>

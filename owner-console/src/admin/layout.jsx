@@ -57,7 +57,7 @@ export function Sidebar({ route, onNavigate, isCollapsed, setIsCollapsed, isMobi
         <div className="flex-1 space-y-6 overflow-y-auto py-3 pl-3">
           {GROUPS.map((g) => ({ ...g, items: g.items.filter((i) => allowed.includes(i.id)) })).filter((g) => g.items.length).map((g) => (
             <div key={g.label}>
-              {!isCollapsed && <p className="mb-2 px-4 text-[11px] font-semibold uppercase tracking-wider text-ink-500">{g.label}</p>}
+              {!isCollapsed && <p className="mb-2 px-4 text-[13px] font-semibold text-ink-500">{g.label}</p>}
               <nav className="space-y-1">
                 {g.items.map(({ id, label, icon: Icon }) => {
                   const on = route === id;
