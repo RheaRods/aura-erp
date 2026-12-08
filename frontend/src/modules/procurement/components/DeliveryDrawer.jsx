@@ -55,13 +55,13 @@ export default function DeliveryDrawer({ poId, onClose, onChanged, goTo }) {
               </div>
             )}
             <div className="mt-3">
-              <DetailList items={[['Expected', date(po.expected_delivery)], ['Product', po.request?.product_name], ['Total', inr(po.total_amount)], po.cancellation_reason && ['Why cancelled', po.cancellation_reason]]} />
+              <DetailList items={[['Expected', date(po.expected_delivery)], [po.lines.length > 1 ? 'Items' : 'Product', po.lines.length > 1 ? po.lines.map(l => `${num(l.quantity)} ${l.item_description}`).join(', ') : po.request?.product_name], ['Total', inr(po.total_amount)], po.cancellation_reason && ['Why cancelled', po.cancellation_reason]]} />
             </div>
             <DeliveryActions key={po.status} po={po} onDone={refresh} />
           </Section>
 
           {cancelled && <CancelResult result={cancelled} po={po} goTo={goTo} />}
-          <StillNeeded po={po} goTo={goTo} />
+          <StillNeeded po={po} goTo={goTo} promises={detail.data.supplier_promises} />
 
           {po.request?.request_type === 'new_item' && (po.goods_receipts || []).length > 0 && <NewItemSection po={po} onDone={refresh} />}
 
@@ -106,7 +106,7 @@ export default function DeliveryDrawer({ poId, onClose, onChanged, goTo }) {
 }
 
 /** The order is finished, but some goods were missing or damaged: one click starts a request for them. */
-function StillNeeded({ po, goTo }) {
+function StillNeeded({ po, goTo, promises }) {
   const finished = po.status === 'closed' || (RECEIVABLE.includes(po.status) && receiptProgress(po) === 'full');
   if (!finished) return null;
   const short = po.lines
@@ -124,25 +124,65 @@ function StillNeeded({ po, goTo }) {
           const bad = Math.round((need - missing) * 10000) / 10000;
           const why = [missing > 0 && `${num(missing)} did not come`, bad > 0 && `${num(bad)} not accepted`].filter(Boolean).join(', ');
           const canOrder = line.product_id && (!line.product?.status || line.product.status === 'active');
+          // What the supplier already promised to bring for free, from the Accounts case on this line.
+          const p = promises?.[line.id];
+          const free = Math.min(need, Number(p?.promised || 0));
+          const toOrder = Math.round((need - free) * 10000) / 10000;
+          const by = p?.dates?.length ? ` by ${p.dates.map(date).join(', ')}` : '';
+          const asking = p?.asking?.length > 0;
+          const who = po.supplier?.name || 'The supplier';
+          const unit = line.product?.unit_of_measure || '';
           return (
-            <li key={line.id} className="flex flex-wrap items-center justify-between gap-3">
-              <div className="min-w-0">
-                <p className="font-bold text-ink-900">{num(need)} {line.product?.unit_of_measure || ''} {line.item_description}</p>
-                <p className="text-sm text-ink-500">{why}</p>
-              </div>
-              <Button
-                variant="primary"
-                disabled={!canOrder}
-                onClick={() => goTo('requests', { orderAgain: { product_id: line.product_id, product_name: line.item_description, quantity: need, po_number: po.po_number, reason: `From ${po.po_number}: ${why}` } })}
-              >
-                Order {num(need)} again
-              </Button>
-              {!canOrder && <p className="basis-full text-sm text-ink-500">You can order it again once it is active in the item master.</p>}
+            <li key={line.id} className="rounded-2xl bg-ink-50 p-4">
+              <p className="font-bold text-ink-900">{num(need)} {unit} {line.item_description}</p>
+              <p className="text-sm text-ink-500">{why}</p>
+
+              {/* where the missing goods stand, one line each */}
+              <ul className="mt-3 space-y-1.5 text-sm">
+                {free > 0 && (
+                  <li className="flex gap-2 text-ink-700">
+                    <span className="mt-1.5 h-2 w-2 shrink-0 rounded-full bg-emerald-500" />
+                    <span><b>{num(free)}</b> coming free from {who}{by}. Case {p.cases.join(', ')} in Accounts tracks them.</span>
+                  </li>
+                )}
+                {asking && (
+                  <li className="flex gap-2 text-ink-700">
+                    <span className="mt-1.5 h-2 w-2 shrink-0 rounded-full bg-amber-500" />
+                    <span>Accounts has asked {who} to replace them (case {p.asking.join(', ')}). No answer yet.</span>
+                  </li>
+                )}
+                {toOrder > 0 && (
+                  <li className="flex gap-2 text-ink-700">
+                    <span className="mt-1.5 h-2 w-2 shrink-0 rounded-full bg-iris-500" />
+                    <span><b>{num(toOrder)}</b> still to order{free > 0 ? ', after the free ones' : ''}.</span>
+                  </li>
+                )}
+              </ul>
+
+              {toOrder > 0 ? (
+                <div className="mt-3">
+                  <Button
+                    variant={asking ? undefined : 'primary'}
+                    disabled={!canOrder}
+                    onClick={() => goTo('requests', { orderAgain: { product_id: line.product_id, product_name: line.item_description, quantity: toOrder, po_number: po.po_number, reason: `From ${po.po_number}: ${why}` } })}
+                  >
+                    Order {num(toOrder)} again
+                  </Button>
+                  <p className="mt-1.5 text-sm text-ink-500">
+                    {!canOrder
+                      ? 'You can order it again once it is active in the item master.'
+                      : asking
+                        ? `Better to wait for their answer: if ${who} replaces them for free, you don't need a new order. This button starts a new request for ${num(toOrder)}, which you pay for.`
+                        : `Starts a new request for ${num(toOrder)}, filled in for you. You pick the supplier in Vendor Ranking, and it is a new order you pay for.`}
+                  </p>
+                </div>
+              ) : (
+                <p className="mt-3 text-sm text-ink-500">Nothing to order: {who} is replacing all of them, so ordering again would make you pay twice.</p>
+              )}
             </li>
           );
         })}
       </ul>
-      {RECEIVABLE.includes(po.status) && <p className="mt-3 text-sm text-ink-500">Is the supplier sending new ones for free? Then don't order again. Record them below when they arrive.</p>}
     </Section>
   );
 }

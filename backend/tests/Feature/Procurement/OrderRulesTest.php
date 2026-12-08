@@ -73,14 +73,16 @@ class OrderRulesTest extends TestCase
             'user_profiles' => ['full_name', 'role'],
             'approval_thresholds' => ['role', 'max_amount:decimal', 'is_active:boolean'],
             'audit_log' => ['user_id', 'action', 'entity_type', 'entity_id', 'old_values', 'new_values'],
-            'procurement_requests' => ['request_number', 'title', 'requested_by', 'status', 'total_estimate:decimal', 'required_date', 'product_name', 'quantity:decimal', 'priority', 'product_id:integer', 'supplier_id:integer'],
+            'procurement_requests' => ['request_number', 'title', 'requested_by', 'status', 'total_estimate:decimal', 'required_date', 'product_name', 'quantity:decimal', 'priority', 'product_id:integer', 'supplier_id:integer', 'request_type'],
             'procurement_shortlists' => ['request_id', 'supplier_id:integer', 'rank:integer', 'scores', 'source', 'status', 'created_by', 'approved_by', 'approved_at', 'decision_comment'],
             'purchase_orders' => ['po_number', 'procurement_request_id', 'vendor_id', 'supplier_id:integer', 'status', 'total_amount:decimal', 'order_date', 'expected_delivery', 'created_by', 'approved_by', 'approved_at', 'vendor_confirmed_at', 'vendor_confirmation_status', 'cancellation_reason', 'created_via'],
-            'po_lines' => ['po_id', 'line_number:integer', 'item_description', 'product_id:integer', 'quantity:decimal', 'unit_price:decimal', 'received_quantity:decimal'],
+            'po_lines' => ['po_id', 'line_number:integer', 'item_description', 'product_id:integer', 'quantity:decimal', 'unit_price:decimal', 'received_quantity:decimal', 'procurement_request_id'],
             'po_dispatch_attempts' => ['po_id', 'supplier_id:integer', 'rank:integer', 'sent_at', 'deadline_at', 'reminder_sent_at', 'outcome'],
             'vendor_responses' => ['po_id', 'supplier_id:integer', 'channel', 'raw_text', 'intent', 'counter_price:decimal', 'counter_qty:decimal', 'confidence:decimal', 'handled_by', 'handled_at', 'received_at'],
             'goods_receipts' => ['po_id', 'po_line_id', 'quantity_received:decimal', 'quantity_accepted:decimal', 'damaged_qty:decimal', 'is_over_receipt:boolean', 'received_by', 'received_date', 'notes', 'condition', 'wrong_brand:boolean', 'rating:integer', 'review_comments'],
             'invoices' => ['invoice_id:integer', 'purchase_order_id', 'invoice_number', 'invoice_date', 'due_date', 'grand_total:decimal', 'total_amount:decimal', 'match_status', 'match_note', 'payment_status', 'matched_at', 'sent_for_approval_at', 'approved_at', 'approved_by'],
+            'delivery_cases' => ['case_id:integer', 'case_number', 'status', 'po_id', 'po_line_id'],
+            'delivery_case_commitments' => ['commitment_id:integer', 'case_id:integer', 'kind', 'status', 'quantity_promised:decimal', 'quantity_fulfilled:decimal', 'promised_date'],
             'invoice_line_items' => ['line_id:integer', 'invoice_id:integer', 'line_number:integer', 'item_name', 'quantity:decimal', 'unit_cost:decimal', 'po_line_id', 'po_quantity:decimal', 'received_quantity:decimal', 'po_rate:decimal', 'match_status', 'match_note', 'needs_review:boolean', 'product_id:integer'],
         ];
         foreach ($tables as $name => $columns) {
@@ -439,6 +441,135 @@ class OrderRulesTest extends TestCase
 
         $this->assertEquals((float) $line->quantity, (float) DB::table('invoice_line_items')->where('line_id', 1)->value('received_quantity'));
         $this->assertSame('matched', DB::table('invoices')->where('invoice_id', 7)->value('match_status'));
+    }
+
+    public function test_the_order_shows_what_the_supplier_promised_to_send_for_free(): void
+    {
+        $po = $this->confirmedOrder();
+        $line = $po->lines()->first();
+        DB::table('delivery_cases')->insert([
+            ['case_id' => 1, 'case_number' => 'DC-1', 'status' => 'in_progress', 'po_id' => $po->id, 'po_line_id' => $line->id],
+            ['case_id' => 2, 'case_number' => 'DC-2', 'status' => 'awaiting_supplier', 'po_id' => $po->id, 'po_line_id' => $line->id],
+            ['case_id' => 3, 'case_number' => 'DC-3', 'status' => 'closed', 'po_id' => $po->id, 'po_line_id' => $line->id],
+        ]);
+        DB::table('delivery_case_commitments')->insert([
+            ['commitment_id' => 1, 'case_id' => 1, 'kind' => 'replacement', 'status' => 'accepted', 'quantity_promised' => 5, 'quantity_fulfilled' => 2, 'promised_date' => '2026-12-15'],
+            ['commitment_id' => 2, 'case_id' => 1, 'kind' => 'collection', 'status' => 'accepted', 'quantity_promised' => 5, 'quantity_fulfilled' => 0, 'promised_date' => null],
+            ['commitment_id' => 3, 'case_id' => 1, 'kind' => 'replacement', 'status' => 'cancelled', 'quantity_promised' => 9, 'quantity_fulfilled' => 0, 'promised_date' => null],
+        ]);
+
+        // 5 promised, 2 already came: 3 still on the way. Collections, cancelled promises and closed cases don't count.
+        $this->assertEquals(
+            [$line->id => ['promised' => 3.0, 'dates' => ['2026-12-15'], 'cases' => ['DC-1'], 'asking' => ['DC-2']]],
+            app(\App\Modules\Procurement\Services\SupplierPromises::class)->forOrder($po),
+        );
+    }
+
+    // ------------------------------------------------------- one order, many items
+
+    /**
+     * A request for 10 units with its approved top 3: supplier id => unit price, in rank order.
+     *
+     * @param  array<int, float>  $ranks
+     */
+    private function approvedRequest(string $item, array $ranks): ProcurementRequest
+    {
+        $request = ProcurementRequest::create([
+            'request_number' => 'PR-'.$item, 'title' => $item, 'product_name' => $item, 'requested_by' => self::BUYER, 'status' => 'approved',
+            'quantity' => 10, 'total_estimate' => reset($ranks) * 10, 'priority' => 'medium', 'required_date' => '2026-12-20', 'supplier_id' => array_key_first($ranks),
+        ]);
+        $rank = 0;
+        foreach ($ranks as $supplier => $price) {
+            ProcurementShortlist::create(['request_id' => $request->id, 'supplier_id' => $supplier, 'rank' => ++$rank, 'status' => 'approved',
+                'source' => 'manual', 'scores' => ['unit_price' => $price], 'approved_by' => self::MANAGER, 'approved_at' => now()]);
+        }
+
+        return $request;
+    }
+
+    private function orderRank1(ProcurementRequest $request, ?string $approvedBy = self::MANAGER): PurchaseOrder
+    {
+        $top = ProcurementShortlist::query()->where('request_id', $request->id)->where('rank', 1)->firstOrFail();
+
+        return $this->orders()->createDraftForRank($request, $top, $approvedBy, now(), autoApproved: false);
+    }
+
+    public function test_items_for_the_same_supplier_join_one_unsent_order(): void
+    {
+        $butter = $this->approvedRequest('Butter', [1 => 100, 2 => 105]);
+        $salt = $this->approvedRequest('Salt', [1 => 20, 3 => 21]);
+
+        $first = $this->orderRank1($butter);
+        $second = $this->orderRank1($salt);
+
+        $this->assertSame($first->id, $second->id);
+        $lines = $first->fresh()->lines;
+        $this->assertSame([[1, 'Butter', $butter->id], [2, 'Salt', $salt->id]], $lines->map(fn ($l) => [$l->line_number, $l->item_description, $l->procurement_request_id])->all());
+        $this->assertEquals(1200, (float) $first->fresh()->total_amount);
+        $this->assertSame('draft', $first->fresh()->status); // both approved, and 1200 is within what was approved for the two
+
+        // Once it is sent, the next item starts a new order.
+        $this->orders()->markSent($first->fresh());
+        $oil = $this->approvedRequest('Oil', [1 => 50]);
+        $this->assertNotSame($first->id, $this->orderRank1($oil)->id);
+    }
+
+    public function test_an_item_not_approved_yet_sends_the_whole_order_back_for_approval(): void
+    {
+        $po = $this->orderRank1($this->approvedRequest('Butter', [1 => 100]));
+        $this->orderRank1($this->approvedRequest('Salt', [1 => 20]), approvedBy: null);
+
+        $this->assertSame(['pending_approval', null], [$po->fresh()->status, $po->fresh()->approved_by]);
+    }
+
+    public function test_when_the_supplier_declines_each_item_goes_to_its_own_next_supplier(): void
+    {
+        $butter = $this->approvedRequest('Butter', [1 => 100, 2 => 105]);
+        $salt = $this->approvedRequest('Salt', [1 => 20, 3 => 21]);
+        $po = $this->orderRank1($butter);
+        $this->orderRank1($salt);
+        $this->orders()->markSent($po->fresh());
+
+        $this->timeOut($po->fresh());
+
+        $this->assertSame('declined', $po->fresh()->status);
+        $next = PurchaseOrder::query()->where('status', '!=', 'declined')->with('lines')->get()->keyBy('supplier_id');
+        $this->assertSame([2, 3], $next->keys()->sort()->values()->all());
+        $this->assertSame($butter->id, $next[2]->lines->sole()->procurement_request_id);
+        $this->assertSame($salt->id, $next[3]->lines->sole()->procurement_request_id);
+    }
+
+    public function test_an_item_that_never_came_goes_to_the_next_supplier_and_the_rest_is_done(): void
+    {
+        $butter = $this->approvedRequest('Butter', [1 => 100, 2 => 105]);
+        $salt = $this->approvedRequest('Salt', [1 => 20, 3 => 21]);
+        $po = $this->orderRank1($butter);
+        $this->orderRank1($salt);
+        $this->orders()->markSent($po->fresh());
+        $po->fresh()->update(['status' => 'confirmed']);
+        PoDispatchAttempt::query()->where('po_id', $po->id)->update(['outcome' => 'confirmed']);
+        $butterLine = $po->lines()->where('line_number', 1)->firstOrFail();
+
+        $this->postJson("/api/procurement/purchase-orders/{$po->id}/receipts", ['po_line_id' => $butterLine->id, 'quantity_received' => 10, 'condition' => 'good'])->assertCreated();
+        $this->assertSame('fulfilled', $butter->fresh()->status); // its own goods came, though salt is still due
+        $this->assertSame('out_for_delivery', $po->fresh()->status);
+
+        $this->cancelRest($po->fresh())->assertOk()->assertJsonPath('purchase_order.status', 'closed');
+
+        $this->assertSame(['fulfilled', 'approved'], [$butter->fresh()->status, $salt->fresh()->status]);
+        $retry = PurchaseOrder::query()->where('supplier_id', 3)->with('lines')->sole();
+        $this->assertSame($salt->id, $retry->lines->sole()->procurement_request_id);
+    }
+
+    public function test_a_new_price_is_not_recorded_for_an_order_with_several_items(): void
+    {
+        $po = $this->orderRank1($this->approvedRequest('Butter', [1 => 100]));
+        $this->orderRank1($this->approvedRequest('Salt', [1 => 20]));
+        $this->orders()->markSent($po->fresh());
+
+        $this->expectException(ProcurementException::class);
+        $this->expectExceptionMessage('has 2 items');
+        $this->orders()->recordResponse($po->fresh(), ['intent' => 'counter', 'counter_price' => 90]);
     }
 
     public function test_cancelling_the_rest_closes_a_partly_received_order(): void

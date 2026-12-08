@@ -6,7 +6,7 @@ import { StatusBadge } from '../../components/ui';
 import { Area, Bars, Board, FilterPills, Journey, PageHead, PanelButton, PanelFoot, PanelHead, Ring, Split, StatCard, StatRow, Tiles } from '../../components/board';
 import DeliveryDrawer from '../../components/DeliveryDrawer';
 import { InvoiceBadge } from '../../components/InvoiceSection';
-import { daysUntil, dueText, inr, inrWhole, num, receiptProgress, shortDate } from '../../utils/format';
+import { daysUntil, dueText, inr, inrWhole, itemsOf, num, receiptProgress, shortDate } from '../../utils/format';
 
 const STATUSES = ['', 'confirmed', 'dispatched', 'out_for_delivery', 'delivered', 'closed'];
 const DONE = ['delivered', 'closed'];
@@ -53,7 +53,7 @@ export default function DeliveriesReceiptsTab({ goTo, focusId }) {
             ]}
           />
         </StatCard>
-        <StatCard label="Next to arrive" icon={CalendarClock} tone="amber" value={next ? shortDate(next.expected_delivery) : '–'} note={next ? `${next.request?.product_name || next.po_number}, ${dueText(next.expected_delivery)}` : 'Nothing planned'}>
+        <StatCard label="Next to arrive" icon={CalendarClock} tone="amber" value={next ? shortDate(next.expected_delivery) : '–'} note={next ? `${itemsOf(next)}, ${dueText(next.expected_delivery)}` : 'Nothing planned'}>
           <Bars items={week} />
         </StatCard>
         <StatCard label="Fully received" icon={PackageCheck} tone="green" value={ready ? full : '–'} unit={`of ${allRows.length}`} note={scope}>
@@ -76,7 +76,7 @@ export default function DeliveriesReceiptsTab({ goTo, focusId }) {
         emptyTitle="Nothing on its way"
         emptyText="POs appear here once the supplier confirms them."
         row={r => ({
-          name: r.request?.product_name || r.po_number,
+          name: itemsOf(r),
           sub: `${r.supplier?.name || 'No supplier'} · ${r.po_number}`,
           value: shortDate(r.expected_delivery),
           badge: r.status !== 'closed' && receiptProgress(r) === 'partial' ? <StatusBadge dark tone="amber" label="partly received" /> : <StatusBadge dark status={r.status} />,
@@ -91,7 +91,7 @@ export default function DeliveriesReceiptsTab({ goTo, focusId }) {
               <PanelHead
                 over={<span className="font-semibold">{r.po_number}</span>}
                 badges={<><StatusBadge dark status={r.status} /><InvoiceBadge status={r.invoice_status} /></>}
-                title={r.request?.product_name || r.po_number}
+                title={itemsOf(r)}
                 name={r.supplier?.name || 'No supplier'}
                 side={r.supplier?.city}
               />

@@ -6,7 +6,7 @@ import { StatusBadge } from '../../components/ui';
 import { Area, Avatar, Board, FilterPills, Journey, PageHead, PanelButton, PanelFoot, PanelHead, Split, StatCard, StatRow, Tiles } from '../../components/board';
 import PurchaseOrderDrawer from '../../components/PurchaseOrderDrawer';
 import Countdown from '../../components/Countdown';
-import { inr, inrWhole, num, shortDate } from '../../utils/format';
+import { inr, inrWhole, itemsOf, num, shortDate } from '../../utils/format';
 
 const STATUSES = ['', 'draft', 'pending_approval', 'approved', 'sent', 'confirmed', 'declined', 'cancelled'];
 const DEAD = ['declined', 'cancelled'];
@@ -90,7 +90,7 @@ export default function PurchaseOrdersTab({ goTo, focusId }) {
           const open = waitingFor(r);
           return {
             name: r.supplier?.name || 'No supplier',
-            sub: <>{r.po_number}{open ? <> · <Countdown deadline={open.deadline_at} compact inherit /></> : ` · ${r.request?.product_name || ''}`}</>,
+            sub: <>{r.po_number}{open ? <> · <Countdown deadline={open.deadline_at} compact inherit /></> : ` · ${itemsOf(r)}`}</>,
             value: inr(r.total_amount),
             badge: r.pending_decisions_count > 0 ? <StatusBadge dark tone="amber" label="counter-offer" />
               : r.pending_checks_count > 0 ? <StatusBadge dark tone="amber" label="check reply" /> : <StatusBadge dark status={r.status} />,
@@ -110,7 +110,7 @@ export default function PurchaseOrdersTab({ goTo, focusId }) {
               />
               <Tiles
                 items={[
-                  ['Product', r.request?.product_name || '—'],
+                  [(r.lines || []).length > 1 ? 'Items' : 'Product', itemsOf(r) || '—'],
                   ['Quantity', num(qtyOf(r))],
                   ['Expected', shortDate(r.expected_delivery)],
                   ['Request', r.request?.request_number || '—'],

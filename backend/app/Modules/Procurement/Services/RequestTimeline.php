@@ -3,6 +3,8 @@
 namespace App\Modules\Procurement\Services;
 
 use App\Modules\Procurement\Models\ProcurementRequest;
+use App\Modules\Procurement\Models\PurchaseOrder;
+use App\Modules\Procurement\Support\OrderRequests;
 use Illuminate\Support\Facades\DB;
 
 /**
@@ -24,6 +26,7 @@ class RequestTimeline
         'SHORTLIST_APPROVED' => 'Top 3 approved',
         'SHORTLIST_REJECTED' => 'Top 3 rejected',
         'PO_DRAFT_CREATED' => 'Purchase order drafted',
+        'PO_LINE_ADDED' => 'Added to an order for the same supplier',
         'PO_FALLBACK_CREATED' => 'Next supplier: purchase order drafted',
         'PO_UPDATED' => 'Purchase order edited',
         'PO_APPROVED' => 'Purchase order approved',
@@ -53,11 +56,11 @@ class RequestTimeline
     ];
 
     /** Done by a rule in code, not decided by the person whose action set it off. */
-    private const BY_CODE = ['CODE_SCORED', 'PO_DRAFT_CREATED', 'PO_FALLBACK_CREATED', 'FALLBACK_AUTO_APPROVED', 'FALLBACK_NEEDS_APPROVAL', 'REDISCOVERY_REQUIRED', 'REQUEST_FULFILLED', 'AI_UNAVAILABLE'];
+    private const BY_CODE = ['CODE_SCORED', 'PO_DRAFT_CREATED', 'PO_LINE_ADDED', 'PO_FALLBACK_CREATED', 'FALLBACK_AUTO_APPROVED', 'FALLBACK_NEEDS_APPROVAL', 'REDISCOVERY_REQUIRED', 'REQUEST_FULFILLED', 'AI_UNAVAILABLE'];
 
     public function for(ProcurementRequest $request): array
     {
-        $poIds = DB::table('purchase_orders')->where('procurement_request_id', $request->id)->pluck('id');
+        $poIds = OrderRequests::whereCarries(PurchaseOrder::query(), $request->id)->pluck('purchase_orders.id');
         $receiptIds = $poIds->isEmpty() ? collect() : DB::table('goods_receipts')->whereIn('po_id', $poIds)->pluck('id');
 
         return DB::table('audit_log as a')
