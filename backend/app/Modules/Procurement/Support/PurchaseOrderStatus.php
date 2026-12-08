@@ -23,10 +23,12 @@ final class PurchaseOrderStatus
     public const OUT_FOR_DELIVERY = 'out_for_delivery';
     public const DELIVERED = 'delivered';
     public const CANCELLED = 'cancelled';
+    /** Part of it arrived, the rest was cancelled. */
+    public const CLOSED = 'closed';
 
     public const ALL = [
         self::DRAFT, self::PENDING_APPROVAL, self::APPROVED, self::SENT, self::CONFIRMED,
-        self::DECLINED, self::DISPATCHED, self::OUT_FOR_DELIVERY, self::DELIVERED, self::CANCELLED,
+        self::DECLINED, self::DISPATCHED, self::OUT_FOR_DELIVERY, self::DELIVERED, self::CANCELLED, self::CLOSED,
     ];
 
     /** Exactly what the live purchase_orders_status_check allows today. */
@@ -41,12 +43,14 @@ final class PurchaseOrderStatus
         self::APPROVED => [self::SENT, self::CANCELLED],
         self::SENT => [self::CONFIRMED, self::DECLINED, self::CANCELLED],
         // confirmed -> sent: a hand-typed "yes" turned out to be wrong.
-        self::CONFIRMED => [self::SENT, self::DISPATCHED, self::OUT_FOR_DELIVERY, self::DELIVERED, self::CANCELLED],
-        self::DISPATCHED => [self::OUT_FOR_DELIVERY, self::DELIVERED],
-        self::OUT_FOR_DELIVERY => [self::DELIVERED],
+        self::CONFIRMED => [self::SENT, self::DISPATCHED, self::OUT_FOR_DELIVERY, self::DELIVERED, self::CANCELLED, self::CLOSED],
+        self::DISPATCHED => [self::OUT_FOR_DELIVERY, self::DELIVERED, self::CANCELLED, self::CLOSED],
+        self::OUT_FOR_DELIVERY => [self::DELIVERED, self::CANCELLED, self::CLOSED],
         self::DECLINED => [],
-        self::DELIVERED => [],
+        // Marked delivered by hand, but not everything was there.
+        self::DELIVERED => [self::CANCELLED, self::CLOSED],
         self::CANCELLED => [],
+        self::CLOSED => [],
     ];
 
     /** Statuses the live database accepts right now. */

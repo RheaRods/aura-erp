@@ -4,6 +4,8 @@ namespace App\Modules\Procurement\Services;
 
 use App\Modules\Procurement\Models\ItemMaster;
 use App\Modules\Procurement\Models\ProcurementRequest;
+use App\Modules\Procurement\Models\PurchaseOrder;
+use App\Modules\Procurement\Support\OrderRequests;
 use App\Modules\Procurement\Support\ActingUser;
 use App\Modules\Procurement\Support\ApprovalRules;
 use App\Modules\Procurement\Support\NumberGenerator;
@@ -14,6 +16,9 @@ use Illuminate\Support\Facades\DB;
 /** Procurement requests: the reorder signal (flow step 1), created by hand in P2. */
 class RequestService
 {
+    /** Attempt outcomes after which a supplier isn't tried again (cancelled = said yes, never delivered). */
+    private const FAILED = ['declined', 'timeout', 'cancelled'];
+
     public function __construct(
         private readonly ActingUser $actingUser,
         private readonly ApprovalRules $rules,
@@ -44,16 +49,14 @@ class RequestService
             'product:product_id,sku,product_name,category,unit_of_measure,selling_price,reorder_level,status',
             'supplier:supplier_id,name,city',
             'shortlist.supplier:supplier_id,name,city,rating',
-            'purchaseOrders' => fn ($q) => $q->orderBy('created_at'),
-            'purchaseOrders.supplier:supplier_id,name',
-            'purchaseOrders.lines',
-            'purchaseOrders.dispatchAttempts',
-            'purchaseOrders.vendorResponses',
         ]);
+        // Its orders, including ones it joined as an extra item.
+        $request->setRelation('purchaseOrders', OrderRequests::whereCarries(PurchaseOrder::query(), $request->id)
+            ->with(['supplier:supplier_id,name', 'lines', 'dispatchAttempts', 'vendorResponses'])->orderBy('created_at')->get());
 
         // Same rule as excludedSupplierIds(), from the rows loaded above.
         $excluded = $request->purchaseOrders->flatMap->dispatchAttempts
-            ->whereIn('outcome', ['declined', 'timeout'])
+            ->whereIn('outcome', self::FAILED)
             ->map(fn ($a) => (int) $a->supplier_id)->unique()->values()->all();
         $names = DB::table('user_profiles')
             ->whereIn('id', array_filter([$request->requested_by, $request->approved_by]))
@@ -148,13 +151,12 @@ class RequestService
         ];
     }
 
-    /** Suppliers that declined or timed out for this request: excluded from the next top 3. */
+    /** Suppliers that declined, timed out or never delivered for this request: excluded from the next top 3. */
     public function excludedSupplierIds(ProcurementRequest $request): array
     {
         return DB::table('po_dispatch_attempts as a')
-            ->join('purchase_orders as po', 'po.id', '=', 'a.po_id')
-            ->where('po.procurement_request_id', $request->id)
-            ->whereIn('a.outcome', ['declined', 'timeout'])
+            ->whereIn('a.po_id', OrderRequests::whereCarries(PurchaseOrder::query(), $request->id)->select('purchase_orders.id'))
+            ->whereIn('a.outcome', self::FAILED)
             ->distinct()
             ->pluck('a.supplier_id')
             ->map(fn ($id) => (int) $id)

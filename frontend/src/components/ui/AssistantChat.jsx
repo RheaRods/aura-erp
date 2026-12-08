@@ -111,8 +111,16 @@ export function AssistantChat({ name }) {
         <Bot className="w-11 h-11" />
       </button>
 
+      {/* The page behind goes dark. Clicking it closes the chat. */}
+      <div
+        onClick={close}
+        aria-hidden="true"
+        className={`fixed inset-0 !m-0 z-40 bg-ink-900/50 backdrop-blur-[2px] transition-opacity duration-300 motion-reduce:transition-none ${open ? 'opacity-100' : 'opacity-0 pointer-events-none'}`}
+      />
+
       <aside
         role="dialog"
+        aria-modal="true"
         aria-label="Chat with Aura"
         className={`fixed inset-y-0 right-0 z-40 flex flex-col w-full sm:w-[25rem] bg-white text-[15px] text-ink-900 sm:rounded-l-[32px] overflow-hidden duration-300 ease-out motion-reduce:transition-none ${
           // Visible at once when it opens (a hidden box can't take the cursor), hidden only after it has slid away.

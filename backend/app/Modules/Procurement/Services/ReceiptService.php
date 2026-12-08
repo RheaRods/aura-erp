@@ -2,8 +2,8 @@
 
 namespace App\Modules\Procurement\Services;
 
+use App\Modules\Procurement\Support\OrderRequests;
 use App\Modules\Procurement\Models\GoodsReceipt;
-use App\Modules\Procurement\Models\ProcurementRequest;
 use App\Modules\Procurement\Models\PurchaseOrder;
 use App\Modules\Procurement\Support\ActingUser;
 use App\Modules\Procurement\Support\ApprovalRules;
@@ -21,6 +21,7 @@ class ReceiptService
         private readonly ApprovalRules $rules,
         private readonly AuditLogger $audit,
         private readonly SupplierHistoryRecorder $history,
+        private readonly PurchaseOrderService $orders,
     ) {}
 
     public function record(PurchaseOrder $po, array $data): array
@@ -91,13 +92,11 @@ class ReceiptService
 
             $historyId = $this->history->recordReceipt($po, $line->fresh(), $receipt);
 
-            // Every line fully received -> the request is fulfilled.
-            if ($po->procurement_request_id && $fullyReceived) {
-                $request = ProcurementRequest::query()->lockForUpdate()->find($po->procurement_request_id);
-                if ($request && $request->status !== 'fulfilled') {
-                    $request->update(['status' => 'fulfilled']);
-                    $this->audit->log('REQUEST_FULFILLED', 'procurement_request', $request->id, ['status' => 'approved'], ['status' => 'fulfilled', 'po_number' => $po->po_number]);
-                }
+            // An item fully received -> its request is fulfilled, even while other items are still coming.
+            if ($fullyReceived) {
+                $this->orders->fulfilRequest($po);
+            } elseif ((float) $line->fresh()->received_quantity >= (float) $line->quantity && ($requestId = OrderRequests::ofLine($line, $po))) {
+                $this->orders->fulfilRequestId($requestId, $po->po_number);
             }
 
             return ['receipt' => $receipt, 'purchase_order' => $po->fresh(['lines', 'goodsReceipts']), 'history_id' => $historyId];

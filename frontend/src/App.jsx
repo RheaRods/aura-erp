@@ -27,6 +27,13 @@ export function App() {
   const [isMobileOpen, setIsMobileOpen] = useState(false);
   const [toast, setToast] = useState(null);
 
+  // Another page can ask to open a page, e.g. Procurement's "Scan the bill" opens Accounts (lib/billScan.js).
+  useEffect(() => {
+    const open = (e) => setCurrentRoute(e.detail);
+    window.addEventListener('aura:open-page', open);
+    return () => window.removeEventListener('aura:open-page', open);
+  }, []);
+
   // Core State
   const [inventory, setInventory] = useState(initialInventory);
   const [purchaseOrders, setPurchaseOrders] = useState(initialPurchaseOrders);

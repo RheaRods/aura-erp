@@ -25,6 +25,10 @@ Supermarket ERP built by a student team. React (`frontend/`) → Laravel (`backe
 - Never commit, print or share `.env` files, `*.local` files, passwords or API keys.
 - Don't switch on real supplier emails. Test emails go to the test inbox.
 
+## Look
+- Every page must look like the Dashboard and Procurement. Before any UI work, read `DESIGN.md` and start from `docs/design/ExamplePage.jsx`.
+- Use the shared parts and colours listed there. Don't add another font, colour set or UI library.
+
 ## Adding a module
 - Follow the Procurement layout: own folder `backend/app/Modules/<Name>`, `frontend/src/modules/<name>` and `agents/<name>`. The agents folder never talks to the database; Laravel does.
 - Shared files (`App.jsx`, `Sidebar.jsx`, `agents/main.py`, `vercel.json`): change as little as possible, and say so in the pull request.

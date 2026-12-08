@@ -8,6 +8,7 @@ import { inr, num, date, dueText } from '../../utils/format';
 import CandidateEvidence, { FlagChips, ScoreRing, ConfidenceBar } from '../../components/CandidateEvidence';
 import AddSupplierDrawer from '../../components/AddSupplierDrawer';
 import NoSellerYet from '../../components/NoSellerYet';
+import PriceCompare from '../../components/PriceCompare';
 import { AiAnalysis, AiFlag, AiRecommendation } from '../../components/AiPanels';
 
 /**
@@ -157,6 +158,12 @@ function RankingWorkspace({ request, onDone }) {
     setPicks(p => [...p, { supplier_id: supplier.supplier_id, notes: '', unit_price: price }]);
     setAdding(null);
   };
+  // From the prices they sent: add them, or put the new price on the one already picked.
+  const pickOffer = (supplier, price) => {
+    const at = picks.findIndex(p => p.supplier_id === supplier.supplier_id);
+    if (at >= 0) setPick(at, 'unit_price', price);
+    else addByHand(supplier, price);
+  };
   const remove = i => setPicks(p => p.filter((_, j) => j !== i));
   const move = (i, d) => setPicks(p => {
     const n = [...p];
@@ -197,9 +204,22 @@ function RankingWorkspace({ request, onDone }) {
       </div>
 
       {data.data?.excluded_supplier_ids?.length > 0 && (
-        <Notice>Suppliers that said no, or didn't answer in time, can't be picked again for this request.</Notice>
+        <Notice>Suppliers that said no, didn't answer in time or never delivered can't be picked again for this request.</Notice>
       )}
       {data.error && <ErrorNote>{data.error}</ErrorNote>}
+
+      <PriceCompare
+        request={request}
+        productName={request.product?.product_name || request.product_name}
+        unit={request.product?.unit_of_measure || request.unit_of_measure}
+        sellers={sellers}
+        suggestedIds={suggested.map(s => s.supplier_id)}
+        excludedIds={data.data?.excluded_supplier_ids ?? []}
+        picks={picks}
+        ready={Boolean(data.data)}
+        onPick={pickOffer}
+        onNewPrice={() => savedMatches && data.reload()} // not while a pick is unsaved: loading would reset it
+      />
 
       {suggested.length > 0 && (
         <AiRecommendation

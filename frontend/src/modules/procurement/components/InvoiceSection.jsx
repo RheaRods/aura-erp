@@ -1,5 +1,6 @@
 import React from 'react';
-import { Notice, Section, StatusBadge } from './ui';
+import { ScanLine } from 'lucide-react';
+import { Button, Notice, Section, StatusBadge } from './ui';
 import { date, inr, num } from '../utils/format';
 
 // Results come from the Accounts / Invoices module; procurement only shows them.
@@ -37,11 +38,14 @@ export function InvoiceBadge({ status }) {
 }
 
 /** Ordered ↔ received ↔ billed, per invoice of this PO. */
-export default function InvoiceSection({ invoices = [] }) {
+export default function InvoiceSection({ invoices = [], onScan }) {
+  const scan = onScan && <Button onClick={onScan}><ScanLine className="w-4 h-4" /> Scan the bill</Button>;
   return (
-    <Section title="Invoice">
+    <Section title="Invoice" action={scan}>
       {invoices.length === 0 ? (
-        <p className="text-sm text-ink-500">No invoice for this order yet. It shows here once Accounts links one.</p>
+        <p className="text-sm text-ink-500">
+          {onScan ? 'No bill for this order yet. Scan the supplier bill: Accounts checks it against this order and what you received.' : 'No invoice for this order yet. It shows here once Accounts links one.'}
+        </p>
       ) : (
         <div className="space-y-3">
           {invoices.map(i => (

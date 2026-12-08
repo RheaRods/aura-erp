@@ -3,6 +3,7 @@ import { ArrowUpRight } from 'lucide-react';
 import { AssistantChat } from '../components/ui/AssistantChat';
 import { ShelfArt } from '../components/ui/ShelfArt';
 import { Avatar, Split } from '../modules/procurement/components/board';
+import { useCurrentUser } from '../lib/auth/CurrentUserContext';
 
 // Example numbers, until the Sales and Inventory modules are connected.
 const WEEK = [
@@ -30,14 +31,22 @@ function greeting() {
   return hour < 12 ? 'Good morning' : hour < 17 ? 'Good afternoon' : 'Good evening';
 }
 
+/** "Test Manager" -> "Test". Falls back to a neutral word if the name is blank. */
+function firstNameOf(user) {
+  const full = (user?.name ?? '').trim();
+  return full ? full.split(/\s+/)[0] : 'there';
+}
+
 export function Dashboard({ purchaseOrders, onOpenProcurement }) {
+  const { user } = useCurrentUser();
+  const name = firstNameOf(user);
   const today = new Date().toLocaleDateString('en-IN', { weekday: 'long', day: 'numeric', month: 'long' });
 
   return (
     <div className="pb-20 text-ink-900">
       <div className="flex flex-wrap items-end justify-between gap-x-6 gap-y-2 mb-6">
         <div>
-          <h2 className="text-4xl md:text-5xl font-bold tracking-tight leading-none">{greeting()}, Rhea</h2>
+          <h2 className="text-4xl md:text-5xl font-bold tracking-tight leading-none">{greeting()}, {name}</h2>
           <p className="mt-3 text-ink-500">Here's what's happening across your retail operations today.</p>
         </div>
         <p className="font-semibold text-ink-700">{today}</p>
@@ -94,7 +103,7 @@ export function Dashboard({ purchaseOrders, onOpenProcurement }) {
         </section>
       </div>
 
-      <AssistantChat name="Rhea" />
+      <AssistantChat name={name} />
     </div>
   );
 }

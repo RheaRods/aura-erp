@@ -184,9 +184,9 @@ export function DetailList({ items }) {
   );
 }
 
-export function Section({ title, action, children }) {
+export function Section({ id, title, action, children }) {
   return (
-    <section className="mt-3 first:mt-0 rounded-3xl bg-white p-4 sm:p-5">
+    <section id={id} className="mt-3 first:mt-0 scroll-mt-4 rounded-3xl bg-white p-4 sm:p-5">
       <div className="flex items-center justify-between mb-3">
         <h3 className="text-base font-bold text-ink-900">{title}</h3>
         {action}
