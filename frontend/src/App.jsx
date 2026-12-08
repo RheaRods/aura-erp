@@ -10,7 +10,7 @@ import { Sales } from './pages/Sales';
 import { Accounts } from './pages/Accounts';
 import { Settings } from './pages/Settings';
 import { Users } from './pages/Users';
-import { DiscoveryPage, onNavigate } from './modules/vendor-discovery';
+import { DiscoveryPage } from './modules/vendor-discovery';
 
 import { 
   initialInventory, 
@@ -34,9 +34,6 @@ export function App() {
   const [salesOrders, setSalesOrders] = useState(initialSalesOrders);
   const [invoices, setInvoices] = useState(initialInvoices);
   const [usersList, setUsersList] = useState(initialUsers);
-  // Other screens ask for a page with navigateTo('...'): see modules/vendor-discovery/navigation.js
-  
-  useEffect(() => onNavigate(setCurrentRoute), []);
 
   useEffect(() => {
     localStorage.setItem('aura_sidebar_collapsed', isCollapsed);
