@@ -34,7 +34,18 @@ class ChatbotService
         $requestId = substr(str_replace('-', '', (string) Str::uuid()), 0, 8);
         $history = array_values($history);
 
-        $plan = $this->agents->plan(['message' => $message, 'history' => $history, 'tools' => $this->tools->describe()])['result'];
+        $budget = max(0, (int) config('chatbot.total_budget_seconds', 70));
+        $deadline = microtime(true) + $budget;
+        // A web server's own time limit (Windows counts waiting time) must not cut a valid turn short.
+        // Not under the CLI: there it would put a limit on the whole process, e.g. a test run.
+        if (PHP_SAPI !== 'cli' && function_exists('set_time_limit')) {
+            @set_time_limit($budget + 15);
+        }
+
+        $plan = $this->agents->plan(
+            ['message' => $message, 'history' => $history, 'tools' => $this->tools->describe()],
+            $this->secondsLeft($deadline),
+        )['result'];
 
         $used = [];
         if ($plan['tool'] === null) {
@@ -46,7 +57,7 @@ class ChatbotService
 
             $reply = $this->agents->compose([
                 'message' => $message, 'history' => $history, 'tool' => $plan['tool'], 'data' => $data,
-            ])['result']['reply'];
+            ], $this->secondsLeft($deadline))['result']['reply'];
         }
 
         // Metadata only: never the question text or the data.
@@ -61,6 +72,17 @@ class ChatbotService
         if (! $this->user->hasRole(...(array) config('chatbot.allowed_roles', []))) {
             throw new ChatbotException('The assistant is available to managers and admins.', 403, 'role_not_allowed');
         }
+    }
+
+    /** Whole seconds left in this turn. Refuses to start a model call that could not finish in time. */
+    private function secondsLeft(float $deadline): int
+    {
+        $left = (int) floor($deadline - microtime(true));
+        if ($left < (int) config('chatbot.min_call_seconds', 5)) {
+            throw ChatbotException::unavailable('This is taking longer than the allowed time. Please try again.');
+        }
+
+        return $left;
     }
 
     private function requireSmallEnough(array $data): void

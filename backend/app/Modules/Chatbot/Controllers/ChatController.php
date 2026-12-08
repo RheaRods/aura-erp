@@ -24,6 +24,8 @@ class ChatController extends Controller
             'role' => $user->isConfigured() ? $user->role() : null,
             'allowed' => $user->hasRole(...(array) config('chatbot.allowed_roles', [])),
             'tools' => $tools->names(),
+            // How long one message may take at most; the browser should wait this long plus a few seconds.
+            'timeout_seconds' => (int) config('chatbot.total_budget_seconds', 70),
         ]);
     }
 

@@ -79,8 +79,16 @@ class ToolRegistryTest extends TestCase
         }
     }
 
-    public function test_the_default_registry_is_empty_until_phase_2b(): void
+    public function test_the_default_registry_holds_exactly_the_configured_read_only_tools(): void
     {
-        $this->assertSame([], app(ToolRegistry::class)->names());
+        $registry = app(ToolRegistry::class);
+
+        $this->assertSame(['get_suppliers', 'get_purchase_orders'], $registry->names());
+        $this->assertSame(array_map(fn (string $class) => (new $class)->name(), config('chatbot.tools')), $registry->names());
+        foreach ($registry->describe() as $tool) {
+            $this->assertNotSame('', $tool['description']);
+            $this->assertSame('object', $tool['parameters']['type']);
+            $this->assertNotEmpty($tool['parameters']['properties']);
+        }
     }
 }

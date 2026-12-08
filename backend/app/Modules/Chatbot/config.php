@@ -27,10 +27,27 @@ return [
 
     /*
     | Read-only tools the assistant may use: class names implementing
-    | Contracts\ChatTool. Empty in Phase 2A; the data tools arrive in Phase 2B.
-    | The AI can only ever pick from this list, and Laravel validates its arguments.
+    | Contracts\ChatTool. The AI can only ever pick from this list, and Laravel
+    | validates its arguments against each tool's own rules before anything runs.
     */
-    'tools' => [],
+    'tools' => [
+        \App\Modules\Chatbot\Tools\GetSuppliers::class,
+        \App\Modules\Chatbot\Tools\GetPurchaseOrders::class,
+    ],
+
+    /*
+    | Time budget for ONE chat turn (two model calls plus the lookup).
+    |   per call  (agents.call_timeout_seconds)  >= agents LLM_TIMEOUT_SECONDS + 5,
+    |             so the agents service gives up first, with a clear error.
+    |   whole turn (total_budget_seconds)        >= 2 x per call + 10 (lookup, overhead).
+    | Defaults fit LLM_TIMEOUT_SECONDS=25 (agents/.env.example): 30 per call, 70 per turn.
+    | The Docker image uses LLM_TIMEOUT_SECONDS=55, which needs AGENTS_CALL_TIMEOUT=60
+    | and CHATBOT_TOTAL_BUDGET_SECONDS=130.
+    | A call is never started with less than min_call_seconds left, and never waits
+    | past the deadline. The browser should wait at least the budget plus 5 seconds.
+    */
+    'total_budget_seconds' => (int) env('CHATBOT_TOTAL_BUDGET_SECONDS', 70),
+    'min_call_seconds' => 5,
 
     // Same service and token as Procurement (agents/ .env AGENTS_API_TOKEN).
     'agents' => [

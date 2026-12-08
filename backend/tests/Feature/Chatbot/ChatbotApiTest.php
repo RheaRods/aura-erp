@@ -6,6 +6,7 @@ use App\Modules\Chatbot\Contracts\ChatTool;
 use App\Modules\Chatbot\Services\ToolRegistry;
 use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Facades\Log;
 use PHPUnit\Framework\Attributes\DataProvider;
 use Tests\TestCase;
 
@@ -85,7 +86,7 @@ class ChatbotApiTest extends TestCase
     {
         Http::fake(['*' => Http::response('', 500)]);
 
-        $this->getJson('/api/chatbot/status')->assertOk()->assertJson(['available' => false, 'tools' => []]);
+        $this->getJson('/api/chatbot/status')->assertOk()->assertJson(['available' => false, 'tools' => ['get_suppliers', 'get_purchase_orders']]);
     }
 
     // ------------------------------------------------------------ the gates
@@ -341,5 +342,50 @@ class ChatbotApiTest extends TestCase
         $this->withServerVariables(['REMOTE_ADDR' => '10.0.0.2'])->postJson('/api/chatbot/message', ['message' => 'b'])->assertOk();
         // a third, different address still hits the same limit: the acting user is shared
         $this->withServerVariables(['REMOTE_ADDR' => '10.0.0.3'])->postJson('/api/chatbot/message', ['message' => 'c'])->assertStatus(429);
+    }
+
+    // ------------------------------------------- time budget and agents errors
+
+    public function test_status_tells_the_browser_how_long_to_wait(): void
+    {
+        Http::fake(['*' => Http::response('', 500)]);
+
+        $this->getJson('/api/chatbot/status')->assertOk()->assertJson(['timeout_seconds' => 70]);
+    }
+
+    public function test_a_turn_with_no_time_left_never_calls_the_agents_service(): void
+    {
+        config(['chatbot.total_budget_seconds' => 0]);
+        Http::fake();
+
+        $this->postJson('/api/chatbot/message', ['message' => 'x'])->assertStatus(503)->assertJson(['code' => 'ai_unavailable']);
+        Http::assertNothingSent();
+    }
+
+    public function test_the_agents_service_saying_invalid_output_is_a_502(): void
+    {
+        Http::fake(['*' => Http::response(['error' => 'invalid_output', 'message' => 'The AI answer did not match the data.'], 502)]);
+
+        $this->postJson('/api/chatbot/message', ['message' => 'x'])->assertStatus(502)->assertJson(['code' => 'ai_unusable']);
+    }
+
+    public function test_the_agents_service_refusing_our_input_is_a_502_and_logged_as_an_error(): void
+    {
+        Log::spy();
+        Http::fake(['*' => Http::response(['error' => 'invalid_input', 'fields' => ['tools.0.name']], 422)]);
+
+        $this->postJson('/api/chatbot/message', ['message' => 'x'])->assertStatus(502)->assertJson(['code' => 'ai_unusable']);
+
+        Log::shouldHaveReceived('error')->withArgs(fn ($message, $context = []) => $message === 'Chatbot agents refused our input' && $context['fields'] === ['tools.0.name']);
+    }
+
+    public function test_a_model_that_is_down_says_so_in_the_agents_services_own_words(): void
+    {
+        Http::fake(['*' => Http::response(['error' => 'llm_unavailable', 'message' => 'The AI model did not answer within 25 seconds.'], 503)]);
+
+        $this->postJson('/api/chatbot/message', ['message' => 'x'])
+            ->assertStatus(503)
+            ->assertJson(['code' => 'ai_unavailable'])
+            ->assertJsonFragment(['message' => 'The assistant is unavailable right now. The AI model did not answer within 25 seconds.']);
     }
 }
