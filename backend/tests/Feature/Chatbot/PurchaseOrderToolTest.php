@@ -62,7 +62,7 @@ class PurchaseOrderToolTest extends TestCase
             $t->decimal('unit_price')->nullable();
         });
 
-        DB::table('suppliers')->insert([
+             $this->insertEach('suppliers', [
             ['supplier_id' => 1, 'name' => 'Salcete FMCG', 'city' => 'Margao', 'phone' => '+91 98765 43210', 'email' => 'sales@salcete.example'],
             ['supplier_id' => 2, 'name' => 'Colva Agencies', 'city' => 'Colva'],
         ]);
@@ -71,7 +71,7 @@ class PurchaseOrderToolTest extends TestCase
             'id' => $id, 'po_number' => $number, 'supplier_id' => $supplier, 'status' => $status, 'total_amount' => $total,
             'order_date' => substr($created, 0, 10), 'created_at' => $created,
         ] + $more;
-        DB::table('purchase_orders')->insert([
+                $this->insertEach('purchase_orders', [
             $po('po-a', 'PO-2026-0001', 1, 'sent', 14016.00, '2026-11-20 10:00:00', ['procurement_request_id' => 'req-1', 'expected_delivery' => '2026-12-06', 'created_by' => 'user-1']),
             $po('po-b', 'PO-2026-0002', 2, 'pending_approval', 5000.00, '2026-11-21 10:00:00'),
             $po('po-c', 'PO-2026-0003', 1, 'pending_approval', 2500.50, '2026-11-22 10:00:00', ['cancellation_reason' => 'secret reason typed by staff']),
@@ -84,6 +84,13 @@ class PurchaseOrderToolTest extends TestCase
         ]);
     }
 
+        /** Insert rows one at a time, so rows may have different columns. */
+    private function insertEach(string $table, array $rows): void
+    {
+        foreach ($rows as $row) {
+            DB::table($table)->insert($row);
+        }
+    }
     private function lookup(array $args = []): array
     {
         return (new GetPurchaseOrders)->run($args);
@@ -218,7 +225,7 @@ class PurchaseOrderToolTest extends TestCase
         $offered = (new GetPurchaseOrders)->parameters()['properties']['status']['enum'];
 
         $this->assertEqualsCanonicalizing($live, $offered, 'purchase_orders_status_check in docs/schema/live_schema.md');
-        $this->assertEqualsCanonicalizing($offered, array_unique(array_merge(PurchaseOrderStatus::ALL, PurchaseOrderStatus::LEGACY_CHECK)));
+                $this->assertEqualsCanonicalizing($offered, array_values(array_unique(array_merge(PurchaseOrderStatus::ALL, PurchaseOrderStatus::LEGACY_CHECK))));
     }
 
     public function test_the_registry_checks_the_arguments_and_drops_unknown_ones(): void
