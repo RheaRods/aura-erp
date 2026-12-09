@@ -23,6 +23,13 @@ export function countdown(deadline, now = Date.now()) {
   return { overdue: diff < 0, text: diff < 0 ? `overdue by ${text}` : `${text} left` };
 }
 
+/** What an order is for: "Butter", or "Butter + 2 more" when it carries several items. */
+export function itemsOf(po) {
+  const lines = po?.lines || [];
+  const first = lines[0]?.item_description || po?.request?.product_name || po?.po_number || '';
+  return lines.length > 1 ? `${first} + ${lines.length - 1} more` : first;
+}
+
 /** 'none' | 'partial' | 'full': how much of a PO's lines has been received. */
 export function receiptProgress(po) {
   const lines = po?.lines || [];

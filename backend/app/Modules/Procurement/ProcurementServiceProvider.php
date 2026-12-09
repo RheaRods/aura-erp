@@ -3,6 +3,7 @@
 namespace App\Modules\Procurement;
 
 use App\Modules\Procurement\Console\CheckReplies;
+use App\Modules\Procurement\Controllers\SupplierPriceController;
 use App\Modules\Procurement\Controllers\SupplierReplyController;
 use App\Modules\Procurement\Middleware\RequireAccessCode;
 use App\Modules\Procurement\Middleware\ResolveActingUser;
@@ -44,6 +45,15 @@ class ProcurementServiceProvider extends ServiceProvider
             ->group(function () {
                 Route::get('/', [SupplierReplyController::class, 'show'])->name('show');
                 Route::post('/', [SupplierReplyController::class, 'store'])->name('store');
+            });
+        // Same, for "Send your price". Under /supplier-reply, so vercel.json already sends it here.
+        Route::middleware(['throttle:30,1', 'signed:relative'])
+            ->prefix('supplier-reply/price/{procurementRequest}/{supplier}')
+            ->whereUuid('procurementRequest')->whereNumber('supplier')
+            ->name('procurement.supplier-price.')
+            ->group(function () {
+                Route::get('/', [SupplierPriceController::class, 'show'])->name('show');
+                Route::post('/', [SupplierPriceController::class, 'store'])->name('store');
             });
         $this->loadViewsFrom(__DIR__.'/Views', 'procurement');
 

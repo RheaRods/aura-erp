@@ -203,7 +203,7 @@ final class SupplierScorer
         usort($rows, fn ($a, $b) => strcmp($a['order_date'], $b['order_date']));
 
         $relation = match (true) {
-            $requestType === 'new_item' => 'catalogue_match',
+            $requestType === 'new_item' && ($f->sellsProduct || $f->quotedPrice === null) => 'catalogue_match',
             $productRows !== [] => 'supplied_before',
             $f->sellsProduct || $f->quotedPrice !== null => 'lists_product',
             default => 'none',

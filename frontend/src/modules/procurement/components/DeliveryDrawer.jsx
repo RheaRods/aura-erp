@@ -1,22 +1,31 @@
 import React, { useEffect, useState } from 'react';
-import { Star } from 'lucide-react';
+import { ScanLine, Star } from 'lucide-react';
 import procurementApi from '../api/procurementApi';
 import { useApi, useMutation } from '../hooks/useApi';
 import { Drawer, DetailList, Section, StatusBadge, Button, ErrorNote, Notice, Field, ItemStatus, SellingPrice, inputClass } from './ui';
 import InvoiceSection from './InvoiceSection';
+import { openBillScan } from '../../../lib/billScan';
 import { Journey } from './board';
 import { date, dateTime, inr, num, receiptProgress } from '../utils/format';
 
 const STEPS = ['confirmed', 'dispatched', 'out_for_delivery', 'delivered'];
-const NEXT = { confirmed: ['dispatched', 'out_for_delivery', 'delivered'], dispatched: ['out_for_delivery', 'delivered'], out_for_delivery: ['delivered'] };
+// 'delivered' is never set by hand: it comes from Receive goods, so the bill is checked against real numbers.
+const NEXT = { confirmed: ['dispatched', 'out_for_delivery'], dispatched: ['out_for_delivery'] };
 const RECEIVABLE = ['confirmed', 'dispatched', 'out_for_delivery', 'delivered'];
 
 /** Delivery status + goods receipt with review for one confirmed PO. */
-export default function DeliveryDrawer({ poId, onClose, onChanged }) {
+export default function DeliveryDrawer({ poId, onClose, onChanged, goTo }) {
   const open = Boolean(poId);
   const detail = useApi(opts => procurementApi.getPurchaseOrder(poId, opts), [poId], { enabled: open });
   const po = detail.data?.purchase_order;
+  const [cancelled, setCancelled] = useState(null); // what happened after "it isn't coming"
+  useEffect(() => setCancelled(null), [poId]);
   const refresh = () => { detail.reload(); onChanged?.(); };
+  // The bill usually comes with the goods, so it can be scanned from Receive goods and from Invoice.
+  // Accounts checks it against this order and what was received (a bill for goods not yet received is held there).
+  const scanBill = po && (() => openBillScan({
+    supplierId: po.supplier_id ?? po.supplier?.supplier_id, poId: po.id, poNumber: po.po_number, supplierName: po.supplier?.name,
+  }));
 
   return (
     <Drawer
@@ -27,7 +36,7 @@ export default function DeliveryDrawer({ poId, onClose, onChanged }) {
       subtitle={po && (
         <span className="inline-flex gap-1.5">
           <StatusBadge status={po.status} />
-          {receiptProgress(po) === 'partial' && <StatusBadge tone="amber" label="partially received" />}
+          {po.status !== 'closed' && receiptProgress(po) === 'partial' && <StatusBadge tone="amber" label="partially received" />}
         </span>
       )}
     >
@@ -36,8 +45,8 @@ export default function DeliveryDrawer({ poId, onClose, onChanged }) {
       {po && (
         <>
           <Section title="Delivery">
-            <Journey dark={false} steps={STEPS.map(s => s[0].toUpperCase() + s.slice(1).replace(/_/g, ' '))} at={STEPS.indexOf(po.status)} done={po.status === 'delivered'} />
-            {receiptProgress(po) === 'partial' && (
+            <Journey dark={false} steps={STEPS.map(s => s[0].toUpperCase() + s.slice(1).replace(/_/g, ' '))} at={STEPS.indexOf(po.status)} done={['delivered', 'closed'].includes(po.status)} />
+            {RECEIVABLE.includes(po.status) && receiptProgress(po) === 'partial' && (
               <div className="mt-3">
                 <Notice>
                   Partially received: {po.lines.map(l => `${num(l.received_quantity)} of ${num(l.quantity)} ${l.item_description}`).join('; ')}.
@@ -46,14 +55,19 @@ export default function DeliveryDrawer({ poId, onClose, onChanged }) {
               </div>
             )}
             <div className="mt-3">
-              <DetailList items={[['Expected', date(po.expected_delivery)], ['Product', po.request?.product_name], ['Total', inr(po.total_amount)]]} />
+              <DetailList items={[['Expected', date(po.expected_delivery)], [po.lines.length > 1 ? 'Items' : 'Product', po.lines.length > 1 ? po.lines.map(l => `${num(l.quantity)} ${l.item_description}`).join(', ') : po.request?.product_name], ['Total', inr(po.total_amount)], po.cancellation_reason && ['Why cancelled', po.cancellation_reason]]} />
             </div>
             <DeliveryActions key={po.status} po={po} onDone={refresh} />
           </Section>
 
+          {cancelled && <CancelResult result={cancelled} po={po} goTo={goTo} />}
+          <StillNeeded po={po} goTo={goTo} promises={detail.data.supplier_promises} />
+
           {po.request?.request_type === 'new_item' && (po.goods_receipts || []).length > 0 && <NewItemSection po={po} onDone={refresh} />}
 
-          {RECEIVABLE.includes(po.status) && <ReceiptForm key={`${po.id}-${(po.goods_receipts || []).length}`} po={po} onDone={refresh} />}
+          {RECEIVABLE.includes(po.status) && <ReceiptForm key={`${po.id}-${(po.goods_receipts || []).length}`} po={po} onDone={refresh} onScanBill={scanBill} />}
+
+          <NotComing key={`${po.id}-${po.status}`} po={po} onDone={res => { setCancelled(res); refresh(); }} />
 
           <Section title="Receipts">
             {(po.goods_receipts || []).length === 0 ? (
@@ -78,11 +92,160 @@ export default function DeliveryDrawer({ poId, onClose, onChanged }) {
               </ul>
             )}
           </Section>
-          <InvoiceSection invoices={detail.data.invoices} />
+          {po.status !== 'cancelled' && (
+            <InvoiceSection
+              invoices={detail.data.invoices}
+              onScan={scanBill}
+            />
+          )}
           <p className="text-xs text-ink-500 mt-4">Created {dateTime(po.created_at)}</p>
         </>
       )}
     </Drawer>
+  );
+}
+
+/** The order is finished, but some goods were missing or damaged: one click starts a request for them. */
+function StillNeeded({ po, goTo, promises }) {
+  const finished = po.status === 'closed' || (RECEIVABLE.includes(po.status) && receiptProgress(po) === 'full');
+  if (!finished) return null;
+  const short = po.lines
+    .map(l => {
+      const receipts = (po.goods_receipts || []).filter(g => g.po_line_id === l.id);
+      const good = receipts.reduce((s, g) => s + Number(g.quantity_accepted || 0), 0);
+      return { line: l, missing: Math.max(0, Number(l.quantity) - Number(l.received_quantity)), need: Math.round((Number(l.quantity) - good) * 10000) / 10000 };
+    })
+    .filter(x => x.need > 0);
+  if (!short.length) return null;
+  return (
+    <Section title="You still need">
+      <ul className="space-y-3">
+        {short.map(({ line, missing, need }) => {
+          const bad = Math.round((need - missing) * 10000) / 10000;
+          const why = [missing > 0 && `${num(missing)} did not come`, bad > 0 && `${num(bad)} not accepted`].filter(Boolean).join(', ');
+          const canOrder = line.product_id && (!line.product?.status || line.product.status === 'active');
+          // What the supplier already promised to bring for free, from the Accounts case on this line.
+          const p = promises?.[line.id];
+          const free = Math.min(need, Number(p?.promised || 0));
+          const toOrder = Math.round((need - free) * 10000) / 10000;
+          const by = p?.dates?.length ? ` by ${p.dates.map(date).join(', ')}` : '';
+          const asking = p?.asking?.length > 0;
+          const who = po.supplier?.name || 'The supplier';
+          const unit = line.product?.unit_of_measure || '';
+          return (
+            <li key={line.id} className="rounded-2xl bg-ink-50 p-4">
+              <p className="font-bold text-ink-900">{num(need)} {unit} {line.item_description}</p>
+              <p className="text-sm text-ink-500">{why}</p>
+
+              {/* where the missing goods stand, one line each */}
+              <ul className="mt-3 space-y-1.5 text-sm">
+                {free > 0 && (
+                  <li className="flex gap-2 text-ink-700">
+                    <span className="mt-1.5 h-2 w-2 shrink-0 rounded-full bg-emerald-500" />
+                    <span><b>{num(free)}</b> coming free from {who}{by}. Case {p.cases.join(', ')} in Accounts tracks them.</span>
+                  </li>
+                )}
+                {asking && (
+                  <li className="flex gap-2 text-ink-700">
+                    <span className="mt-1.5 h-2 w-2 shrink-0 rounded-full bg-amber-500" />
+                    <span>Accounts has asked {who} to replace them (case {p.asking.join(', ')}). No answer yet.</span>
+                  </li>
+                )}
+                {toOrder > 0 && (
+                  <li className="flex gap-2 text-ink-700">
+                    <span className="mt-1.5 h-2 w-2 shrink-0 rounded-full bg-iris-500" />
+                    <span><b>{num(toOrder)}</b> still to order{free > 0 ? ', after the free ones' : ''}.</span>
+                  </li>
+                )}
+              </ul>
+
+              {toOrder > 0 ? (
+                <div className="mt-3">
+                  <Button
+                    variant={asking ? undefined : 'primary'}
+                    disabled={!canOrder}
+                    onClick={() => goTo('requests', { orderAgain: { product_id: line.product_id, product_name: line.item_description, quantity: toOrder, po_number: po.po_number, reason: `From ${po.po_number}: ${why}` } })}
+                  >
+                    Order {num(toOrder)} again
+                  </Button>
+                  <p className="mt-1.5 text-sm text-ink-500">
+                    {!canOrder
+                      ? 'You can order it again once it is active in the item master.'
+                      : asking
+                        ? `Better to wait for their answer: if ${who} replaces them for free, you don't need a new order. This button starts a new request for ${num(toOrder)}, which you pay for.`
+                        : `Starts a new request for ${num(toOrder)}, filled in for you. You pick the supplier in Vendor Ranking, and it is a new order you pay for.`}
+                  </p>
+                </div>
+              ) : (
+                <p className="mt-3 text-sm text-ink-500">Nothing to order: {who} is replacing all of them, so ordering again would make you pay twice.</p>
+              )}
+            </li>
+          );
+        })}
+      </ul>
+    </Section>
+  );
+}
+
+/** The supplier won't bring the rest, or never came at all. */
+function NotComing({ po, onDone }) {
+  const [open, setOpen] = useState(false);
+  const [comment, setComment] = useState('');
+  const cancel = useMutation(() => procurementApi.cancelRest(po.id, { comment: comment.trim() }));
+  const missing = po.lines.reduce((s, l) => s + Math.max(0, Number(l.quantity) - Number(l.received_quantity)), 0);
+  if (!RECEIVABLE.includes(po.status) || missing <= 0) return null;
+  const some = (po.goods_receipts || []).length > 0;
+  return (
+    <Section title={some ? 'Is the rest not coming?' : 'Did it never arrive?'}>
+      {!open ? (
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <p className="flex-1 basis-60 text-sm text-ink-600">
+            {some ? `Cancel the missing ${num(missing)} and close this order.` : 'Cancel this order and go to the next supplier.'}
+          </p>
+          <Button onClick={() => setOpen(true)}>{some ? 'Cancel the rest' : 'Cancel order'}</Button>
+        </div>
+      ) : (
+        <div className="space-y-3">
+          <Notice>We don't email the supplier about this. Tell {po.supplier?.name || 'them'} yourself{po.supplier?.phone ? <>: <b>{po.supplier.phone}</b></> : ''}. You can't undo this.</Notice>
+          <Field label="Why?" required error={cancel.fieldErrors.comment}>
+            <input autoFocus value={comment} onChange={e => setComment(e.target.value)} maxLength={1000} placeholder="e.g. They ran out of stock" className={inputClass} />
+          </Field>
+          {cancel.error && !cancel.fieldErrors.comment && <ErrorNote>{cancel.error}</ErrorNote>}
+          <div className="flex gap-2">
+            <Button
+              variant="danger"
+              busy={cancel.busy}
+              disabled={comment.trim().length < 3}
+              onClick={async () => {
+                const res = await cancel.run();
+                if (res) onDone(res);
+              }}
+            >
+              {some ? `Cancel the missing ${num(missing)}` : 'Cancel this order'}
+            </Button>
+            <Button onClick={() => setOpen(false)}>Keep waiting</Button>
+          </div>
+        </div>
+      )}
+    </Section>
+  );
+}
+
+/** What comes after cancelling: nothing, the next supplier, or a new top 3. */
+function CancelResult({ result, po, goTo }) {
+  const next = result.fallback_po;
+  if (result.purchase_order.status === 'closed') return <div className="mt-3" role="status"><Notice tone="green">The rest is cancelled and the order is closed.</Notice></div>;
+  return (
+    <div className="mt-3 space-y-2" role="status">
+      <Notice tone={next ? 'green' : 'amber'}>
+        {next
+          ? <>Order cancelled. The next supplier's order, <b>{next.po_number}</b>, is {next.status === 'draft' ? 'ready to check and send' : 'waiting for approval'}.</>
+          : 'Order cancelled. There is no other supplier in your top 3, so choose new ones.'}
+      </Notice>
+      {next
+        ? <Button variant="primary" onClick={() => goTo('orders', next.id)}>Open {next.po_number}</Button>
+        : <Button variant="primary" onClick={() => goTo('ranking', po.procurement_request_id)}>Choose suppliers</Button>}
+    </div>
   );
 }
 
@@ -150,39 +313,37 @@ function NewItemSection({ po, onDone }) {
   );
 }
 
-const RECEIPT_LOCK = 'Status follows received quantities';
 
 /** Manual delivery status, only until the first goods receipt; after that receipts drive it. */
 function DeliveryActions({ po, onDone }) {
   const move = useMutation(status => procurementApi.updateDeliveryStatus(po.id, { status }));
   const next = NEXT[po.status] || [];
   const locked = (po.goods_receipts || []).length > 0;
-  if (!next.length) return null;
+  if (locked || !RECEIVABLE.includes(po.status)) return null;
+  const arrived = () => {
+    const form = document.getElementById('receive-goods');
+    form?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    form?.querySelector('input')?.focus({ preventScroll: true });
+  };
   return (
     <div className="mt-3 space-y-2">
       {move.error && <ErrorNote>{move.error}</ErrorNote>}
       {/* title sits on a wrapper: disabled buttons don't reliably show tooltips */}
-      <div className="flex flex-wrap gap-2" title={locked ? RECEIPT_LOCK : undefined}>
-        {next.map((s, i) => (
-          <Button
-            key={s}
-            variant={i === 0 ? 'primary' : 'secondary'}
-            busy={move.busy}
-            disabled={locked}
-            aria-describedby={locked ? 'receipt-lock-note' : undefined}
-            onClick={async () => (await move.run(s)) && onDone()}
-          >
+      <div className="flex flex-wrap gap-2">
+        <Button variant="primary" onClick={arrived}>It has arrived: count the goods</Button>
+        {next.map(s => (
+          <Button key={s} busy={move.busy} onClick={async () => (await move.run(s)) && onDone()}>
             Mark {s.replace(/_/g, ' ')}
           </Button>
         ))}
       </div>
-      {locked && <p id="receipt-lock-note" className="text-xs text-ink-500">{RECEIPT_LOCK}: goods have been received, so the status updates from the receipts.</p>}
+      <p className="text-xs text-ink-500">The order becomes delivered once you save what arrived. Accounts checks the bill against those numbers.</p>
     </div>
   );
 }
 
 /** Goods receipt + delivery review for one line. Saving also writes supplier history. */
-function ReceiptForm({ po, onDone }) {
+function ReceiptForm({ po, onDone, onScanBill }) {
   const open = po.lines.filter(l => Number(l.received_quantity) < Number(l.quantity));
   const [lineId, setLineId] = useState(open[0]?.id || po.lines[0]?.id || '');
   const line = po.lines.find(l => l.id === lineId);
@@ -215,7 +376,7 @@ function ReceiptForm({ po, onDone }) {
 
   if (!line) return null;
   return (
-    <Section title="Receive goods">
+    <Section id="receive-goods" title="Receive goods" action={onScanBill && <Button onClick={onScanBill}><ScanLine className="w-4 h-4" /> Scan the bill</Button>}>
       {open.length === 0 && <Notice tone="green">Everything on this PO has been received. You can still record an extra delivery.</Notice>}
       <div className="space-y-3 mt-2">
         {po.lines.length > 1 && (

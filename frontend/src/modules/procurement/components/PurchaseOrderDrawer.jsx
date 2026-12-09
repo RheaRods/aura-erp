@@ -1,11 +1,11 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { Sparkles, Copy, Mail } from 'lucide-react';
 import procurementApi from '../api/procurementApi';
 import { useApi, useMutation } from '../hooks/useApi';
 import { Drawer, DetailList, Section, StatusBadge, Button, ErrorNote, Notice, Field, inputClass } from './ui';
 import Countdown from './Countdown';
 import { AiSource } from './AiPanels';
-import { date, dateTime, inr, num, offerOf, REPLY_HOURS, PRIORITY_LABELS } from '../utils/format';
+import { date, dateTime, inr, itemsOf, num, offerOf, REPLY_HOURS, PRIORITY_LABELS } from '../utils/format';
 
 const EDITABLE = ['draft', 'pending_approval', 'approved'];
 
@@ -16,7 +16,9 @@ export default function PurchaseOrderDrawer({ poId, onClose, onChanged, onOpenPo
     enabled: open,
     live: d => d.purchase_order?.status === 'sent', // waiting for the supplier's click
   });
-  const po = detail.data?.purchase_order;
+  const raw = detail.data?.purchase_order;
+  // approved_amount: what was approved for all its items together
+  const po = useMemo(() => raw && { ...raw, approved_amount: detail.data.approved_amount }, [raw, detail.data]);
 
   const refresh = () => {
     detail.reload();
@@ -38,10 +40,12 @@ export default function PurchaseOrderDrawer({ poId, onClose, onChanged, onOpenPo
           <Section title="Order">
             <DetailList
               items={[
-                ['Request', po.request ? `${po.request.request_number} · ${po.request.product_name || ''}` : '—'],
+                po.lines.length > 1
+                  ? ['Items', `${po.lines.length} items: ${po.lines.map(l => l.item_description).join(', ')}`]
+                  : ['Request', po.request ? `${po.request.request_number} · ${po.request.product_name || ''}` : '—'],
                 ['Supplier', po.supplier ? `${po.supplier.name}${po.supplier.city ? `, ${po.supplier.city}` : ''}` : '—'],
                 ['Total', <b key="t">{inr(po.total_amount)}</b>],
-                ['Approved amount', po.request ? inr(po.request.total_estimate) : '—'],
+                ['Approved amount', inr(po.approved_amount ?? po.request?.total_estimate)],
                 ['Ordered', date(po.order_date)],
                 ['Expected delivery', date(po.expected_delivery)],
                 ['Approved by', po.approved_by ? `${detail.data.approved_by_name || 'Manager'} · ${dateTime(po.approved_at)}` : 'Not approved yet'],
@@ -104,6 +108,9 @@ function LinesEditor({ po, onSaved }) {
 
   return (
     <Section title="Lines (editable until sent)">
+      <p className="mb-3 text-sm text-ink-500">
+        Other items approved for {po.supplier?.name || 'this supplier'} are added to this order until you send it, so the supplier gets one order.
+      </p>
       <div className="space-y-2">
         {lines.map((l, i) => (
           <div key={l.id} className="grid grid-cols-6 gap-2 items-end">
@@ -183,7 +190,7 @@ function PoActions({ po, mail, emailDraft, onDone, onOpenPo }) {
   if (po.status === 'pending_approval') {
     return (
       <Section title="Manager approval">
-        <Notice>This PO needs a manager's approval before it can be sent{Number(po.total_amount) > Number(po.request?.total_estimate || 0) ? ' (its total is above the approved amount)' : ''}.</Notice>
+        <Notice>This PO needs a manager's approval before it can be sent{Number(po.total_amount) > Number(po.approved_amount ?? po.request?.total_estimate ?? 0) ? ' (its total is above the approved amount)' : po.lines.length > 1 ? ' (an item was added to it)' : ''}.</Notice>
         <div className="mt-3 space-y-2">
           <Field label="Comment" hint="Required to reject. Rejecting moves on to the next supplier in the top 3.">
             <input value={comment} onChange={e => setComment(e.target.value)} className={inputClass} />
@@ -466,6 +473,7 @@ function ReplyActions({ po, mail, deadline, onDone, onOpenPo }) {
   if (pendingDecision) return <CounterDecision response={pendingDecision} po={po} onDone={finish} />;
 
   const orderedQty = po.lines.reduce((s, l) => s + Number(l.quantity), 0);
+  const many = po.lines.length > 1;
   return (
     <div className="mt-4 space-y-3 border-t border-ink-100 pt-4">
       <Field label="Their message or your notes" error={record.fieldErrors.notes}>
@@ -493,10 +501,11 @@ function ReplyActions({ po, mail, deadline, onDone, onOpenPo }) {
       <Field label="Supplier's reply" required error={record.fieldErrors.intent}>
         <select value={form.intent} onChange={set('intent')} className={inputClass}>
           <option value="">Choose what they answered</option>
-          {INTENTS.map(i => <option key={i.value} value={i.value}>{i.label}</option>)}
+          {INTENTS.filter(i => !(many && i.value === 'partial')).map(i => <option key={i.value} value={i.value}>{many && i.value === 'counter' ? 'Counter-offer: different delivery date' : i.label}</option>)}
         </select>
       </Field>
-      {form.intent === 'counter' && (
+      {many && ['counter', 'question'].includes(form.intent) && <Notice>This order has {po.lines.length} items. A new price or a smaller quantity for one item can't be recorded here yet: agree it with the supplier, then record Confirmed or Declined.</Notice>}
+      {form.intent === 'counter' && !many && (
         <Field label="Their price per unit ₹" error={record.fieldErrors.counter_price} hint={`Ordered at ${inr(po.lines[0]?.unit_price)} per unit. Leave empty if only the date changes. A manager decides.`}>
           <input type="number" min="0" step="0.01" value={form.counter_price} onChange={set('counter_price')} className={inputClass} />
         </Field>

@@ -6,6 +6,7 @@ use App\Http\Controllers\Controller;
 use App\Modules\Procurement\Models\ProcurementRequest;
 use App\Modules\Procurement\Models\PurchaseOrder;
 use App\Modules\Procurement\Models\VendorResponse;
+use App\Modules\Procurement\Support\OrderRequests;
 use App\Modules\Procurement\Support\PurchaseOrderStatus;
 use Illuminate\Http\JsonResponse;
 
@@ -38,9 +39,10 @@ class ApprovalController extends Controller
 
         $purchaseOrders = PurchaseOrder::query()
             ->where('status', PurchaseOrderStatus::PENDING_APPROVAL)
-            ->with(['supplier:supplier_id,name', 'request:id,request_number,product_name,total_estimate,priority'])
+            ->with(['supplier:supplier_id,name', 'request:id,request_number,product_name,total_estimate,priority', 'lines'])
             ->orderBy('created_at')
-            ->get();
+            ->get()
+            ->each(fn ($po) => $po->setAttribute('approved_amount', OrderRequests::approvedAmount($po)));
 
         $counterOffers = VendorResponse::query()
             ->whereIn('intent', VendorResponse::NEEDS_DECISION)

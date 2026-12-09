@@ -3,34 +3,50 @@
  * shared by the header and every module. Modules must not keep their own
  * auth state; they call useCurrentUser().
  *
- * There is no real app login yet. Until there is, a dev-only "Acting as"
- * switcher (header user menu) signs in as an existing account per role, so
- * the backend still sees a real user: RLS, auth.uid(), approved_by,
- * created_by and approval_thresholds all keep working. The switcher only
- * exists in `vite` dev mode with VITE_DEV_ROLE_SWITCHER=true; production
- * builds never include it.
+ * Signing in goes through Laravel Sanctum in token mode:
+ * POST /api/auth/login returns a token, api.js attaches it as a Bearer
+ * header on every backend call, and GET /api/auth/me confirms it is still
+ * valid when the page is reloaded. The token lives in localStorage because
+ * the live site runs on Vercel, which remembers nothing between requests.
+ *
+ * Supabase Auth is no longer used for signing in. The people who can sign in
+ * are rows of the `users` table (admin | manager | staff), not `user_profiles`.
  */
-import { createContext, useContext, useEffect, useState, ReactNode } from 'react';
-import type { Session, User } from '@supabase/supabase-js';
-import { supabase } from '@/lib/supabaseClient';
-import { setAuthTokenProvider } from '@/lib/api';
+import { createContext, useContext, useEffect, useState } from 'react';
+import type { ReactNode } from 'react';
+import { setAuthTokenProvider } from '../api';
+import { signIn as apiSignIn, fetchMe, signOut as apiSignOut } from './authApi';
+import { readToken, readUser, clearSession } from './tokenStore';
 
-export type UserRole = 'buyer' | 'manager' | 'admin';
+/**
+ * 'staff' is what the database enum actually contains; 'buyer' is kept so
+ * older hasRole('buyer') checks still compile while they are being cleaned up.
+ */
+export type UserRole = 'buyer' | 'manager' | 'admin' | 'staff';
 
-/** A row of the live `user_profiles` table. */
+/** The signed-in person, as /api/auth/me returns them. */
+export interface AppUser {
+  id: number;
+  name: string | null;
+  email: string | null;
+  role: UserRole;
+}
+
+/** Kept for the pages that still read `profile`. Built from the signed-in user. */
 export interface UserProfile {
   id: string;
   role: UserRole;
   full_name: string | null;
   created_at: string;
 }
+
 export type DevActingRole = 'manager' | 'staff';
 
 export const DEV_ROLE_SWITCHER =
   import.meta.env.DEV && import.meta.env.VITE_DEV_ROLE_SWITCHER === 'true';
 
-// Each acting role maps to an existing auth user whose user_profiles row has
-// that role (Staff = 'buyer'). Credentials come from .env.development.local.
+// Each acting role maps to a real row of `users` with that role.
+// Credentials come from .env.development.local and never from the code.
 function devCredentials(role: DevActingRole): { email: string; password: string } | null {
   if (!DEV_ROLE_SWITCHER) return null;
   const env = import.meta.env;
@@ -40,15 +56,17 @@ function devCredentials(role: DevActingRole): { email: string; password: string 
 }
 
 interface CurrentUserValue {
-  user: User | null;
-  session: Session | null;
-  /** The user's user_profiles row (role: buyer | manager | admin). */
+  user: AppUser | null;
+  /** Kept so existing code that reads session?.access_token still works. */
+  session: { access_token: string; user: AppUser } | null;
   profile: UserProfile | null;
   role: UserRole | null;
   loading: boolean;
   isAuthenticated: boolean;
   hasRole: (...roles: UserRole[]) => boolean;
   refreshProfile: () => Promise<void>;
+  /** Signs in with an email and password. Returns an error message, or null. */
+  signIn: (email: string, password: string) => Promise<{ error: string | null }>;
   /** Dev only: sign in as the configured account for this role. */
   actAs: (role: DevActingRole) => Promise<{ error: string | null }>;
   signOut: () => Promise<void>;
@@ -56,82 +74,94 @@ interface CurrentUserValue {
 
 const CurrentUserContext = createContext<CurrentUserValue | undefined>(undefined);
 
-async function fetchProfile(userId: string): Promise<UserProfile | null> {
-  if (!supabase) return null;
-  const { data, error } = await supabase
-    .from('user_profiles')
-    .select('*')
-    .eq('id', userId)
-    .maybeSingle();
-  if (error) {
-    console.error('[CurrentUser] failed to load profile for user', userId, error);
-    return null;
-  }
-  return (data as UserProfile | null) ?? null;
+// Registered at import time, before anything can make a request, so the very
+// first call after a page reload already carries the stored token.
+setAuthTokenProvider(() => readToken());
+
+function toProfile(user: AppUser | null): UserProfile | null {
+  if (!user) return null;
+  return {
+    id: String(user.id),
+    role: user.role,
+    full_name: user.name,
+    created_at: '',
+  };
 }
 
 export function CurrentUserProvider({ children }: { children: ReactNode }) {
-  const [session, setSession] = useState<Session | null>(null);
-  const [profile, setProfile] = useState<UserProfile | null>(null);
+  // Start from the last known user so a refresh shows the right name
+  // immediately, then confirm it against the backend.
+  const [user, setUser] = useState<AppUser | null>(() => readUser() as AppUser | null);
   const [loading, setLoading] = useState(true);
 
-  async function hydrate(next: Session | null) {
-    setSession(next);
-    setProfile(next?.user ? await fetchProfile(next.user.id) : null);
-  }
-
   useEffect(() => {
-    if (!supabase) {
+    let mounted = true;
+
+    if (!readToken()) {
+      setUser(null);
       setLoading(false);
       return undefined;
     }
-    let mounted = true;
-    supabase.auth.getSession().then(({ data }) => {
-      if (!mounted) return;
-      hydrate(data.session).finally(() => {
+
+    fetchMe()
+      .then((me) => {
+        if (mounted) setUser(me as AppUser);
+      })
+      .catch(() => {
+        // Expired, revoked, or the backend is unreachable. Either way the
+        // stored token cannot be trusted, so the person signs in again.
+        clearSession();
+        if (mounted) setUser(null);
+      })
+      .finally(() => {
         if (mounted) setLoading(false);
       });
-    });
-    const { data: listener } = supabase.auth.onAuthStateChange((_event, next) => {
-      hydrate(next);
-    });
+
     return () => {
       mounted = false;
-      listener.subscription.unsubscribe();
     };
   }, []);
 
-  // api.js attaches this as the Bearer token on every backend call. Today it
-  // is the Supabase session token; it becomes the Sanctum token once the
-  // shared app login lands.
-  useEffect(() => {
-    setAuthTokenProvider(() => session?.access_token ?? null);
-  }, [session]);
+  const token = readToken();
+  const role: UserRole | null = user?.role ?? null;
 
-  const user = session?.user ?? null;
-  const role: UserRole | null = profile?.role ?? null;
+  async function signIn(email: string, password: string) {
+    try {
+      const me = await apiSignIn(email, password);
+      setUser(me as AppUser);
+      return { error: null };
+    } catch (err) {
+      return { error: (err as Error).message || 'Could not sign in.' };
+    }
+  }
 
   async function actAs(actingRole: DevActingRole) {
     const creds = devCredentials(actingRole);
-    if (!supabase || !creds) return { error: `No dev account configured for ${actingRole}.` };
-    const { error } = await supabase.auth.signInWithPassword(creds);
-    return { error: error?.message ?? null };
+    if (!creds) return { error: `No dev account configured for ${actingRole}.` };
+    return signIn(creds.email, creds.password);
   }
 
   const value: CurrentUserValue = {
     user,
-    session,
-    profile,
+    session: user && token ? { access_token: token, user } : null,
+    profile: toProfile(user),
     role,
     loading,
     isAuthenticated: !!user,
     hasRole: (...roles) => role !== null && roles.includes(role),
     refreshProfile: async () => {
-      if (user) setProfile(await fetchProfile(user.id));
+      try {
+        setUser((await fetchMe()) as AppUser);
+      } catch {
+        clearSession();
+        setUser(null);
+      }
     },
+    signIn,
     actAs,
     signOut: async () => {
-      await supabase?.auth.signOut();
+      await apiSignOut();
+      setUser(null);
     },
   };
 

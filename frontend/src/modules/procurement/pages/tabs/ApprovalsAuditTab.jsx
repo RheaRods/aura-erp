@@ -4,7 +4,7 @@ import procurementApi from '../../api/procurementApi';
 import { useApi, useMutation } from '../../hooks/useApi';
 import { Card, Button, StatusBadge, LoadState, ErrorNote, Drawer, Table, inputClass } from '../../components/ui';
 import { PageHead } from '../../components/board';
-import { inr, num, date, dateTime, offerOf } from '../../utils/format';
+import { inr, itemsOf, num, date, dateTime, offerOf } from '../../utils/format';
 
 const ENTITY_TYPES = ['', 'procurement_request', 'purchase_order', 'goods_receipt', 'procurement_shortlist', 'po_dispatch_attempt', 'vendor_response', 'vendor', 'vendor_evaluation'];
 
@@ -86,7 +86,7 @@ function PoApproval({ po, onDone }) {
     <DecisionRow
       kind="Fallback PO"
       title={`${po.po_number} · ${po.supplier?.name || ''}`}
-      detail={<>Total <b>{inr(po.total_amount)}</b> vs approved {inr(po.request?.total_estimate)} for {po.request?.request_number}. Rejecting moves to the next supplier.</>}
+      detail={<>Total <b>{inr(po.total_amount)}</b> vs approved {inr(po.approved_amount ?? po.request?.total_estimate)} for {(po.lines || []).length > 1 ? `${po.lines.length} items (${itemsOf(po)})` : po.request?.request_number}. Rejecting moves to the next supplier.</>}
       onApprove={async c => { const r = await procurementApi.approvePurchaseOrder(po.id, { comment: c || null }); onDone(); return r; }}
       onReject={async c => { const r = await procurementApi.rejectPurchaseOrder(po.id, { comment: c }); onDone(); return r; }}
     />

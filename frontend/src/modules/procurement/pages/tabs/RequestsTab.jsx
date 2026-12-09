@@ -26,12 +26,12 @@ const unitOf = r => r.product?.unit_of_measure || r.unit_of_measure || '';
 
 /** Requests: number cards, then the board with a status filter; "New request" opens the form. */
 export default function RequestsTab({ goTo, focusId }) {
-  const again = focusId?.orderAgain; // from a supplier's "Order again"
+  const again = focusId?.orderAgain; // from a supplier's "Order again", or goods that were missing or damaged
   const [status, setStatus] = useState('');
   const [openId, setOpenId] = useState(null);
   const [creating, setCreating] = useState(Boolean(again));
   // what the form starts with: a forecast row, or something bought before
-  const [prefill, setPrefill] = useState(again ? { ...again, request_type: 'reorder', priority: 'medium', reason: `Order again from ${again.supplier_name}` } : null);
+  const [prefill, setPrefill] = useState(again ? { ...again, request_type: 'reorder', priority: 'medium', reason: again.reason || `Order again from ${again.supplier_name}` } : null);
 
   const { list, rows, allRows, scope, count, reload } = useStatusList(
     (s, opts) => procurementApi.listRequests({ status: s || undefined, per_page: 50 }, opts),

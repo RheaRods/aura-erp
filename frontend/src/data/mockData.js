@@ -34,7 +34,7 @@ export const initialInvoices = [
 ];
 
 export const initialUsers = [
-  { id: 1, name: 'Rhea Rodrigues', role: 'Administrator', store: 'Margao Store #1', lastActive: 'Active Now', status: 'Active' },
+  { id: 1, name: 'Rhea Rodrigues', role: 'Store Manager', store: 'Margao Store #1', lastActive: 'Active Now', status: 'Active' },
   { id: 2, name: 'Rajesh Naik', role: 'Store Manager', store: 'Margao Store #1', lastActive: '10 mins ago', status: 'Active' },
   { id: 3, name: 'Amit Desai', role: 'Procurement Manager', store: 'Margao Central', lastActive: '1 hour ago', status: 'Active' },
   { id: 4, name: 'Sneha Shirodkar', role: 'Accountant', store: 'Headquarters', lastActive: 'Yesterday', status: 'Active' },

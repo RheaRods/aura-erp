@@ -28,6 +28,13 @@ export function App() {
   const [isMobileOpen, setIsMobileOpen] = useState(false);
   const [toast, setToast] = useState(null);
 
+  // Another page can ask to open a page, e.g. Procurement's "Scan the bill" opens Accounts (lib/billScan.js).
+  useEffect(() => {
+    const open = (e) => setCurrentRoute(e.detail);
+    window.addEventListener('aura:open-page', open);
+    return () => window.removeEventListener('aura:open-page', open);
+  }, []);
+
   // Core State
   const [inventory, setInventory] = useState(initialInventory);
   const [purchaseOrders, setPurchaseOrders] = useState(initialPurchaseOrders);
@@ -75,7 +82,7 @@ export function App() {
   };
 
   return (
-    <div className="min-h-screen bg-slate-50 flex">
+    <div className="min-h-screen bg-page flex">
       {/* Sidebar */}
       <Sidebar 
         currentRoute={currentRoute}
@@ -87,11 +94,11 @@ export function App() {
       />
 
       {/* Main Container */}
-      <div className={`flex-1 flex flex-col transition-all duration-300 ${isCollapsed ? 'md:pl-20' : 'md:pl-64'}`}>
+      <div className={`flex-1 min-w-0 flex flex-col transition-all duration-300 ${isCollapsed ? 'md:pl-20' : 'md:pl-64'}`}>
         <TopHeader currentRoute={currentRoute} setIsMobileOpen={setIsMobileOpen} />
 
-        <main className="flex-1 p-4 md:p-8 max-w-7xl w-full mx-auto">
-          {currentRoute === 'dashboard' && <Dashboard purchaseOrders={purchaseOrders} />}
+        <main className="flex-1 p-4 md:px-8 md:pt-4 md:pb-8 max-w-7xl w-full mx-auto">
+          {currentRoute === 'dashboard' && <Dashboard purchaseOrders={purchaseOrders} onOpenProcurement={() => setCurrentRoute('procurement')} />}
           
           {currentRoute === 'inventory' && (
             <Inventory 

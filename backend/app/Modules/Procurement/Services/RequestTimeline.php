@@ -3,6 +3,8 @@
 namespace App\Modules\Procurement\Services;
 
 use App\Modules\Procurement\Models\ProcurementRequest;
+use App\Modules\Procurement\Models\PurchaseOrder;
+use App\Modules\Procurement\Support\OrderRequests;
 use Illuminate\Support\Facades\DB;
 
 /**
@@ -17,10 +19,14 @@ class RequestTimeline
         'AI_FLAGS' => 'AI flagged the suppliers',
         'AI_PICK' => 'AI recommended a top 3',
         'AI_UNAVAILABLE' => 'AI unavailable – manual mode',
+        'PRICE_ASKED' => 'Supplier asked for a price',
+        'PRICE_RECEIVED' => 'Supplier sent a price',
+        'PRICE_DECLINED' => "Supplier can't supply it",
         'SHORTLIST_SAVED' => 'Top 3 saved',
         'SHORTLIST_APPROVED' => 'Top 3 approved',
         'SHORTLIST_REJECTED' => 'Top 3 rejected',
         'PO_DRAFT_CREATED' => 'Purchase order drafted',
+        'PO_LINE_ADDED' => 'Added to an order for the same supplier',
         'PO_FALLBACK_CREATED' => 'Next supplier: purchase order drafted',
         'PO_UPDATED' => 'Purchase order edited',
         'PO_APPROVED' => 'Purchase order approved',
@@ -42,17 +48,19 @@ class RequestTimeline
         'REDISCOVERY_REQUIRED' => 'New top 3 needed',
         'DELIVERY_STATUS' => 'Delivery status changed',
         'GOODS_RECEIVED' => 'Goods received',
+        'PO_REST_CANCELLED' => 'Rest of the order cancelled',
+        'PO_NEVER_ARRIVED' => 'Order cancelled, it never arrived',
         'REQUEST_FULFILLED' => 'Request fulfilled',
         'ITEM_MASTER_ADDED' => 'Item added to the item master',
         'ITEM_MASTER_LINKED' => 'Item linked to the item master',
     ];
 
     /** Done by a rule in code, not decided by the person whose action set it off. */
-    private const BY_CODE = ['CODE_SCORED', 'PO_DRAFT_CREATED', 'PO_FALLBACK_CREATED', 'FALLBACK_AUTO_APPROVED', 'FALLBACK_NEEDS_APPROVAL', 'REDISCOVERY_REQUIRED', 'REQUEST_FULFILLED', 'AI_UNAVAILABLE'];
+    private const BY_CODE = ['CODE_SCORED', 'PO_DRAFT_CREATED', 'PO_LINE_ADDED', 'PO_FALLBACK_CREATED', 'FALLBACK_AUTO_APPROVED', 'FALLBACK_NEEDS_APPROVAL', 'REDISCOVERY_REQUIRED', 'REQUEST_FULFILLED', 'AI_UNAVAILABLE'];
 
     public function for(ProcurementRequest $request): array
     {
-        $poIds = DB::table('purchase_orders')->where('procurement_request_id', $request->id)->pluck('id');
+        $poIds = OrderRequests::whereCarries(PurchaseOrder::query(), $request->id)->pluck('purchase_orders.id');
         $receiptIds = $poIds->isEmpty() ? collect() : DB::table('goods_receipts')->whereIn('po_id', $poIds)->pluck('id');
 
         return DB::table('audit_log as a')
@@ -103,6 +111,9 @@ class RequestTimeline
             'AI_FLAGS' => $list($v['flags'], fn ($f) => "{$f['name']}: {$f['flag']}"),
             'AI_PICK' => $join($list($v['picks'], fn ($p) => "#{$p['rank']} {$p['name']}"), $v['difference_reason'] ? "Differs from the score order: {$v['difference_reason']}" : 'Same order as the scores'),
             'AI_UNAVAILABLE' => $v['reason'] ?? null,
+            'PRICE_ASKED' => $join($v['supplier'], 'answer by '.$day($v['reply_by'])),
+            'PRICE_RECEIVED' => $join($v['supplier'], $inr($v['net_price']).' per unit', $v['discount_pct'] > 0 ? "{$v['discount_pct']}% discount" : null, 'can deliver on '.$day($v['delivery_date'])),
+            'PRICE_DECLINED' => $join($v['supplier'], $v['note'] ?? null),
             'SHORTLIST_SAVED' => $join($list($v['shortlist'] ?? [], fn ($s) => "#{$s['rank']} {$s['supplier']}"), match ($v['ai'] ?? null) {
                 'unchanged' => 'AI top 3, unchanged', 'edited' => 'started from the AI top 3, then edited', default => 'picked by hand',
             }),
@@ -123,6 +134,7 @@ class RequestTimeline
             'FALLBACK_AUTO_APPROVED', 'FALLBACK_NEEDS_APPROVAL' => $join($v['to_po'] ?? null, $inr($v['total'] ?? 0)),
             'DELIVERY_STATUS' => str_replace('_', ' ', $v['status'] ?? ''),
             'GOODS_RECEIVED' => $join("{$v['quantity_received']} received", str_replace('_', ' ', $v['condition'] ?? '')),
+            'PO_REST_CANCELLED', 'PO_NEVER_ARRIVED' => $join("{$v['missing_quantity']} did not come", $v['comment']),
             'ITEM_MASTER_ADDED', 'ITEM_MASTER_LINKED' => $join($v['product_name'] ?? null, $v['sku'] ?? null),
             default => $v['comment'] ?? $v['reason'] ?? null,
         };

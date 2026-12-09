@@ -13,7 +13,8 @@ use Illuminate\Support\Facades\DB;
  *  - reorder:  every supplier is a candidate; price = this request's vendor
  *              quote, else the cheapest supplier_products quote for the product.
  *  - new_item: only suppliers whose catalogue (supplier_products) matches the
- *              item by name or category (CatalogueMatcher); none -> empty list
+ *              item by name or category (CatalogueMatcher), or who sent a price
+ *              for this request; none -> empty list
  *              ("needs discovery").
  */
 class CandidateFactsRepository
@@ -30,19 +31,19 @@ class CandidateFactsRepository
         $type = self::requestType($request);
         $catalogue = $type === 'new_item' ? $this->catalogueMatches($request) : $this->catalogueForProduct($request->product_id);
 
+        // A price given for THIS request beats the catalogue price.
+        $requestQuotes = DB::table('vendor_quotes')->where('request_id', $request->id)->whereNotNull('supplier_id')
+            ->pluck('quoted_price', 'supplier_id');
+
         $suppliers = DB::table('suppliers')
             ->select(['supplier_id', 'name', 'city', 'latitude', 'longitude', 'source', 'is_previous_supplier'])
-            ->when($type === 'new_item', fn ($q) => $q->whereIn('supplier_id', array_keys($catalogue) ?: [0]))
+            ->when($type === 'new_item', fn ($q) => $q->whereIn('supplier_id', [...array_keys($catalogue), ...$requestQuotes->keys()] ?: [0]))
             ->orderBy('name')
             ->get();
         if ($suppliers->isEmpty()) {
             return [];
         }
         $ids = $suppliers->pluck('supplier_id')->map(fn ($id) => (int) $id)->all();
-
-        // A quote entered for THIS request beats the catalogue price.
-        $requestQuotes = DB::table('vendor_quotes')->where('request_id', $request->id)->whereNotNull('supplier_id')
-            ->pluck('quoted_price', 'supplier_id');
 
         $history = DB::table('supplier_order_history')
             ->whereIn('supplier_id', $ids)

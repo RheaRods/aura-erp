@@ -19,7 +19,8 @@ export default {
           800: '#1e293b',
           900: '#0f172a',
         },
-        // Procurement module
+        page: '#f1f0fb', // behind every page
+        // The app's own colours
         ink: {
           50: '#f8f7fd', 100: '#eeecf8', 200: '#dfdcf0', 300: '#c1bed8', 400: '#8e8bab', 500: '#68668a',
           600: '#504e70', 700: '#3b3a58', 800: '#282a42', 900: '#1a1c2f',

@@ -7,8 +7,9 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
 /**
- * vendor_quotes (live, legacy). UNIQUE (request_id, vendor_id); quoted_price >= 0.
- * vendor_id -> vendors.id (legacy). Prices move to supplier_products.quoted_price.
+ * vendor_quotes (live): the price a supplier gave for one request, after discount
+ * (written by PriceRequestService). quoted_price >= 0. vendor_id is the old
+ * vendors table and stays empty.
  */
 class VendorQuote extends Model
 {
@@ -20,9 +21,10 @@ class VendorQuote extends Model
     protected $keyType = 'string';
     public $incrementing = false;
 
-    protected $fillable = ['request_id', 'vendor_id', 'quoted_price', 'quoted_by', 'quoted_at'];
+    protected $fillable = ['request_id', 'supplier_id', 'quoted_price', 'quoted_by', 'quoted_at'];
 
     protected $casts = [
+        'supplier_id' => 'integer',
         'quoted_price' => 'decimal:2',
         'quoted_at' => 'datetime',
     ];
