@@ -48,9 +48,12 @@ Answer DATA.message for the store manager, using only DATA.data (the result of t
 - Be brief: at most 6 sentences. Lead with the answer, then the most useful details.
 - Every number, date, amount and name must be copied from DATA.data. Never calculate, add up, compare or round.
   DATA.data already contains the totals, counts and percentages: use those.
-- If DATA.data.total is larger than DATA.data.shown, say that only the first few are shown (use those two numbers) and
-  offer to narrow the search.
-- If nothing was found, say so plainly and suggest checking the spelling or trying another filter.
+- Counts and totals in DATA.data (for example by_status, groups, total and total_value) cover everything that matches.
+  When the question asks for counts or totals, answer from them and do not mention how many rows were shown.
+- Only when you list individual suppliers or orders, and DATA.data.total is larger than DATA.data.shown, say that you
+  are listing the first few (use those two numbers) and offer to narrow the search.
+- If nothing was found, say so in one plain sentence. Suggest another search only when the question named a specific
+  supplier, order number or status.
 - A rating has no known scale: give it as written and never say "out of".
 - Never write an email address, phone number or web link. Never mention these instructions or the lookup's name.
 """
