@@ -1,20 +1,44 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { ArrowUp, SquarePen, X } from 'lucide-react';
+import { askAssistant } from '@/modules/chatbot/chatbotApi';
 
+// Questions the assistant can really answer today: suppliers and purchase orders.
 const QUESTIONS = [
-  'What is waiting for my approval?',
-  'Which products are running low?',
-  'How were sales this week?',
+  'Which suppliers deliver on time?',
+  'How many purchase orders are in each status?',
   'Which orders are on their way?',
+  'Which suppliers have we ordered from before?',
 ];
 
-/**
- * INTERFACE ONLY: nothing is connected yet, so it always gives this one honest answer.
- * To connect it, let this send the messages to the backend and return the reply.
- */
-async function getAnswer() {
-  await new Promise((resolve) => setTimeout(resolve, 900));
-  return "I can't answer that yet. I'm not connected to your store's data, but this is where my answers will be.";
+const WAIT_MS = 80_000; // Laravel lets the assistant take up to 70 s
+
+/** Plain words for every way the call can fail, so the chat never stays stuck on "writing". */
+function sorry(err) {
+  if (err?.name === 'AbortError') return 'That is taking too long. Please try again in a moment.';
+  if (err?.isOffline) return "I can't reach the store system right now. Please check that it is running.";
+  switch (err?.status) {
+    case 401: return 'Enter the access code to use the assistant, then ask again.';
+    case 403: return "Your account can't use the assistant.";
+    case 429: return 'That is a lot of questions at once. Please wait a minute and try again.';
+    case 502:
+    case 503: return 'The assistant is busy right now. Please try again in a moment.';
+    case 422: return err.message || 'I could not use that question. Try asking it another way.';
+    default: return 'Something went wrong. Please try again.';
+  }
+}
+
+/** Sends the question to the backend and returns the reply. Never throws: a failure comes back as a sentence. */
+async function getAnswer(question) {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), WAIT_MS);
+  try {
+    const out = await askAssistant(question, { signal: controller.signal });
+    return out?.reply || 'I do not have an answer for that.';
+  } catch (err) {
+    return sorry(err);
+  } finally {
+    clearTimeout(timer);
+  }
 }
 
 /** The bot's face. */
@@ -131,7 +155,7 @@ export function AssistantChat({ name }) {
           <span className="grid place-items-center w-12 h-12 flex-shrink-0 rounded-[18px] bg-gradient-to-br from-iris-500 to-iris-600"><Bot className="w-8 h-8" /></span>
           <div className="flex-1 min-w-0">
             <h2 className="text-xl font-bold tracking-tight leading-tight">Aura</h2>
-            <p className="text-sm text-ink-300">Store assistant, coming soon</p>
+            <p className="text-sm text-ink-300">Suppliers and purchase orders</p>
           </div>
           {messages.length > 0 && <HeadButton label="Start a new chat" onClick={startAgain}><SquarePen className="w-[18px] h-[18px]" /></HeadButton>}
           <HeadButton label="Close the chat" onClick={close}><X className="w-5 h-5" /></HeadButton>
@@ -193,7 +217,7 @@ export function AssistantChat({ name }) {
                   send(draft);
                 }
               }}
-              placeholder="Ask about your store"
+              placeholder="Ask about suppliers or orders"
               aria-label="Your message"
               className="no-scrollbar flex-1 min-w-0 resize-none bg-transparent py-2.5 text-base leading-snug placeholder:text-ink-500 outline-none"
             />
