@@ -9,8 +9,10 @@ import {
   Users,
   PanelLeftClose,
   PanelLeftOpen,
+  Crown,
   X
 } from 'lucide-react';
+import { useCurrentUser } from '../../lib/auth/CurrentUserContext';
 import { ShelfArt } from '../ui/ShelfArt';
 
 // To add a page: one line here, and its route in App.jsx.
@@ -30,6 +32,7 @@ const NAV_GROUPS = [
     items: [
       { id: 'settings', label: 'Settings', icon: Settings },
       { id: 'users', label: 'User Management', icon: Users },
+      { id: 'owner', label: 'Owner console', icon: Crown, adminOnly: true },
     ]
   }
 ];
@@ -49,6 +52,9 @@ function Logo() {
 
 export function Sidebar({ currentRoute, setCurrentRoute, isCollapsed, setIsCollapsed, isMobileOpen, setIsMobileOpen }) {
   const mini = isCollapsed && !isMobileOpen;
+  const { role } = useCurrentUser();
+  // The server decides who may read the Owner data; this only hides the menu item from other roles.
+  const groups = NAV_GROUPS.map((g) => ({ ...g, items: g.items.filter((i) => !i.adminOnly || role === 'admin') }));
 
   // The light tab that opens into the page slides to the chosen item.
   const activeRef = useRef(null);
@@ -89,7 +95,7 @@ export function Sidebar({ currentRoute, setCurrentRoute, isCollapsed, setIsColla
           {tabTop !== null && (
             <span className="nav-tab absolute left-3 right-0 top-0 h-12 rounded-l-[24px] bg-page" style={{ transform: `translateY(${tabTop}px)` }} aria-hidden="true" />
           )}
-          {NAV_GROUPS.map((group, i) => (
+          {groups.map((group, i) => (
             <nav key={group.label} aria-label={group.label}>
               <div className={`flex items-end h-9 pb-2 ${i ? 'mt-4' : ''}`}>
                 {mini
