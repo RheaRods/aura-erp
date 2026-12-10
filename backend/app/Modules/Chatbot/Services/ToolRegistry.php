@@ -3,6 +3,7 @@
 namespace App\Modules\Chatbot\Services;
 
 use App\Modules\Chatbot\Contracts\ChatTool;
+use App\Modules\Chatbot\Contracts\SuggestsActions;
 use App\Modules\Chatbot\Support\ChatbotException;
 use Illuminate\Support\Facades\Validator;
 use LogicException;
@@ -56,6 +57,18 @@ final class ToolRegistry
     /** @throws ChatbotException unknown tool or arguments that break the tool's rules */
     public function execute(string $name, array $args): array
     {
+        return $this->executeWithActions($name, $args)['data'];
+    }
+
+    /**
+     * Same as execute(), and also the page keys the tool suggests opening (see Support\PageCatalog).
+     *
+     * @return array{data: array, actions: list<string>}
+     *
+     * @throws ChatbotException unknown tool or arguments that break the tool's rules
+     */
+    public function executeWithActions(string $name, array $args): array
+    {
         $tool = $this->tools[$name] ?? throw new ChatbotException('The assistant asked for something I am not allowed to look up.', 502, 'unknown_tool');
 
         $validator = Validator::make($args, $tool->rules());
@@ -64,6 +77,9 @@ final class ToolRegistry
         }
 
         // validated() keeps only the keys the tool has rules for.
-        return $tool->run($validator->validated());
+        $valid = $validator->validated();
+        $data = $tool->run($valid);
+
+        return ['data' => $data, 'actions' => $tool instanceof SuggestsActions ? array_values($tool->actions($valid, $data)) : []];
     }
 }

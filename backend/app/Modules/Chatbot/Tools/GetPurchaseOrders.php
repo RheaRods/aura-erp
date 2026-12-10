@@ -3,6 +3,7 @@
 namespace App\Modules\Chatbot\Tools;
 
 use App\Modules\Chatbot\Contracts\ChatTool;
+use App\Modules\Chatbot\Contracts\SuggestsActions;
 use App\Modules\Procurement\Models\PurchaseOrder;
 use App\Modules\Procurement\Support\PurchaseOrderStatus;
 use Illuminate\Validation\Rule;
@@ -22,7 +23,7 @@ use Illuminate\Validation\Rule;
  * NEVER sent: who created or approved it, cancellation reason, emails, dispatch
  * attempts, supplier replies, invoices, unit prices, ids, supplier contact data.
  */
-final class GetPurchaseOrders implements ChatTool
+final class GetPurchaseOrders implements ChatTool, SuggestsActions
 {
     private const DEFAULT_LIMIT = 5;
     private const MAX_LINES = 10;
@@ -135,5 +136,12 @@ final class GetPurchaseOrders implements ChatTool
     private function like(string $term): string
     {
         return '%'.addcslashes(mb_strtolower($term), '%_\\').'%';
+    }
+
+    public function actions(array $args, array $data): array
+    {
+        $onTheWay = [PurchaseOrderStatus::DISPATCHED, PurchaseOrderStatus::OUT_FOR_DELIVERY, PurchaseOrderStatus::DELIVERED];
+
+        return in_array($args['status'] ?? null, $onTheWay, true) ? ['purchase_orders', 'deliveries'] : ['purchase_orders'];
     }
 }

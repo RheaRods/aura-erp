@@ -33,6 +33,7 @@ return [
     'tools' => [
         \App\Modules\Chatbot\Tools\GetSuppliers::class,
         \App\Modules\Chatbot\Tools\GetPurchaseOrders::class,
+        \App\Modules\Chatbot\Tools\OpenPage::class,
     ],
 
     /*

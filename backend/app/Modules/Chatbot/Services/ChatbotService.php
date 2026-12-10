@@ -3,6 +3,7 @@
 namespace App\Modules\Chatbot\Services;
 
 use App\Modules\Chatbot\Support\ChatbotException;
+use App\Modules\Chatbot\Support\PageCatalog;
 use App\Modules\Procurement\Support\ActingUser;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Str;
@@ -48,10 +49,13 @@ class ChatbotService
         )['result'];
 
         $used = [];
+        $actions = [];
         if ($plan['tool'] === null) {
             $reply = $plan['reply'];
         } else {
-            $data = $this->tools->execute($plan['tool'], $plan['args']);
+            $done = $this->tools->executeWithActions($plan['tool'], $plan['args']);
+            $data = $done['data'];
+            $actions = PageCatalog::buttons($done['actions']);
             $this->requireSmallEnough($data);
             $used[] = $plan['tool'];
 
@@ -63,8 +67,9 @@ class ChatbotService
         // Metadata only: never the question text or the data.
         Log::info('chatbot.message', ['request_id' => $requestId, 'role' => $this->user->role(), 'tools' => $used]);
 
-        // "actions" is reserved for confirm-first actions in a later phase; always empty in v1.
-        return ['reply' => $reply, 'tools_used' => $used, 'request_id' => $requestId, 'actions' => []];
+        // "actions" are buttons that open a page. They come from the tool that ran (PageCatalog keys), never from the AI's words,
+        // and nothing happens until the manager presses one. Actions that change data are a later, confirm-first phase.
+        return ['reply' => $reply, 'tools_used' => $used, 'request_id' => $requestId, 'actions' => $actions];
     }
 
     private function requireAllowedRole(): void

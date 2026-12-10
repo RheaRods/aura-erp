@@ -5,9 +5,10 @@ import api from '@/lib/api';
 import { accessHeaders, lock } from '@/modules/procurement/api/accessCode';
 
 /** Ask one question. Resolves to { reply, tools_used, request_id, actions }. Rejects with an ApiError. */
-export async function askAssistant(message, { signal } = {}) {
+/** history: the earlier turns of this chat as [{ role: 'user' | 'assistant', content }], so follow-up questions make sense. */
+export async function askAssistant(message, { signal, history = [] } = {}) {
   try {
-    return await api.post('/api/chatbot/message', { message }, { headers: accessHeaders(), signal });
+    return await api.post('/api/chatbot/message', history.length ? { message, history } : { message }, { headers: accessHeaders(), signal });
   } catch (err) {
     if (err.status === 401) lock(); // the backend asks for the access code
     throw err;

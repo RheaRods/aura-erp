@@ -3,6 +3,7 @@
 namespace App\Modules\Chatbot\Tools;
 
 use App\Modules\Chatbot\Contracts\ChatTool;
+use App\Modules\Chatbot\Contracts\SuggestsActions;
 use App\Modules\Procurement\Models\Supplier;
 use App\Modules\Procurement\Support\PurchaseOrderStatus;
 use Illuminate\Database\Eloquent\Builder;
@@ -21,7 +22,7 @@ use Illuminate\Validation\Rule;
  * single supplier) the dates and delay of its last five deliveries.
  * NEVER sent: phone, email, address, coordinates, website, ids, prices.
  */
-final class GetSuppliers implements ChatTool
+final class GetSuppliers implements ChatTool, SuggestsActions
 {
     private const GROUPS = ['own', 'discovered', 'ordered'];
 
@@ -145,5 +146,10 @@ final class GetSuppliers implements ChatTool
                 ->orWhereHas('orderHistory')
                 ->orWhereHas('purchaseOrders', fn ($po) => $po->whereIn('status', self::ORDERED))),
         };
+    }
+
+    public function actions(array $args, array $data): array
+    {
+        return ['suppliers'];
     }
 }

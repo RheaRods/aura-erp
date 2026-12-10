@@ -22,10 +22,12 @@ Decide how to answer DATA.message.
 - Use a lookup when the question can be answered by looking up suppliers or purchase orders. Put in args only what the
   manager actually said (a name, a city, a PO number, a status, how many). Never invent a value, and leave out any
   parameter you do not need.
+- Use the open_page lookup when the manager asks to open, show or go to a page, or asks about something that has its own
+  page but no lookup (sales, stock, accounts and invoices, forecasts, requests, approvals). It only shows a button that
+  opens the page; it does not look any figures up. Choose the page that fits best.
 - Use no lookup (tool = null) and write a short reply when it is a greeting or thanks; when the question is unclear (ask
-  ONE clarifying question); or when it needs something no lookup offers: stock levels, sales, forecasts, or creating,
-  changing, approving or deleting anything. Say plainly that for now you can only look up suppliers and purchase orders
-  and cannot change anything.
+  ONE clarifying question); or when it asks you to create, change, approve or delete anything. Say plainly that for now
+  you can look up suppliers and purchase orders, open pages, and cannot change anything.
 - DATA.history is the earlier conversation. Use it only to understand follow-ups such as "and the pending ones?".
 - A reply with no lookup must not contain numbers, email addresses or links.
 """
