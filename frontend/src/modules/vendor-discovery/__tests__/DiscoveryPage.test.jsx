@@ -22,34 +22,58 @@ const req = (o = {}) => ({ id: 'r1', product: { product_name: 'Dark Chocolate', 
 afterEach(cleanup);
 beforeEach(() => {
   vi.resetAllMocks();
+  // small screen: tapping a row opens the drawer (on a wide screen it only picks the row)
+  window.matchMedia = vi.fn().mockReturnValue({ matches: false });
   useLocked.mockReturnValue(false);
   useCurrentUser.mockReturnValue({ profile: { role: 'manager' } });
   procurementApi.listRequests.mockResolvedValue({ data: [req(), req({ id: 'r2', product: { product_name: 'Rice' }, quantity: 5, priority: 'low' })] });
 });
 
+const row = name => screen.getByRole('button', { name: new RegExp(name) });
+
 describe('DiscoveryPage', () => {
   it('asks only for requests that wait for suppliers, and lists them', async () => {
     render(<DiscoveryPage />);
-    expect(await screen.findByText('Dark Chocolate')).toBeInTheDocument();
-    expect(screen.getByText('Rice')).toBeInTheDocument();
+    expect(await screen.findByRole('button', { name: /Dark Chocolate/ })).toBeInTheDocument();
+    expect(row('Rice')).toBeInTheDocument();
     expect(procurementApi.listRequests.mock.calls[0][0]).toMatchObject({ status: 'pending' });
-    expect(screen.getByText('Pick a request')).toBeInTheDocument();
   });
 
-  it('opens the search for the request you pick; a manager may review', async () => {
+  it('the number cards show real counts from the list', async () => {
     render(<DiscoveryPage />);
-    await userEvent.click(await screen.findByText('Dark Chocolate'));
+    await screen.findByRole('button', { name: /Dark Chocolate/ });
+    const card = label => [...document.querySelectorAll('.rise.rounded-3xl')].find(c => c.textContent.startsWith(label));
+    expect(card('Waiting for suppliers')).toHaveTextContent('2requests');
+    expect(card('Urgent')).toHaveTextContent('0requests');
+    expect(card('High')).toHaveTextContent('1request');
+    expect(card('Medium or low')).toHaveTextContent('1requests');
+  });
+
+  it('opens the vendors drawer for the request you pick; a manager may review', async () => {
+    render(<DiscoveryPage />);
+    await userEvent.click(await screen.findByRole('button', { name: /Dark Chocolate/ }));
     expect(screen.getByText('panel r1 review=true')).toBeInTheDocument();
-    await userEvent.click(screen.getByText('Rice'));
+    expect(screen.getByRole('dialog', { name: /Vendors for Dark Chocolate/ })).toBeInTheDocument();
+    await userEvent.keyboard('{Escape}');
+    expect(screen.queryByText('panel r1 review=true')).not.toBeInTheDocument();
+    await userEvent.click(row('Rice'));
     expect(screen.getByText('panel r2 review=true')).toBeInTheDocument();
   });
 
   it('a buyer can search but not review, and is told why', async () => {
     useCurrentUser.mockReturnValue({ profile: { role: 'buyer' } });
     render(<DiscoveryPage />);
-    await userEvent.click(await screen.findByText('Dark Chocolate'));
+    await userEvent.click(await screen.findByRole('button', { name: /Dark Chocolate/ }));
     expect(screen.getByText('panel r1 review=false')).toBeInTheDocument();
-    expect(screen.getByText(/Only a manager or an admin/)).toBeInTheDocument();
+    expect(screen.getByText(/Only a manager can add a vendor/)).toBeInTheDocument();
+  });
+
+  it('filters the list by priority', async () => {
+    render(<DiscoveryPage />);
+    await screen.findByRole('button', { name: /Dark Chocolate/ });
+    await userEvent.click(screen.getByRole('button', { name: /^low/ }));
+    expect(screen.queryByRole('button', { name: /Dark Chocolate/ })).not.toBeInTheDocument();
+    expect(row('Rice')).toBeInTheDocument();
   });
 
   it('says so when nothing is waiting', async () => {

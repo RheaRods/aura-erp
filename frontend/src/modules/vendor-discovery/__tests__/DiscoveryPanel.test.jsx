@@ -97,7 +97,7 @@ describe('DiscoveryPanel', () => {
     render(<DiscoveryPanel requestId="r1" canReview={false} />);
     expect(await screen.findByText('Goa Foods')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Approve' })).toBeNull();
-    expect(screen.getByText(/waiting for a manager or admin/i)).toBeInTheDocument();
+    expect(screen.getByText(/waiting for a manager/i)).toBeInTheDocument();
   });
 
   it('search is disabled while vendors are still waiting for review', async () => {

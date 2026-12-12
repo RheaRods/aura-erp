@@ -9,7 +9,7 @@ import CandidateCard from './CandidateCard';
  *
  * Props
  *   requestId   procurement_requests.id (uuid)
- *   canReview   true for manager / admin. The server enforces the role too; this only hides buttons.
+ *   canReview   true for a manager. The server enforces the role too; this only hides buttons.
  *   onChanged   called after a vendor is approved, so the host screen can reload its supplier list
  */
 export default function DiscoveryPanel({ requestId, canReview = false, onChanged }) {
@@ -91,20 +91,20 @@ export default function DiscoveryPanel({ requestId, canReview = false, onChanged
         {hasSample && (
           <Notice>Sample data: no live web search is connected, so these vendors are not real and cannot be approved.</Notice>
         )}
-        {pending.length > 0 && !canReview && <Notice>These vendors are waiting for a manager or admin to review them.</Notice>}
+        {pending.length > 0 && !canReview && <Notice>These vendors are waiting for a manager to review them.</Notice>}
 
-        {loading && <p className="text-sm text-ink-400">Loading…</p>}
+        {loading && <p className="text-sm text-ink-500" role="status">Loading…</p>}
 
         {none && (
           <EmptyBlock
             title="No eligible vendors found"
-            text={outcome.message || 'Revise the search, or add a vendor by hand in the Vendor Discovery module.'}
+            text={outcome.message || 'Try again later, or add a vendor by hand in Suppliers.'}
             action={<Button onClick={search} busy={searching}>Search again</Button>}
           />
         )}
 
         {pending.length > 0 && (
-          <ul className="space-y-2" aria-label="Vendors waiting for review">
+          <ul className="space-y-3" aria-label="Vendors waiting for review">
             {pending.map(c => (
               <CandidateCard
                 key={c.id}
@@ -120,8 +120,8 @@ export default function DiscoveryPanel({ requestId, canReview = false, onChanged
 
         {reviewed.length > 0 && (
           <details>
-            <summary className="text-sm text-ink-600 cursor-pointer">Already reviewed ({reviewed.length})</summary>
-            <ul className="space-y-2 mt-2" aria-label="Reviewed vendors">
+            <summary className="text-sm font-semibold text-ink-600 cursor-pointer">Already reviewed ({reviewed.length})</summary>
+            <ul className="space-y-3 mt-3" aria-label="Reviewed vendors">
               {reviewed.map(c => (
                 <CandidateCard key={c.id} candidate={c} canReview={false} busy={false} onApprove={() => {}} onReject={() => {}} />
               ))}

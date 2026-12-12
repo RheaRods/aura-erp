@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { ExternalLink } from 'lucide-react';
-import { Button, StatusBadge, Notice } from '@/modules/procurement/components/ui';
+import { Button, StatusBadge, Notice, inputClass } from '@/modules/procurement/components/ui';
 import { inr } from '@/modules/procurement/utils/format';
 
 /** Only http(s) links are ever rendered as links (search results are untrusted text). */
@@ -20,7 +20,7 @@ function Fact({ label, children }) {
   return (
     <div className="flex gap-2 text-sm">
       <dt className="w-28 flex-shrink-0 text-ink-500">{label}</dt>
-      <dd className="text-ink-900">{children ?? <span className="text-ink-400">Not found</span>}</dd>
+      <dd className="text-ink-900">{children ?? <span className="text-ink-500">Not found</span>}</dd>
     </div>
   );
 }
@@ -38,16 +38,16 @@ export default function CandidateCard({ candidate: c, canReview, busy, onApprove
   const close = () => { setMode(null); setComment(''); };
 
   return (
-    <li className="border border-ink-200 rounded-2xl p-3 bg-white">
+    <li className="rise rounded-[20px] bg-white p-4">
       <div className="flex flex-wrap items-start justify-between gap-2">
         <div>
-          <p className="text-sm font-semibold text-ink-900">{c.name}</p>
+          <p className="text-[17px] leading-snug font-bold text-ink-900">{c.name}</p>
           {site ? (
-            <a href={site} target="_blank" rel="noopener noreferrer" className="text-xs text-iris-700 hover:underline inline-flex items-center gap-1">
+            <a href={site} target="_blank" rel="noopener noreferrer" className="text-[13px] text-iris-700 hover:underline inline-flex items-center gap-1">
               {c.domain} <ExternalLink className="w-3 h-3" aria-hidden="true" />
             </a>
           ) : (
-            <span className="text-xs text-ink-500">{c.domain}</span>
+            <span className="text-[13px] text-ink-500">{c.domain}</span>
           )}
         </div>
         <div className="flex flex-wrap gap-1.5">
@@ -74,7 +74,7 @@ export default function CandidateCard({ candidate: c, canReview, busy, onApprove
         </Fact>
       </dl>
 
-      {!pending && c.review_comment && <p className="mt-2 text-xs text-ink-500">Reviewer note: {c.review_comment}</p>}
+      {!pending && c.review_comment && <p className="mt-2 text-[13px] text-ink-500">Reviewer note: {c.review_comment}</p>}
 
       {pending && canReview && mode === null && (
         <div className="mt-3 flex gap-2">
@@ -86,14 +86,14 @@ export default function CandidateCard({ candidate: c, canReview, busy, onApprove
       {pending && canReview && mode && (
         <div className="mt-3 space-y-2">
           {mode === 'approve' && <Notice tone="blue">This adds {c.name} to the shared suppliers list as a discovered supplier.</Notice>}
-          <label className="block text-xs text-ink-600">
+          <label className="block text-[13px] font-semibold text-ink-700">
             {mode === 'approve' ? 'Note (optional)' : 'Reason (required)'}
             <textarea
               value={comment}
               onChange={e => setComment(e.target.value)}
               rows={2}
               maxLength={1000}
-              className="mt-1 w-full text-sm border border-ink-300 rounded-xl px-2 py-1"
+              className={`${inputClass} mt-1`}
             />
           </label>
           <div className="flex gap-2">
