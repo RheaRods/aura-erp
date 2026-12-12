@@ -12,7 +12,7 @@ class InventoryServiceProvider extends ServiceProvider
         // Same pattern as the Procurement and Trends modules.
         // No loadMigrationsFrom(): the inventory tables already exist in the shared Supabase database.
         Route::prefix('api/inventory')
-            ->middleware('api')
+            ->middleware(['api', 'auth:sanctum', 'role:manager,admin'])
             ->name('inventory.')
             ->group(__DIR__.'/routes.php');
     }

@@ -14,7 +14,7 @@ class TrendsServiceProvider extends ServiceProvider
         // No loadMigrationsFrom() on purpose: this module has no migrations.
         // The trend tables already exist in the shared Supabase database.
         Route::prefix('api/trends')
-            ->middleware('api')
+            ->middleware(['api', 'auth:sanctum', 'role:manager,admin'])
             ->name('trends.')
             ->group(__DIR__.'/routes.php');
     }

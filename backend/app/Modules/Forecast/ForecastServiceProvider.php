@@ -13,7 +13,7 @@ class ForecastServiceProvider extends ServiceProvider
         // /api/forecast with the "api" middleware group.
         // No migrations: demand_forecast already exists in the shared database.
         Route::prefix('api/forecast')
-            ->middleware('api')
+            ->middleware(['api', 'auth:sanctum', 'role:manager,admin'])
             ->name('forecast.')
             ->group(__DIR__.'/routes.php');
     }
