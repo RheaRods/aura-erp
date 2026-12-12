@@ -6,7 +6,7 @@ Source of truth is the real schema (`docs/schema/live_schema.md` in the ERP repo
 
 
 ## STATUS UPDATE: sections 1 to 3 are now built (Laravel branch `owner-console`, module `backend/app/Modules/Owner`)
-Read-only, admin only (`PROCUREMENT_ACTING_ROLE=admin`), GET only, no migrations. Not merged yet: until your team merges it and
+Read-only, admin only (`auth:sanctum` + `role:admin`, sign in through `/api/auth/login`), GET only, no migrations. Not merged yet: until your team merges it and
 runs it, these endpoints answer 404 and the console keeps showing "not connected". Differences from the proposal below:
 * `GET /api/owner/sales/summary` also returns `units`, `basis` and a `previous` object (the period of equal length just before), for "vs last period".
 * `GET /api/owner/inventory` returns `{ data: [...], meta: { current_page, last_page, per_page, total } }`; `stock_status` is `in_stock | low | out | unknown` (`unknown` = no stock_ledger row, never guessed). `GET /api/owner/inventory/health` returns `{ in_stock, low, out, unknown, total }`.

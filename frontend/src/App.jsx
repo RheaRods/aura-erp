@@ -10,6 +10,7 @@ import { Sales } from './pages/Sales';
 import { Accounts } from './pages/Accounts';
 import { Settings } from './pages/Settings';
 import { Users } from './pages/Users';
+import { useCurrentUser } from './lib/auth/CurrentUserContext';
 // Loaded only when the owner opens it, so the charts library stays out of everyone else's first download.
 const OwnerPage = lazy(() => import('./modules/owner/pages/OwnerPage').then((m) => ({ default: m.OwnerPage })));
 
@@ -22,7 +23,9 @@ import {
 } from './data/mockData';
 
 export function App() {
-  const [currentRoute, setCurrentRoute] = useState('dashboard');
+  const { role } = useCurrentUser();
+  // An admin lands on the Owner console right after signing in; everyone else starts on the dashboard.
+  const [currentRoute, setCurrentRoute] = useState(() => (role === 'admin' ? 'owner' : 'dashboard'));
   const [isCollapsed, setIsCollapsed] = useState(() => {
     return localStorage.getItem('aura_sidebar_collapsed') === 'true';
   });

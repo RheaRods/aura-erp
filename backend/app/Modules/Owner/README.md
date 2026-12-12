@@ -4,9 +4,9 @@ Read-only reports for the **Owner Console** (the `aura-chatbots` frontend). **It
 every route is `GET`, and it has no migrations. It reads tables other modules own (`sales_order`, `item_master`, `stock_ledger`,
 `audit_log`, `activity_log`, `user_profiles`) and changes none of them.
 
-Loaded by `OwnerServiceProvider` under `/api/owner` (added to `bootstrap/providers.php`). Guards, in order: Procurement's
-`RequireAccessCode` (online backends only), `api`, `procurement.acting-user`, then **`OwnerOnly`: role must be `admin`**
-(`PROCUREMENT_ACTING_ROLE=admin` in `backend/.env` until the shared login exists). A manager or buyer gets 403.
+Loaded by `OwnerServiceProvider` under `/api/owner` (added to `bootstrap/providers.php`). Guards: `api`, `auth:sanctum`
+(the person must be signed in through `POST /api/auth/login`), then `role:admin` (alias from the Auth module). Not signed in gets 401;
+a manager or staff member gets 403. There is no access code and no shared acting user (`PROCUREMENT_ACTING_ROLE` is not used here).
 
 | Endpoint | Query | Answers |
 |---|---|---|
@@ -34,7 +34,7 @@ No endpoint edits or deletes anything, including the logs. Supplier invoices and
 
 ## Tests
 * `tests/Unit/Owner/*`: date periods, stock status. Plain PHP, no database.
-* `tests/Feature/Owner/OwnerAccessTest.php`: admin only, every route GET-only, bad input is a 422. No database.
+* `tests/Feature/Owner/OwnerAccessTest.php`: signed-in admin only (401 / 403 otherwise), every route GET-only, bad input is a 422. No database.
 * The SQL was also run on a real PostgreSQL 16 with the live column types and a fixture whose expected numbers were worked out
   independently (boundary times, a NULL `tot_amt`, an order with two lines, blank and NULL categories, tied and NULL stock dates,
   `%` and `_` in a search, a non-UTC session time zone): 47 checks. The fixture and runner are not part of this module.

@@ -3,9 +3,8 @@
 // answer it got (or nothing if it never loaded), so a page you come back to shows its numbers straight away while the
 // fresh answer loads quietly. Called to load, it asks the server.
 import api from '@/lib/api';
-import { accessHeaders, lock } from '@/modules/procurement/api/accessCode';
 
-// Until the Owner routes use the signed-in user's token alone (see README), an online backend also wants the shared access code.
+// No access code here: lib/api.js adds the signed-in user's token to every call, and the server lets only admins in.
 
 // The server answers one request at a time and each takes a few seconds, so identical requests are shared:
 // the same URL asked again within CACHE_MS reuses the first request (also while it is still loading).
@@ -19,8 +18,7 @@ const get = (path, query) => (o = {}) => {
   if (o.peek) return lastAnswer.get(key);
   const hit = inFlight.get(key);
   if (hit && Date.now() - hit.at < CACHE_MS) return hit.promise;
-  const promise = api.get(`/api/owner/${path}`, { query, headers: accessHeaders() }); // no abort signal: other callers may be sharing this request
-  promise.catch((err) => { if (err.status === 401) lock(); });
+  const promise = api.get(`/api/owner/${path}`, { query }); // no abort signal: other callers may be sharing this request
   inFlight.set(key, { at: Date.now(), promise });
   promise.then((data) => lastAnswer.set(key, data), () => { if (inFlight.get(key)?.promise === promise) inFlight.delete(key); });
   return promise;

@@ -40,9 +40,9 @@ Procurement is not a tab. It is its own page in the ERP menu, and links here ope
 ## Access
 
 - The menu item and the page are admin-only, which is only a convenience. The server must refuse other roles itself.
-- For now the Owner API is guarded like Procurement (shared access code plus the acting user in the server's `.env`).
-  The plan is to move it to `auth:sanctum` + `role:admin` so that each signed-in person is checked.
-  When that happens, remove the access-code header in `api/ownerApi.js`.
+- The Owner API is guarded by `auth:sanctum` + `role:admin`: each signed-in person is checked on the server.
+  `lib/api.js` sends the login token automatically, so `api/ownerApi.js` sends no access code.
+- After an admin signs in, `App.jsx` opens the Owner console first. Other roles start on the dashboard.
 
 ## Needs `recharts`
 

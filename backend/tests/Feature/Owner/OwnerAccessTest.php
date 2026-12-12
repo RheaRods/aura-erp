@@ -2,21 +2,20 @@
 
 namespace Tests\Feature\Owner;
 
+use App\Modules\Auth\Models\AppUser;
 use Illuminate\Support\Facades\Route;
+use Laravel\Sanctum\Sanctum;
 use Tests\TestCase;
 
-/** Only the owner (admin) gets in, and nothing under /api/owner can write. No database is touched. */
+/**
+ * Only a signed-in admin gets in, and nothing under /api/owner can write.
+ * Sanctum::actingAs() stands in for a real login, so no database is touched.
+ */
 class OwnerAccessTest extends TestCase
 {
-    private const USER = '01a235df-8e3e-7ac4-9dbf-96809eea3f82';
-
-    private function actAs(?string $role): void
+    private function signInAs(string $role): void
     {
-        config([
-            'procurement.access_code' => null,
-            'procurement.acting_user.id' => $role === null ? null : self::USER,
-            'procurement.acting_user.role' => $role,
-        ]);
+        Sanctum::actingAs(new AppUser(['name' => 'Test', 'email' => 'test@example.com', 'role' => $role]), ['*']);
     }
 
     /** @return list<string> */
@@ -25,18 +24,25 @@ class OwnerAccessTest extends TestCase
         return ['sales/summary', 'sales/trend', 'sales/top-products', 'sales/by-category', 'inventory', 'inventory/health', 'activity'];
     }
 
-    public function test_nobody_configured_is_refused(): void
+    public function test_nobody_signed_in_is_refused(): void
     {
-        $this->actAs(null);
         foreach ($this->urls() as $u) {
-            $this->getJson("/api/owner/{$u}")->assertStatus(403);
+            $this->getJson("/api/owner/{$u}")->assertStatus(401);
         }
     }
 
-    public function test_manager_and_buyer_are_refused_on_every_route(): void
+    public function test_the_shared_access_code_alone_no_longer_opens_anything(): void
+    {
+        config(['procurement.access_code' => 'some-code']);
+        foreach ($this->urls() as $u) {
+            $this->getJson("/api/owner/{$u}", ['X-Access-Code' => 'some-code'])->assertStatus(401);
+        }
+    }
+
+    public function test_manager_and_staff_are_refused_on_every_route(): void
     {
         foreach (['manager', 'staff', 'buyer'] as $role) {
-            $this->actAs($role);
+            $this->signInAs($role);
             foreach ($this->urls() as $u) {
                 $this->getJson("/api/owner/{$u}")->assertStatus(403);
             }
@@ -45,7 +51,7 @@ class OwnerAccessTest extends TestCase
 
     public function test_the_admin_gets_past_the_guard(): void
     {
-        $this->actAs('admin');
+        $this->signInAs('admin');
         // 422 = got in: the dates are refused before any query runs
         $this->getJson('/api/owner/sales/summary?from=2026-12-10&to=2026-12-01')->assertStatus(422);
         $this->getJson('/api/owner/sales/summary?from=2026-02-30')->assertStatus(422);
@@ -57,7 +63,7 @@ class OwnerAccessTest extends TestCase
         $this->getJson('/api/owner/activity?user_id=not-a-uuid')->assertStatus(422);
     }
 
-    public function test_every_owner_route_is_read_only(): void
+    public function test_every_owner_route_is_read_only_and_needs_sanctum_and_admin(): void
     {
         $checked = 0;
         foreach (Route::getRoutes()->getRoutes() as $route) {
@@ -65,6 +71,9 @@ class OwnerAccessTest extends TestCase
                 continue;
             }
             $this->assertSame(['GET', 'HEAD'], $route->methods(), $route->uri().' must be GET only');
+            $middleware = $route->gatherMiddleware();
+            $this->assertContains('auth:sanctum', $middleware, $route->uri().' must need a signed-in user');
+            $this->assertContains('role:admin', $middleware, $route->uri().' must be admin only');
             $checked++;
         }
         $this->assertGreaterThanOrEqual(7, $checked);
