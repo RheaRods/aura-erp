@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, lazy, Suspense } from 'react';
 import { Sidebar } from './components/layout/Sidebar';
 import { TopHeader } from './components/layout/TopHeader';
 import { Toast } from './components/ui/Toast';
@@ -10,6 +10,9 @@ import { Sales } from './pages/Sales';
 import { Accounts } from './pages/Accounts';
 import { Settings } from './pages/Settings';
 import { Users } from './pages/Users';
+import { useCurrentUser } from './lib/auth/CurrentUserContext';
+// Loaded only when the owner opens it, so the charts library stays out of everyone else's first download.
+const OwnerPage = lazy(() => import('./modules/owner/pages/OwnerPage').then((m) => ({ default: m.OwnerPage })));
 
 import { 
   initialInventory, 
@@ -20,7 +23,9 @@ import {
 } from './data/mockData';
 
 export function App() {
-  const [currentRoute, setCurrentRoute] = useState('dashboard');
+  const { role } = useCurrentUser();
+  // An admin lands on the Owner console right after signing in; everyone else starts on the dashboard.
+  const [currentRoute, setCurrentRoute] = useState(() => (role === 'admin' ? 'owner' : 'dashboard'));
   const [isCollapsed, setIsCollapsed] = useState(() => {
     return localStorage.getItem('aura_sidebar_collapsed') === 'true';
   });
@@ -128,6 +133,12 @@ export function App() {
             />
           )}
           
+          {currentRoute === 'owner' && (
+            <Suspense fallback={<p className="p-6 text-sm text-ink-500">Loading the owner console…</p>}>
+              <OwnerPage />
+            </Suspense>
+          )}
+
           {currentRoute === 'settings' && <Settings showToast={showToast} />}
           
           {currentRoute === 'users' && (

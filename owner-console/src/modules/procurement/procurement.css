@@ -1,0 +1,76 @@
+/* Look of the Procurement module only. Colours (ink, iris) are in tailwind.config.js. */
+
+.procurement {
+  --page: #f1f0fb;
+  contain: inline-size; /* wide tables and menus scroll inside; they never widen the app */
+  font-family: 'Urbanist Variable', ui-sans-serif, system-ui, sans-serif;
+  font-size: 15px;
+  color: #1b1d31;
+  accent-color: #5546e0;
+}
+.procurement button,
+.procurement input,
+.procurement select,
+.procurement textarea {
+  font-family: inherit;
+}
+.procurement :is(button, a, summary, [tabindex]):focus-visible {
+  outline: 2px solid #7a6ff0;
+  outline-offset: 2px;
+}
+
+/* The filter strip that hangs into the dark board, with rounded inner corners. */
+.board-notch {
+  background: var(--page);
+  border-radius: 0 0 26px 26px;
+}
+.board-notch::before,
+.board-notch::after {
+  content: '';
+  position: absolute;
+  top: 0;
+  width: 20px;
+  height: 20px;
+}
+.board-notch::before {
+  left: -20px;
+  background: radial-gradient(circle at 0 100%, transparent 19.5px, var(--page) 20px);
+}
+.board-notch::after {
+  right: -20px;
+  background: radial-gradient(circle at 100% 100%, transparent 19.5px, var(--page) 20px);
+}
+
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+.no-scrollbar {
+  scrollbar-width: none;
+}
+.dark-scroll::-webkit-scrollbar-track {
+  background: transparent;
+}
+.dark-scroll::-webkit-scrollbar-thumb {
+  background: #3c4061;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .rise {
+    animation: rise 0.35s ease-out backwards;
+  }
+  .slide-in {
+    animation: slide-in 0.28s cubic-bezier(0.2, 0.8, 0.2, 1) backwards;
+  }
+}
+@keyframes rise {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+}
+@keyframes slide-in {
+  from {
+    transform: translateX(48px);
+    opacity: 0;
+  }
+}
