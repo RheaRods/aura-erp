@@ -11,7 +11,16 @@ from .schemas import Candidate, Evidence
 NOT_VENDOR_DOMAINS = {
     "wikipedia.org", "en.wikipedia.org", "youtube.com", "reddit.com", "quora.com", "pinterest.com",
     "facebook.com", "instagram.com", "twitter.com", "x.com", "linkedin.com", "medium.com",
+    # Shops that sell to shoppers, not to a store. B2B marketplaces (IndiaMART, TradeIndia) are kept on purpose.
+    "swiggy.com", "zepto.com", "zeptonow.com", "blinkit.com", "bigbasket.com", "amazon.in", "amazon.com",
+    "flipkart.com", "jiomart.com", "dmart.in", "dmartindia.com", "meesho.com", "snapdeal.com", "myntra.com",
+    "nykaa.com", "1mg.com", "pharmeasy.in", "netmeds.com", "licious.in", "freshtohome.com", "grofers.com",
 }
+
+# Pages that explain a product instead of selling it in bulk.
+_INFO_TITLE = re.compile(r"\b(ingredients|nutrition facts|health benefits|benefits of|recipe|how to|what is|review|vs\.?|guide)\b", re.I)
+_B2B_WORDS = re.compile(r"\b(wholesale|wholesaler|bulk|distributor|dealer|supplier|stockist|trader|b2b|manufacturer|moq)\b", re.I)
+_CONSUMER_TITLE = re.compile(r"\bbuy\b.*\b(online|at best price)\b", re.I)
 
 CERTS = {
     "FSSAI": r"\bfssai\b", "ISO 9001": r"\biso\s*9001\b", "ISO 22000": r"\biso\s*22000\b",
@@ -64,6 +73,11 @@ def candidate_from_result(res: dict, product: str, brand: str | None, city: str 
     if not is_vendor_domain(domain):
         return None
     text = f"{res.get('title', '')}. {res.get('content', '')}"
+    title0 = res.get("title") or ""
+    if _INFO_TITLE.search(title0) and not _B2B_WORDS.search(title0):
+        return None                      # an article, not a seller
+    if _CONSUMER_TITLE.search(title0) and not _B2B_WORDS.search(text):
+        return None                      # a shopper-facing product page with no sign of bulk selling
     ev = extract_evidence(text, url)
     title = (res.get("title") or domain).strip()
     name = re.split(r"\s[|\-–—:]\s", title)[0].strip() or domain

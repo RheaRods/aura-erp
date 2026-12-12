@@ -148,3 +148,11 @@ def test_route_turns_tavily_failure_into_502(api, monkeypatch):
     r = api.post("/vendor-discovery/search", json=BODY, headers={"Authorization": "Bearer secret"})
     assert r.status_code == 502
     assert r.json()["detail"]["error"] == "search_failed"
+
+
+def test_retail_shops_and_articles_are_not_vendors():
+    from vendor_discovery.extract import candidate_from_result
+    assert candidate_from_result(res("https://www.swiggy.com/x", "Buy Amul Butter Online", "Amul butter 200 g Rs 120"), "Amul butter", None, None) is None
+    assert candidate_from_result(res("https://gharstuff.com/a", "Amul Butter 2026: Ingredients, Nutrition Facts", "all about butter"), "Amul butter", None, None) is None
+    assert candidate_from_result(res("https://shop.example/b", "Buy Amul Butter Online at best price", "Rs 120 each"), "Amul butter", None, None) is None
+    assert candidate_from_result(res("https://abc-distributors.example/b", "Buy Amul Butter Online", "Wholesale distributor of Amul butter, bulk orders"), "Amul butter", None, None) is not None

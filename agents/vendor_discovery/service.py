@@ -13,9 +13,9 @@ def build_queries(req: SearchRequest) -> list[str]:
     p = " ".join(x for x in [req.brand, req.product_name] if x)
     where = f" {req.city}" if req.city else ""
     return [
-        f"{p} wholesale distributor{where}",
-        f"{p} bulk supplier price list{where}",
-        f"{p} distributor FSSAI delivery{where}",
+        f"{p} wholesaler distributor dealer{where}",
+        f"{p} bulk supplier stockist price list{where}",
+        f"{p} B2B wholesale FSSAI GST delivery{where}",
     ]
 
 
