@@ -35,4 +35,24 @@ final class VendorKey
 
         return trim(preg_replace('/\s+/', ' ', $s));
     }
+
+    /** Phone as digits only, last 10 ("+91 98765 43210" => "9876543210"); '' when there is no usable number. */
+    public static function phone(?string $phone): string
+    {
+        $d = preg_replace('/\D+/', '', (string) $phone);
+
+        return strlen($d) >= 10 ? substr($d, -10) : '';
+    }
+
+    /** Marketplaces list many companies, so their domain can never identify ONE vendor. */
+    public static function isMarketplace(?string $domain): bool
+    {
+        foreach (['indiamart.com', 'tradeindia.com', 'exportersindia.com', 'justdial.com', 'sulekha.com', 'alibaba.com', 'ec21.com', 'go4worldbusiness.com'] as $m) {
+            if ($domain === $m || ($domain !== null && str_ends_with($domain, '.'.$m))) {
+                return true;
+            }
+        }
+
+        return false;
+    }
 }

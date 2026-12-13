@@ -1,16 +1,19 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { ArrowLeft, Clock, Flame, ListChecks, RefreshCw, TriangleAlert } from 'lucide-react';
+import { ArrowLeft, Clock, Flame, ListChecks, Plus, RefreshCw, TriangleAlert } from 'lucide-react';
 import { useCurrentUser } from '@/lib/auth/CurrentUserContext';
 import procurementApi from '@/modules/procurement/api/procurementApi';
 import { useLocked } from '@/modules/procurement/api/accessCode';
 import AccessCodeForm from '@/modules/procurement/components/AccessCodeForm';
 import { Button, Drawer, Notice, StatusBadge } from '@/modules/procurement/components/ui';
 import { Bars, Board, FilterPills, Journey, PageHead, PanelButton, PanelFoot, PanelHead, StatCard, StatRow, Tiles } from '@/modules/procurement/components/board';
+import CreateRequestDrawer from '@/modules/procurement/components/CreateRequestDrawer';
 import DiscoveryPanel from '../components/DiscoveryPanel';
 import { navigateTo } from '../navigation';
 
 const nameOf = r => r.product?.product_name || r.product_name || r.title || 'Request';
 const unitOf = r => r.product?.unit_of_measure || r.unit_of_measure || '';
+const typeOf = r => (r.request_type === 'new_item' ? 'New item' : 'Restock');
+const qtyOf = r => (r.quantity != null ? `${r.quantity} ${unitOf(r)}`.trim() : 'Quantity not set');
 const STEPS = ['Request', 'Find vendors', 'Review', 'Supplier added'];
 const PRIORITIES = ['urgent', 'high', 'medium', 'low'];
 const SHORT = { urgent: 'Urg', high: 'High', medium: 'Med', low: 'Low' };
@@ -29,6 +32,7 @@ export default function DiscoveryPage() {
   const [error, setError] = useState(null);
   const [priority, setPriority] = useState('');
   const [openId, setOpenId] = useState(null);
+  const [creating, setCreating] = useState(false);
 
   const load = useCallback(async signal => {
     setLoading(true);
@@ -60,10 +64,11 @@ export default function DiscoveryPage() {
     <div className="procurement">
       <PageHead
         title="Find new suppliers"
-        subtitle="Search the web for vendors of an item you can't get yet. You decide who is added."
+        subtitle="Search for vendors near the shop first, then wider if you need to. You decide who is added."
         actions={
           <>
             <Button onClick={() => load()} aria-label="Reload requests" title="Reload" className="w-11 h-11 !p-0"><RefreshCw className={`w-4 h-4 ${loading ? 'animate-spin' : ''}`} /></Button>
+            <Button className="px-5 py-3" onClick={() => setCreating(true)}><Plus className="w-4 h-4" /> Search for another item</Button>
             <Button variant="primary" className="px-5 py-3" onClick={() => navigateTo('procurement')}><ArrowLeft className="w-4 h-4" /> Back to Procurement</Button>
           </>
         }
@@ -95,23 +100,33 @@ export default function DiscoveryPage() {
         rowKey={r => r.id}
         onOpen={r => setOpenId(r.id)}
         emptyTitle="Nothing is waiting"
-        emptyText="Requests that still need suppliers appear here."
+        emptyText="Requests that still need suppliers appear here. To search for any other item, use the Search for another item button."
         row={r => ({
           name: nameOf(r),
-          sub: r.quantity != null ? `${r.quantity} ${unitOf(r)}`.trim() : 'Quantity not set',
+          sub: `${typeOf(r)} · ${qtyOf(r)}`,
           value: '',
           badge: r.priority ? <StatusBadge dark status={r.priority} /> : null,
         })}
         detail={r => (
           <>
             <PanelHead over={<span className="font-semibold">Waiting for suppliers</span>} badges={r.priority ? <StatusBadge dark status={r.priority} /> : null} title={nameOf(r)} />
-            <Tiles items={[['Quantity', r.quantity != null ? `${r.quantity} ${unitOf(r)}`.trim() : 'Not set'], ['Priority', r.priority || 'Not set']]} />
+            <Tiles items={[['Type', typeOf(r)], ['Quantity', r.quantity != null ? `${r.quantity} ${unitOf(r)}`.trim() : 'Not set'], ['Priority', r.priority || 'Not set']]} />
             <Journey steps={STEPS} at={1} />
-            <PanelFoot text="Next: search the web, then review the vendors it finds.">
+            <PanelFoot text="Next: search for vendors near the shop, then review the ones it finds.">
               <PanelButton onClick={() => setOpenId(r.id)}>Find vendors</PanelButton>
             </PanelFoot>
           </>
         )}
+      />
+
+      <CreateRequestDrawer
+        open={creating}
+        onClose={() => setCreating(false)}
+        onCreated={async created => {
+          setCreating(false);
+          await load();
+          setOpenId(created.request.id);
+        }}
       />
 
       <Drawer open={Boolean(open)} title={open ? `Vendors for ${nameOf(open)}` : ''} subtitle="Suggestions from the web. You decide who is added." width="max-w-2xl" onClose={() => setOpenId(null)}>

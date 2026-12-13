@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { Search } from 'lucide-react';
+import { Globe, Search } from 'lucide-react';
 import { Button, ErrorNote, Notice, EmptyBlock, Section } from '@/modules/procurement/components/ui';
 import { vendorDiscoveryApi } from '../api/vendorDiscoveryApi';
 import CandidateCard from './CandidateCard';
@@ -38,11 +38,11 @@ export default function DiscoveryPanel({ requestId, canReview = false, onChanged
     load();
   }, [load]);
 
-  const search = async () => {
-    setSearching(true);
+  const search = async (wider = false) => {
+    setSearching(wider ? 'wider' : 'near');
     setError(null);
     try {
-      const res = await vendorDiscoveryApi.search(requestId);
+      const res = await vendorDiscoveryApi.search(requestId, wider ? { wider: true } : {});
       setOutcome(res);
       await load();
     } catch (e) {
@@ -71,23 +71,34 @@ export default function DiscoveryPanel({ requestId, canReview = false, onChanged
   const reviewed = candidates.filter(c => c.status !== 'pending_review');
   const hasSample = pending.some(c => c.is_sample);
   const none = outcome?.status === 'none_eligible' && pending.length === 0;
+  const notSetUp = outcome?.status === 'not_configured';
+  const searched = Boolean(outcome) || reviewed.length > 0;
 
   return (
     <Section
       title="Find vendors on the web"
       action={
-        <Button variant="primary" busy={searching} disabled={pending.length > 0 || loading} onClick={search}>
-          <Search className="w-4 h-4" aria-hidden="true" /> {reviewed.length ? 'Search again' : 'Search the web'}
-        </Button>
+        <div className="flex flex-wrap gap-2">
+          <Button variant="primary" busy={searching === 'near'} disabled={Boolean(searching) || pending.length > 0 || loading} onClick={() => search(false)}>
+            <Search className="w-4 h-4" aria-hidden="true" /> {searched ? 'Search again' : 'Search near the shop'}
+          </Button>
+          {searched && (
+            <Button busy={searching === 'wider'} disabled={Boolean(searching) || pending.length > 0 || loading} onClick={() => search(true)}>
+              <Globe className="w-4 h-4" aria-hidden="true" /> Search wider
+            </Button>
+          )}
+        </div>
       }
     >
       <div className="space-y-3">
         <Notice tone="blue">
           Vendors found on the web are suggestions only. Nothing becomes a supplier until a manager approves it.
-          Vendors that already declined this request are left out.
+          The search starts near the shop (Margao, then the rest of Goa, then nearby towns) and the nearest vendors are shown first.
+          "Search wider" also looks across India. Vendors that already declined or were rejected are left out.
         </Notice>
 
         {error && <ErrorNote>{error}</ErrorNote>}
+        {notSetUp && <Notice>{outcome.message || 'Search is not set up yet.'}</Notice>}
         {hasSample && (
           <Notice>Sample data: no live web search is connected, so these vendors are not real and cannot be approved.</Notice>
         )}
@@ -98,8 +109,8 @@ export default function DiscoveryPanel({ requestId, canReview = false, onChanged
         {none && (
           <EmptyBlock
             title="No eligible vendors found"
-            text={outcome.message || 'Try again later, or add a vendor by hand in Suppliers.'}
-            action={<Button onClick={search} busy={searching}>Search again</Button>}
+            text={outcome.message || 'Try "Search wider", or add a vendor by hand in Suppliers.'}
+            action={<Button onClick={() => search(true)} busy={searching === 'wider'}>Search wider</Button>}
           />
         )}
 

@@ -14,6 +14,7 @@ export function safeUrl(value) {
 }
 
 const hostOf = url => new URL(url).hostname.replace(/^www\./, '');
+const NEAR_LABEL = { local: 'Near the shop', goa: 'In Goa', nearby: 'Nearby town', india: 'Elsewhere in India' };
 const MATCH_TONE = { high: 'green', medium: 'amber', low: 'slate' };
 
 function Fact({ label, children }) {
@@ -30,6 +31,7 @@ export default function CandidateCard({ candidate: c, canReview, busy, onApprove
   const [mode, setMode] = useState(null); // null | 'approve' | 'reject'
   const [comment, setComment] = useState('');
   const ev = c.evidence || {};
+  const near = c.nearness || ev.nearness;
   const site = safeUrl(c.website);
   const sources = (ev.source_urls || []).map(safeUrl).filter(Boolean);
   const pending = c.status === 'pending_review';
@@ -44,14 +46,15 @@ export default function CandidateCard({ candidate: c, canReview, busy, onApprove
           <p className="text-[17px] leading-snug font-bold text-ink-900">{c.name}</p>
           {site ? (
             <a href={site} target="_blank" rel="noopener noreferrer" className="text-[13px] text-iris-700 hover:underline inline-flex items-center gap-1">
-              {c.domain} <ExternalLink className="w-3 h-3" aria-hidden="true" />
+              {c.domain || `Page on ${hostOf(site)}`} <ExternalLink className="w-3 h-3" aria-hidden="true" />
             </a>
           ) : (
-            <span className="text-[13px] text-ink-500">{c.domain}</span>
+            <span className="text-[13px] text-ink-500">{c.domain || 'No website'}</span>
           )}
         </div>
         <div className="flex flex-wrap gap-1.5">
           {c.is_sample && <StatusBadge tone="amber" label="Sample data" />}
+          {near && <StatusBadge tone={near === 'india' ? 'slate' : 'green'} label={NEAR_LABEL[near]} />}
           {c.product_match_score && <StatusBadge tone={MATCH_TONE[c.product_match_score]} label={`${c.product_match_score} match`} />}
           {!pending && <StatusBadge status={c.status === 'approved' ? 'approved' : 'rejected'} label={c.status} />}
         </div>
@@ -62,7 +65,9 @@ export default function CandidateCard({ candidate: c, canReview, busy, onApprove
         <Fact label="Delivery">{ev.delivery_info || null}</Fact>
         <Fact label="Public rating">{ev.rating != null ? `${ev.rating} / 5` : null}</Fact>
         <Fact label="Certifications">{ev.certifications?.length ? ev.certifications.join(', ') : null}</Fact>
-        {(c.phone || c.email) && <Fact label="Contact">{[c.phone, c.email].filter(Boolean).join(' · ')}</Fact>}
+        <Fact label="City">{c.city || 'Location not known'}</Fact>
+        <Fact label="Phone">{c.phone ? <a href={`tel:${c.phone.replace(/[^\d+]/g, '')}`} className="text-iris-700 hover:underline">{c.phone}</a> : null}</Fact>
+        <Fact label="Email">{c.email ? <a href={`mailto:${c.email}`} className="text-iris-700 hover:underline break-all">{c.email}</a> : <span className="font-semibold">{c.phone ? 'No email found. Call them.' : 'No email found'}</span>}</Fact>
         <Fact label="Sources">
           {sources.length ? (
             <span className="flex flex-wrap gap-x-3">
@@ -75,6 +80,8 @@ export default function CandidateCard({ candidate: c, canReview, busy, onApprove
       </dl>
 
       {!pending && c.review_comment && <p className="mt-2 text-[13px] text-ink-500">Reviewer note: {c.review_comment}</p>}
+
+      {pending && <p className="mt-2 text-[13px] text-ink-500">Details from the web can be old. Call the vendor to check the price and delivery before you approve.</p>}
 
       {pending && canReview && mode === null && (
         <div className="mt-3 flex gap-2">

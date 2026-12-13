@@ -4,7 +4,9 @@ No guessing: a fact is only filled when the text states it. Each result's URL is
 recorded as the source. (An LLM step can be added later, but it must keep this rule.)
 """
 import re
+from urllib.parse import urlparse
 from .normalize import domain_of
+from .places import find_place
 from .schemas import Candidate, Evidence
 
 # Pages that are not vendors (reference, social, news-like). Marketplaces are kept: they list vendors.
@@ -16,6 +18,14 @@ NOT_VENDOR_DOMAINS = {
     "flipkart.com", "jiomart.com", "dmart.in", "dmartindia.com", "meesho.com", "snapdeal.com", "myntra.com",
     "nykaa.com", "1mg.com", "pharmeasy.in", "netmeds.com", "licious.in", "freshtohome.com", "grofers.com",
 }
+
+# Marketplaces list many companies. A page about ONE company is kept (domain left empty, page link saved);
+# list pages, category pages and blogs are dropped.
+MARKETPLACE_DOMAINS = {"indiamart.com", "tradeindia.com", "exportersindia.com", "justdial.com", "sulekha.com", "alibaba.com", "ec21.com", "go4worldbusiness.com"}
+_LIST_PATH = re.compile(r"/(impcat|search|blog|blogs|directory|category|categories|cat|listing|listings|articles?|news|top-?\d*|best-?\d*)(/|-|\.|$)", re.I)
+_LIST_HOST = re.compile(r"^(dir|blog|blogs|m|help|support|news)\.", re.I)
+_LIST_TITLE = re.compile(
+    r"\b(top|best)\s+\d+\b|\blist of\b|\bdirectory\b|\b(suppliers|wholesalers|dealers|distributors|manufacturers|traders|exporters|stockists)\s+(in|from|of)\b", re.I)
 
 # Pages that explain a product instead of selling it in bulk.
 _INFO_TITLE = re.compile(r"\b(ingredients|nutrition facts|health benefits|benefits of|recipe|how to|what is|review|vs\.?|guide)\b", re.I)
@@ -38,6 +48,20 @@ def is_vendor_domain(domain: str | None) -> bool:
     if not domain:
         return False
     return not any(domain == d or domain.endswith("." + d) for d in NOT_VENDOR_DOMAINS)
+
+
+def is_marketplace(domain: str | None) -> bool:
+    return bool(domain) and any(domain == d or domain.endswith("." + d) for d in MARKETPLACE_DOMAINS)
+
+
+def _is_list_page(url: str, title: str) -> bool:
+    u = urlparse(url)
+    return bool(_LIST_HOST.match(u.hostname or "") or _LIST_PATH.search(u.path or "") or _LIST_TITLE.search(title))
+
+
+def _clean_url(url: str) -> str:
+    u = urlparse(url)
+    return f"{u.scheme or 'https'}://{(u.hostname or '').removeprefix('www.')}{u.path.rstrip('/')}"
 
 
 def match_score(text: str, product: str, brand: str | None) -> str | None:
@@ -67,11 +91,16 @@ def extract_evidence(text: str, url: str) -> Evidence:
     return ev
 
 
-def candidate_from_result(res: dict, product: str, brand: str | None, city: str | None) -> Candidate | None:
+def candidate_from_result(res: dict, product: str, brand: str | None, city: str | None = None,
+                          nearness: str | None = None) -> Candidate | None:
+    """`nearness` is the search area this result came from; a town named in the text overrides it."""
     url = res.get("url") or ""
     domain = domain_of(url)
     if not is_vendor_domain(domain):
         return None
+    market = is_marketplace(domain)
+    if market and _is_list_page(url, res.get("title") or ""):
+        return None                      # a list or blog page, not one company
     text = f"{res.get('title', '')}. {res.get('content', '')}"
     title0 = res.get("title") or ""
     if _INFO_TITLE.search(title0) and not _B2B_WORDS.search(title0):
@@ -83,8 +112,11 @@ def candidate_from_result(res: dict, product: str, brand: str | None, city: str 
     name = re.split(r"\s[|\-–—:]\s", title)[0].strip() or domain
     phone = _PHONE.search(text)
     email = _EMAIL.search(text)
+    city = city or find_place(text)
+    from .places import group_of
+    ev.nearness = group_of(city) or nearness
     return Candidate(
-        name=name[:200], domain=domain, website=f"https://{domain}",
+        name=name[:200], domain=None if market else domain, website=_clean_url(url) if market else f"https://{domain}",
         phone=phone.group(0).strip() if phone else None,
         email=email.group(0) if email else None,
         city=city, product_name_raw=title[:200],

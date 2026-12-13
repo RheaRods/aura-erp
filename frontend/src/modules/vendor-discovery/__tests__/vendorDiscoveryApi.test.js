@@ -18,6 +18,14 @@ describe('vendorDiscoveryApi', () => {
     expect(api.post).toHaveBeenCalledWith('/api/vendor-discovery/candidates/c1/approve', { comment: null }, { headers: { 'X-Access-Code': 'abc' } });
   });
 
+  it('sends wider=true only when asked', async () => {
+    api.post.mockResolvedValue({});
+    await vendorDiscoveryApi.search('r1');
+    await vendorDiscoveryApi.search('r1', { wider: true });
+    expect(api.post.mock.calls[0][1]).toEqual({});
+    expect(api.post.mock.calls[1][1]).toEqual({ wider: true });
+  });
+
   it('asks for the access code again on a 401', async () => {
     api.post.mockRejectedValue(Object.assign(new Error('Enter the access code'), { status: 401 }));
     await expect(vendorDiscoveryApi.search('r1')).rejects.toThrow();

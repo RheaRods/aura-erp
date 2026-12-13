@@ -16,7 +16,8 @@ export const vendorDiscoveryApi = {
   // All candidates found for a request (pending, approved and rejected), oldest search first
   listCandidates: (requestId, opts) => withCode(h => api.get(`${BASE}/requests/${requestId}/candidates`, { ...opts, ...h })),
   // Run the web search. Results are only QUEUED for review; nothing becomes a supplier.
-  search: requestId => withCode(h => api.post(`${BASE}/requests/${requestId}/search`, {}, h)),
+  // { wider: true } also searches all of India ("Search wider"); the default is near the shop first.
+  search: (requestId, data = {}) => withCode(h => api.post(`${BASE}/requests/${requestId}/search`, data, h)),
   // Manager / admin only (the server checks the role)
   approve: (candidateId, data) => withCode(h => api.post(`${BASE}/candidates/${candidateId}/approve`, data, h)), // { comment }
   reject: (candidateId, data) => withCode(h => api.post(`${BASE}/candidates/${candidateId}/reject`, data, h)), // { comment } required

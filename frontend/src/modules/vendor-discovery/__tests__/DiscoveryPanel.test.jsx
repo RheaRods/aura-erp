@@ -46,15 +46,15 @@ describe('DiscoveryPanel', () => {
   it('runs a search and shows "No eligible vendors found" when nothing comes back', async () => {
     api.search.mockResolvedValue({ status: 'none_eligible', message: 'No eligible vendors found. Revise the search or add a vendor manually.', candidates: [] });
     render(<DiscoveryPanel requestId="r1" canReview />);
-    await userEvent.click(await screen.findByRole('button', { name: /search the web/i }));
+    await userEvent.click(await screen.findByRole('button', { name: /search near the shop/i }));
     expect(await screen.findByText('No eligible vendors found')).toBeInTheDocument();
-    expect(api.search).toHaveBeenCalledWith('r1');
+    expect(api.search).toHaveBeenCalledWith('r1', {});
   });
 
   it('shows the server message when the search service is down', async () => {
     api.search.mockRejectedValue(new Error('Vendor search is unavailable right now. Add a vendor manually.'));
     render(<DiscoveryPanel requestId="r1" canReview />);
-    await userEvent.click(await screen.findByRole('button', { name: /search the web/i }));
+    await userEvent.click(await screen.findByRole('button', { name: /search near the shop/i }));
     expect(await screen.findByText(/unavailable right now/i)).toBeInTheDocument();
   });
 
@@ -104,7 +104,7 @@ describe('DiscoveryPanel', () => {
     api.listCandidates.mockResolvedValue({ candidates: [cand()] });
     render(<DiscoveryPanel requestId="r1" canReview />);
     await screen.findByText('Goa Foods');
-    expect(screen.getByRole('button', { name: /search the web/i })).toBeDisabled();
+    expect(screen.getByRole('button', { name: /search near the shop/i })).toBeDisabled();
   });
 
   it('reviewed vendors are listed under "Already reviewed", with no buttons', async () => {
@@ -128,5 +128,47 @@ describe('safeUrl', () => {
     render(<DiscoveryPanel requestId="r1" canReview />);
     const card = (await screen.findByText('Goa Foods')).closest('li');
     expect(within(card).queryAllByRole('link').every(a => !a.getAttribute('href').startsWith('javascript'))).toBe(true);
+  });
+
+  it('"Search wider" asks the server for all of India, and only appears after a search', async () => {
+    api.search.mockResolvedValue({ status: 'none_eligible', message: 'No new vendors found.', candidates: [] });
+    render(<DiscoveryPanel requestId="r1" canReview />);
+    await screen.findByRole('button', { name: /search near the shop/i });
+    expect(screen.queryByRole('button', { name: /search wider/i })).toBeNull();
+    await userEvent.click(screen.getByRole('button', { name: /search near the shop/i }));
+    await screen.findByText('No eligible vendors found');
+    await userEvent.click(screen.getAllByRole('button', { name: /search wider/i })[0]);
+    await waitFor(() => expect(api.search).toHaveBeenLastCalledWith('r1', { wider: true }));
+  });
+
+  it('says "Search is not set up yet" and shows no vendors when the server has no key', async () => {
+    api.search.mockResolvedValue({ status: 'not_configured', message: 'Search is not set up yet.', candidates: [] });
+    render(<DiscoveryPanel requestId="r1" canReview />);
+    await userEvent.click(await screen.findByRole('button', { name: /search near the shop/i }));
+    expect(await screen.findByText('Search is not set up yet.')).toBeInTheDocument();
+    expect(screen.queryByText('Goa Foods')).toBeNull();
+  });
+
+  it('shows the city, a nearness badge, phone and email, and a call-to-verify note', async () => {
+    api.listCandidates.mockResolvedValue({ candidates: [cand({ city: 'Margao', phone: '98765 43210', email: 'a@b.example', evidence: { nearness: 'local', source_urls: [] } })] });
+    render(<DiscoveryPanel requestId="r1" canReview />);
+    expect(await screen.findByText('Margao')).toBeInTheDocument();
+    expect(screen.getByText('Near the shop')).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: '98765 43210' })).toHaveAttribute('href', 'tel:9876543210');
+    expect(screen.getByRole('link', { name: 'a@b.example' })).toHaveAttribute('href', 'mailto:a@b.example');
+    expect(screen.getByText(/Call the vendor to check the price and delivery/)).toBeInTheDocument();
+  });
+
+  it('without an email it says to call; without a city it says the location is not known', async () => {
+    api.listCandidates.mockResolvedValue({ candidates: [cand({ city: null, phone: '98765 43210', email: null, evidence: { source_urls: [] } })] });
+    render(<DiscoveryPanel requestId="r1" canReview />);
+    expect(await screen.findByText('No email found. Call them.')).toBeInTheDocument();
+    expect(screen.getByText('Location not known')).toBeInTheDocument();
+  });
+
+  it('a marketplace company page (no domain) is shown by its page, not as an empty line', async () => {
+    api.listCandidates.mockResolvedValue({ candidates: [cand({ domain: null, website: 'https://indiamart.com/proddetail/bread-1.html' })] });
+    render(<DiscoveryPanel requestId="r1" canReview />);
+    expect(await screen.findByText(/Page on indiamart\.com/)).toBeInTheDocument();
   });
 });

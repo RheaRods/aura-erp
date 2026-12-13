@@ -5,12 +5,13 @@ namespace App\Modules\VendorDiscovery\Services;
 use App\Modules\Procurement\Models\ProcurementRequest;
 use App\Modules\Procurement\Services\AuditLogger;
 use App\Modules\Procurement\Services\RequestService;
-use App\Modules\Procurement\Services\Scoring\ScoringService;
 use App\Modules\Procurement\Support\ActingUser;
 use App\Modules\Procurement\Support\ApprovalRules;
 use App\Modules\Procurement\Support\ProcurementException;
+use App\Modules\VendorDiscovery\Support\GoaTowns;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Str;
 use Throwable;
 
@@ -30,22 +31,26 @@ class DiscoveryService
 {
     private const TABLE = 'vendor_discovery_candidates';
     private const MATCH = ['high', 'medium', 'low'];
+    private const NEAR = ['local' => 0, 'goa' => 1, 'nearby' => 2, 'india' => 3];
 
     public function __construct(
         private readonly ActingUser $actingUser,
         private readonly AuditLogger $audit,
         private readonly RequestService $requests,
-        private readonly ScoringService $scoring,
     ) {}
 
     public function candidates(string $requestId): array
     {
-        return DB::table(self::TABLE)->where('request_id', $requestId)
+        $rows = DB::table(self::TABLE)->where('request_id', $requestId)
             ->orderBy('search_round')->orderBy('created_at')->get()
             ->map(fn ($r) => $this->present($r))->all();
+        // Nearest vendors first (home town, rest of Goa, nearby places, then the rest of India); unknown last.
+        usort($rows, fn ($a, $b) => [$this->nearRank($a), $a['search_round']] <=> [$this->nearRank($b), $b['search_round']]);
+
+        return $rows;
     }
 
-    public function search(ProcurementRequest $request): array
+    public function search(ProcurementRequest $request, bool $wider = false): array
     {
         // Don't spend search credits while vendors are already waiting for review.
         $waiting = DB::table(self::TABLE)->where('request_id', $request->id)->where('status', 'pending_review')->count();
@@ -53,12 +58,8 @@ class DiscoveryService
             return $this->result('pending_review', null, $request->id, 0, 'Vendors from an earlier search are waiting for manager review.');
         }
 
+        // A search can be started at any time (nobody sells the item, every vendor said no, or a vendor stopped supplying).
         $excludedIds = $this->requests->excludedSupplierIds($request);
-        $firstSearch = $this->scoring->rank($request)['needs_discovery'];   // new item, no matching vendor
-        $rediscovery = $request->status === 'pending' && $excludedIds !== []; // the top vendors declined
-        if (! $firstSearch && ! $rediscovery) {
-            throw new ProcurementException('Vendor search runs only for a new item with no matching vendor, or after the approved vendors declined.');
-        }
 
         $productName = trim((string) ($request->product_name ?: $request->title));
         if (mb_strlen($productName) < 2) {
@@ -74,27 +75,46 @@ class DiscoveryService
             'city' => $request->location,
             'quantity' => $request->quantity,
             'search_round' => $round,
+            'wider' => $wider,
+            'max_results' => $wider ? 10 : 5,
             'exclude' => $this->exclusionList($request->id, $excludedIds),
         ]);
 
-        // Never queue a vendor we already have as a supplier.
-        $known = DB::table('suppliers')->get(['website', 'name']);
-        $knownDomains = $known->map(fn ($s) => VendorKey::domain($s->website))->filter()->all();
+        if (($data['status'] ?? null) === 'not_configured') {
+            return $this->result('not_configured', $data['source'] ?? null, $request->id, 0, $data['message'] ?? 'Search is not set up yet.');
+        }
+
+        // Never queue a vendor we already have as a supplier (same website, name or phone).
+        $known = DB::table('suppliers')->get(['website', 'name', 'phone']);
+        $knownDomains = $known->map(fn ($s) => VendorKey::domain($s->website))->filter(fn ($d) => $d && ! VendorKey::isMarketplace($d))->all();
         $knownNames = $known->map(fn ($s) => VendorKey::name($s->name))->filter()->all();
+        $knownPhones = $known->map(fn ($s) => VendorKey::phone($s->phone))->filter()->all();
+        // ...and never queue the same company twice for this request (name + phone).
+        $seen = DB::table(self::TABLE)->where('request_id', $request->id)->get(['name', 'phone'])
+            ->map(fn ($r) => VendorKey::name($r->name).'|'.VendorKey::phone($r->phone))->all();
 
         $staged = 0;
         $alreadyKnown = 0;
         foreach ($data['candidates'] as $c) {
-            $domain = VendorKey::domain($c['website'] ?? $c['domain'] ?? null);
+            // A marketplace company page has no domain of its own: the page link goes in `website`.
+            $domain = VendorKey::domain($c['domain'] ?? null);
             $name = trim((string) ($c['name'] ?? ''));
-            if ($domain === null || $name === '') {
+            if ($name === '' || ($domain === null && empty($c['website']))) {
                 continue;
             }
-            if (in_array($domain, $knownDomains, true) || in_array(VendorKey::name($name), $knownNames, true)) {
+            $phone = VendorKey::phone($c['phone'] ?? null);
+            if (($domain !== null && in_array($domain, $knownDomains, true))
+                || in_array(VendorKey::name($name), $knownNames, true)
+                || ($phone !== '' && in_array($phone, $knownPhones, true))) {
                 $alreadyKnown++;
 
                 continue;
             }
+            $key = VendorKey::name($name).'|'.$phone;
+            if (in_array($key, $seen, true)) {
+                continue;
+            }
+            $seen[] = $key;
             $ev = is_array($c['evidence'] ?? null) ? $c['evidence'] : [];
             $score = in_array($c['product_match_score'] ?? null, self::MATCH, true) ? $c['product_match_score'] : null;
 
@@ -125,7 +145,7 @@ class DiscoveryService
 
         if ($staged === 0) {
             return $this->result('none_eligible', $data['source'] ?? null, $request->id, $alreadyKnown + (int) ($data['filtered_out'] ?? 0),
-                'No eligible vendors found. Revise the search or add a vendor manually.');
+                'No new vendors found. Try "Search wider" or add a vendor manually.');
         }
 
         return $this->result('ok', $data['source'] ?? null, $request->id, $alreadyKnown + (int) ($data['filtered_out'] ?? 0));
@@ -140,8 +160,10 @@ class DiscoveryService
             if ($c->is_sample) {
                 throw new ProcurementException('Sample data cannot become a supplier.');
             }
-            $duplicate = DB::table('suppliers')->get(['website', 'name'])->contains(
-                fn ($s) => VendorKey::domain($s->website) === $c->domain || VendorKey::name($s->name) === VendorKey::name($c->name),
+            $duplicate = DB::table('suppliers')->get(['website', 'name', 'phone'])->contains(
+                fn ($s) => ($c->domain !== null && VendorKey::domain($s->website) === $c->domain)
+                    || VendorKey::name($s->name) === VendorKey::name($c->name)
+                    || (VendorKey::phone($c->phone) !== '' && VendorKey::phone($s->phone) === VendorKey::phone($c->phone)),
             );
             if ($duplicate) {
                 throw new ProcurementException("{$c->name} is already a supplier. Reject this candidate instead.");
@@ -149,6 +171,11 @@ class DiscoveryService
 
             $ev = json_decode((string) $c->evidence, true) ?: [];
             $request = DB::table('procurement_requests')->where('id', $c->request_id)->first(['id', 'product_id']);
+
+            // Approximate location from the city, only when the town is in our small list; otherwise left empty.
+            $where = GoaTowns::coordinates($c->city);
+            $geo = $where !== null && Schema::hasColumn('suppliers', 'latitude') && Schema::hasColumn('suppliers', 'longitude')
+                ? ['latitude' => $where[0], 'longitude' => $where[1]] : [];
 
             $supplierId = DB::table('suppliers')->insertGetId([
                 'name' => $c->name,
@@ -160,7 +187,7 @@ class DiscoveryService
                 'source' => $this->enum('supplier_source', 'discovered'),
                 'rating' => isset($ev['rating']) && is_numeric($ev['rating']) ? $ev['rating'] : null,
                 'is_previous_supplier' => false,
-            ], 'supplier_id');
+            ] + $geo, 'supplier_id');
 
             DB::table('supplier_products')->insert([
                 'supplier_id' => $supplierId,
@@ -294,9 +321,15 @@ class DiscoveryService
             'product_match_score' => $r->product_match_score,
             'evidence' => json_decode((string) $r->evidence, true) ?: new \stdClass,
             'is_sample' => (bool) $r->is_sample,
+            'nearness' => (json_decode((string) $r->evidence, true) ?: [])['nearness'] ?? null,
             'status' => $r->status, 'review_comment' => $r->review_comment,
             'reviewed_at' => $r->reviewed_at, 'supplier_id' => $r->supplier_id !== null ? (int) $r->supplier_id : null,
         ];
+    }
+
+    private function nearRank(array $c): int
+    {
+        return self::NEAR[$c['nearness'] ?? ''] ?? 4;
     }
 
     private function result(string $status, ?string $source, string $requestId, int $filteredOut, ?string $message = null): array

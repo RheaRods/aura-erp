@@ -106,6 +106,25 @@ describe('DiscoveryPage', () => {
   });
 });
 
+describe('DiscoveryPage request types', () => {
+  it('labels each request and explains when search is open', async () => {
+    procurementApi.listRequests.mockResolvedValue({ data: [req({ id: 'r2', product: { product_name: 'Rice' }, request_type: 'reorder' }), req({ request_type: 'new_item' })] });
+    render(<DiscoveryPage />);
+    await screen.findByRole('button', { name: /Dark Chocolate/ });
+    expect(row('Dark Chocolate')).toHaveTextContent('New item');
+    expect(row('Rice')).toHaveTextContent('Restock');
+    // search is open for every request, so the old "only when no vendor matches" rule is gone
+    expect(screen.queryByText(/Web search opens only/)).toBeNull();
+    expect(screen.getByText(/Next: search for vendors near the shop/)).toBeInTheDocument();
+  });
+
+  it('a new item says search is the next step', async () => {
+    procurementApi.listRequests.mockResolvedValue({ data: [req({ request_type: 'new_item' })] });
+    render(<DiscoveryPage />);
+    expect(await screen.findByText(/Next: search for vendors near the shop/)).toBeInTheDocument();
+  });
+});
+
 describe('navigation', () => {
   it('delivers the route to listeners, and stops after cleanup', () => {
     const seen = vi.fn();

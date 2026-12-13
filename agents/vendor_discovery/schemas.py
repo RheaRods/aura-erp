@@ -17,6 +17,7 @@ class SearchRequest(BaseModel):
     city: Optional[str] = None
     quantity: Optional[float] = None
     search_round: int = Field(default=1, ge=1)
+    wider: bool = False        # True only when the manager clicks "Search wider": then all India is searched too
     exclude: list[ExcludedVendor] = Field(default_factory=list)
     max_results: int = Field(default=5, ge=1, le=10)
 
@@ -28,12 +29,13 @@ class Evidence(BaseModel):
     delivery_info: Optional[str] = None
     rating: Optional[float] = None          # out of 5
     certifications: list[str] = Field(default_factory=list)
+    nearness: Optional[Literal["local", "goa", "nearby", "india"]] = None   # how close, see places.py
     source_urls: list[str] = Field(default_factory=list)
 
 
 class Candidate(BaseModel):
     name: str
-    domain: str
+    domain: Optional[str] = None     # empty for a marketplace company page: then `website` holds that page's link
     website: str
     phone: Optional[str] = None
     email: Optional[str] = None
@@ -46,8 +48,9 @@ class Candidate(BaseModel):
 
 
 class SearchResponse(BaseModel):
-    status: Literal["ok", "none_eligible"]
-    source: Literal["tavily", "sample"]
+    status: Literal["ok", "none_eligible", "not_configured"]
+    source: Literal["tavily", "sample", "none"]
     candidates: list[Candidate]
     filtered_out: int = 0        # results dropped because they were on the exclusion list
     message: Optional[str] = None
+    searched: list[str] = Field(default_factory=list)   # which areas were searched, e.g. ["local","goa"]
