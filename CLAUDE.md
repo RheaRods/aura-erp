@@ -10,7 +10,7 @@ Supermarket ERP built by a student team. React (`frontend/`) → Laravel (`backe
 | Tanvi | Trend analyser and forecasting | not in this repo yet; tables `ai_recommendations`, `inventory_opportunities`, `trend_insights`, `demand_forecast` |
 | Britnie | Accounts / Invoices | `frontend/src/pages/Accounts.jsx` (demo for now); tables `invoices`, `invoice_line_items` |
 | Akancha | Vendor discovery | not in this repo yet; tables `suppliers`, `supplier_products`, `supplier_order_history` |
-| Aakanksha | B2C customer app, Orders (approval) and delivery | `backend/app/Modules/CustomerOrders`, `frontend/src/modules/customer-orders`, `mobile/`; proposed tables (`docs/migrations/B2C1_*`) `customer_orders`, `customer_order_items`, `stock_reservations`, `customer_order_events` |
+| Aakanksha | B2C orders (customer API, staff Orders page) and delivery | `backend/app/Modules/CustomerOrders`, `frontend/src/modules/customer-orders`; proposed tables (`docs/migrations/B2C1_*`) `customer_orders`, `customer_order_items`, `stock_reservations`, `customer_order_events` |
 
 ## Branches
 - Never commit to `main`: it is the live site. Each person has their own branch and merges through a GitHub pull request.
