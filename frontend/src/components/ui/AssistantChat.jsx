@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { ArrowUp, ArrowUpRight, SquarePen, X } from 'lucide-react';
+import { ArrowUp, ArrowUpRight, Check, Copy, Mic, RefreshCw, SquarePen, Square, Volume2, X } from 'lucide-react';
 import { askAssistant } from '@/modules/chatbot/chatbotApi';
 
 // Questions the assistant can really answer today: suppliers and purchase orders.
@@ -50,6 +50,13 @@ function toHistory(messages) {
   return messages.filter((m) => !m.failed).map((m) => ({ role: m.from === 'me' ? 'user' : 'assistant', content: m.text }));
 }
 
+// Read aloud and voice input use the browser's own speech tools: no server, no extra service.
+// Voice input only exists in some browsers (Chrome, Edge), so its button is hidden elsewhere.
+const canSpeak = typeof window !== 'undefined' && 'speechSynthesis' in window;
+const Recognition = typeof window !== 'undefined' ? window.SpeechRecognition || window.webkitSpeechRecognition : null;
+
+const timeOf = (at) => (at ? new Date(at).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }) : '');
+
 /** The bot's face. */
 function Bot({ className = '' }) {
   return (
@@ -74,12 +81,35 @@ export function AssistantChat({ name }) {
   const [messages, setMessages] = useState([]); // [{ from: 'me' | 'bot', text, actions?, failed? }]
   const [draft, setDraft] = useState('');
   const [thinking, setThinking] = useState(false);
+  const [copied, setCopied] = useState(-1); // index of the message just copied
+  const [speaking, setSpeaking] = useState(-1); // index of the message being read aloud
+  const [listening, setListening] = useState(false);
+  const recognizer = useRef(null);
   const chat = useRef(0); // goes up with every new chat, so a late answer isn't added to the next one
   const opener = useRef(null);
   const input = useRef(null);
   const end = useRef(null);
 
+  const stopSpeaking = () => {
+    if (canSpeak) window.speechSynthesis.cancel();
+    setSpeaking(-1);
+  };
+
+  const stopListening = () => {
+    recognizer.current?.stop();
+    recognizer.current = null;
+    setListening(false);
+  };
+
+  // Leaving the chat or the page stops the voice and the microphone.
+  useEffect(() => () => {
+    if (canSpeak) window.speechSynthesis.cancel();
+    recognizer.current?.abort?.();
+  }, []);
+
   const close = () => {
+    stopSpeaking();
+    stopListening();
     setOpen(false);
     opener.current?.focus();
   };
@@ -110,14 +140,74 @@ export function AssistantChat({ name }) {
     const question = text.trim();
     if (!question || thinking) return;
     const id = chat.current;
-    setMessages((m) => [...m, { from: 'me', text: question }]);
+    setMessages((m) => [...m, { from: 'me', text: question, at: Date.now() }]);
     setDraft('');
     setThinking(true);
     input.current?.focus({ preventScroll: true });
     const answer = await getAnswer(question, toHistory(messages));
     if (id !== chat.current) return;
-    setMessages((m) => [...m, { from: 'bot', ...answer }]);
+    setMessages((m) => [...m, { from: 'bot', at: Date.now(), ...answer }]);
     setThinking(false);
+  };
+
+  // Ask the last question again and replace the last answer.
+  const regenerate = async () => {
+    const last = messages.length - 1;
+    if (thinking || last < 1 || messages[last].from !== 'bot' || messages[last - 1].from !== 'me') return;
+    const question = messages[last - 1].text;
+    const earlier = messages.slice(0, last - 1);
+    const id = chat.current;
+    stopSpeaking();
+    setMessages(messages.slice(0, last));
+    setThinking(true);
+    const answer = await getAnswer(question, toHistory(earlier));
+    if (id !== chat.current) return;
+    setMessages((m) => [...m, { from: 'bot', at: Date.now(), ...answer }]);
+    setThinking(false);
+  };
+
+  const copy = async (i, text) => {
+    try {
+      await navigator.clipboard.writeText(text);
+      setCopied(i);
+      setTimeout(() => setCopied((c) => (c === i ? -1 : c)), 1500);
+    } catch {
+      /* the browser refused (for example, no permission): nothing to show */
+    }
+  };
+
+  const speak = (i, text) => {
+    if (!canSpeak) return;
+    if (speaking === i) return stopSpeaking();
+    window.speechSynthesis.cancel();
+    const say = new SpeechSynthesisUtterance(text);
+    say.onend = () => setSpeaking((s) => (s === i ? -1 : s));
+    say.onerror = say.onend;
+    setSpeaking(i);
+    window.speechSynthesis.speak(say);
+  };
+
+  // Speak a question instead of typing it. The words land in the box so they can be checked before sending.
+  const toggleMic = () => {
+    if (!Recognition) return;
+    if (listening) return stopListening();
+    const r = new Recognition();
+    r.lang = 'en-IN';
+    r.interimResults = false;
+    r.continuous = false;
+    r.onresult = (e) => {
+      const heard = Array.from(e.results).map((x) => x[0].transcript).join(' ').trim();
+      if (heard) setDraft((d) => `${d ? `${d} ` : ''}${heard}`.slice(0, 1000));
+    };
+    r.onend = () => { recognizer.current = null; setListening(false); };
+    r.onerror = r.onend;
+    recognizer.current = r;
+    try {
+      r.start();
+      setListening(true);
+    } catch {
+      setListening(false);
+    }
   };
 
   // A button opens that page of the app (App.jsx listens for this) and gets the chat out of the way.
@@ -129,6 +219,8 @@ export function AssistantChat({ name }) {
 
   const startAgain = () => {
     chat.current += 1;
+    stopSpeaking();
+    stopListening();
     setMessages([]);
     setThinking(false);
     setDraft('');
@@ -194,16 +286,16 @@ export function AssistantChat({ name }) {
             </div>
           ) : (
             messages.map((m, i) => (
-              <React.Fragment key={i}>
+              <div key={i} className={`flex flex-col gap-1 max-w-[85%] ${m.from === 'me' ? 'self-end items-end' : 'self-start items-start'}`}>
                 <p
-                  className={`rise max-w-[85%] px-4 py-3 whitespace-pre-wrap break-words ${
-                    m.from === 'me' ? 'self-end rounded-[22px] rounded-br-md bg-iris-600 text-white' : 'self-start rounded-[22px] rounded-bl-md bg-page'
+                  className={`rise px-4 py-3 whitespace-pre-wrap break-words ${
+                    m.from === 'me' ? 'rounded-[22px] rounded-br-md bg-iris-600 text-white' : 'rounded-[22px] rounded-bl-md bg-page'
                   }`}
                 >
                   <span className="sr-only">{m.from === 'me' ? 'You: ' : 'Aura: '}</span>{m.text}
                 </p>
                 {m.actions?.length > 0 && (
-                  <div className="rise self-start flex flex-wrap gap-2 -mt-1">
+                  <div className="rise flex flex-wrap gap-2">
                     {m.actions.map((a) => (
                       <button
                         key={`${a.page}-${a.tab}`}
@@ -217,7 +309,25 @@ export function AssistantChat({ name }) {
                     ))}
                   </div>
                 )}
-              </React.Fragment>
+                <div className="flex items-center gap-0.5 px-1 text-xs text-ink-500">
+                  <time>{timeOf(m.at)}</time>
+                  {m.from === 'bot' && !m.failed && (
+                    <>
+                      <MsgButton label={copied === i ? 'Copied' : 'Copy the answer'} onClick={() => copy(i, m.text)}>
+                        {copied === i ? <Check className="w-4 h-4 text-iris-600" /> : <Copy className="w-4 h-4" />}
+                      </MsgButton>
+                      {canSpeak && (
+                        <MsgButton label={speaking === i ? 'Stop reading' : 'Read the answer aloud'} onClick={() => speak(i, m.text)}>
+                          {speaking === i ? <Square className="w-4 h-4 text-iris-600" /> : <Volume2 className="w-4 h-4" />}
+                        </MsgButton>
+                      )}
+                      {i === messages.length - 1 && !thinking && (
+                        <MsgButton label="Ask again" onClick={regenerate}><RefreshCw className="w-4 h-4" /></MsgButton>
+                      )}
+                    </>
+                  )}
+                </div>
+              </div>
             ))
           )}
           {thinking && (
@@ -253,6 +363,20 @@ export function AssistantChat({ name }) {
               aria-label="Your message"
               className="no-scrollbar flex-1 min-w-0 resize-none bg-transparent py-2.5 text-base leading-snug placeholder:text-ink-500 outline-none"
             />
+            {Recognition && (
+              <button
+                type="button"
+                onClick={toggleMic}
+                aria-label={listening ? 'Stop listening' : 'Speak your question'}
+                aria-pressed={listening}
+                title={listening ? 'Stop listening' : 'Speak your question'}
+                className={`grid place-items-center w-11 h-11 flex-shrink-0 rounded-[18px] transition-colors ${
+                  listening ? 'bg-iris-100 text-iris-700 motion-safe:animate-pulse' : 'text-ink-500 hover:bg-white hover:text-iris-700'
+                }`}
+              >
+                <Mic className="w-5 h-5" />
+              </button>
+            )}
             <button
               type="submit"
               aria-label="Send"
@@ -265,6 +389,14 @@ export function AssistantChat({ name }) {
         </form>
       </aside>
     </>
+  );
+}
+
+function MsgButton({ label, children, onClick }) {
+  return (
+    <button type="button" aria-label={label} title={label} onClick={onClick} className="grid place-items-center w-7 h-7 rounded-lg text-ink-400 hover:text-iris-700 hover:bg-page outline-none focus-visible:ring-2 focus-visible:ring-iris-400">
+      {children}
+    </button>
   );
 }
 
