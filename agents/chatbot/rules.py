@@ -13,8 +13,8 @@ from core.grounding import allowed_numbers, ground
 
 # Used when the model's own words can't be trusted (invented numbers, empty reply).
 SAFE_REPLY = (
-    "I can look up suppliers and purchase orders for you. "
-    "I can't change anything, and I can't look at stock, sales or other data in this chat yet."
+    "I can look up suppliers, purchase orders and stock levels for you. "
+    "I can't change anything, and I can't look at sales or other data in this chat yet."
 )
 
 _SCALARS = (str, int, float, bool)

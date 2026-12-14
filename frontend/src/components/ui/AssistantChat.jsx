@@ -2,8 +2,9 @@ import React, { useEffect, useRef, useState } from 'react';
 import { ArrowUp, ArrowUpRight, SquarePen, X } from 'lucide-react';
 import { askAssistant } from '@/modules/chatbot/chatbotApi';
 
-// Questions the assistant can really answer today: suppliers and purchase orders.
+// Questions the assistant can really answer today: suppliers, purchase orders and stock.
 const QUESTIONS = [
+  'Which items are low on stock?',
   'Which suppliers deliver on time?',
   'How many purchase orders are in each status?',
   'Which orders are on their way?',
@@ -171,7 +172,7 @@ export function AssistantChat({ name }) {
           <span className="grid place-items-center w-12 h-12 flex-shrink-0 rounded-[18px] bg-gradient-to-br from-iris-500 to-iris-600"><Bot className="w-8 h-8" /></span>
           <div className="flex-1 min-w-0">
             <h2 className="text-xl font-bold tracking-tight leading-tight">Aura</h2>
-            <p className="text-sm text-ink-300">Suppliers and purchase orders</p>
+            <p className="text-sm text-ink-300">Suppliers, orders and stock</p>
           </div>
           {messages.length > 0 && <HeadButton label="Start a new chat" onClick={startAgain}><SquarePen className="w-[18px] h-[18px]" /></HeadButton>}
           <HeadButton label="Close the chat" onClick={close}><X className="w-5 h-5" /></HeadButton>

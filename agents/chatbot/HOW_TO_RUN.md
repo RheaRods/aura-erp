@@ -72,11 +72,12 @@ Open the chat window on the Dashboard and ask:
 - "How many purchase orders are in each status?"
 - "Which suppliers deliver on time?" and then "Which of them are the slowest?"
 - "Take me to sales." (a button to the Sales page)
+- "Which items are low on stock?" and "What is the stock of rice?"
 
 ## What it can and cannot do
 
-- It can read suppliers and purchase orders, and give buttons that open a page.
-- It cannot change anything. It does not read sales, stock or invoices yet: for those it only opens the page.
+- It can read suppliers, purchase orders and stock levels, and give buttons that open a page.
+- It cannot change anything. It does not read sales or invoices yet: for those it only opens the page.
 - A button opens the page. It does not yet pick a tab inside Procurement.
 
 ## If something goes wrong
