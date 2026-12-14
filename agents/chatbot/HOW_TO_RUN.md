@@ -33,10 +33,12 @@ Copy `agents/.env.example` to `agents/.env` and fill in:
 
 - `AGENTS_URL=http://127.0.0.1:8001`
 - `AGENTS_API_TOKEN=` the **same** text as in `agents/.env`
-- `PROCUREMENT_ACTING_USER_ID=` a user id from `user_profiles`
-- `PROCUREMENT_ACTING_ROLE=manager` (or `admin`). Other roles are refused (403).
-- `PROCUREMENT_ACCESS_CODE=` leave empty on your own computer. If it is set, type the code once on the Procurement
-  page first: the chat uses the same one.
+- The chatbot needs no access code and no acting user any more: each person signs in with their own account
+  (`POST /api/auth/login`), and their own role decides what they can ask. Managers and admins may use the chat.
+  (`PROCUREMENT_ACTING_USER_ID`, `PROCUREMENT_ACTING_ROLE` and `PROCUREMENT_ACCESS_CODE` are still used by the Procurement and
+  OCR pages, not by the chatbot.)
+- To sign in on your own computer you need a user in the database with a password and the `personal_access_tokens` table. Ask
+  the database owner for a login. Nothing here creates users or changes the database.
 
 **3. Frontend.** In the `frontend` folder run `npm install`.
 
@@ -87,8 +89,8 @@ Open the chat window on the Dashboard and ask:
 | "The assistant is busy right now" | Gemini is busy (free plan), or the agents window is not running. Wait a minute and ask again. |
 | "That is taking too long" | The answer took over 80 seconds. Ask again. |
 | `db ... Database unreachable` in the health check | The shared database is slow or asleep. Wait a few minutes. Check your internet. |
-| `role_not_allowed` / 403 | `PROCUREMENT_ACTING_ROLE` in `backend/.env` must be `manager` or `admin`. |
-| 401 | An access code is set. Type it once on the Procurement page. |
+| 403 / `role_not_allowed` | Your account's role is not allowed. Only managers and admins may use the chat. |
+| 401 | You are not signed in, or the sign-in ran out. Sign in again. |
 | Too many questions | The limit is 20 a minute for everyone. Wait a minute. |
 | Nothing happens in the chat | Is `VITE_API_URL` set in the **same** window as `npm run dev`? Restart it there. |
 

@@ -9,9 +9,9 @@ Laravel side of the Aura assistant. React → **this module** → agents service
 | `GET /api/chatbot/status` | Is the AI service up, may this user use the assistant, which tools exist. No secrets or ids. |
 | `POST /api/chatbot/message` | `{message, history?[{role,content}]}` → `{reply, tools_used[], request_id, actions[]}`; an action is `{type: 'open_page', label, page, tab}` |
 
-Same gates as Procurement: `RequireAccessCode`, `procurement.acting-user` (role must be in `CHATBOT_ALLOWED_ROLES`, default `manager,admin`), plus a rate limit (`CHATBOT_RATE_LIMIT_PER_MINUTE`, default 20). **It is one shared bucket for everyone**, because the acting user is a single `.env` user; it protects the AI quota and is not per person until individual login exists. Storage is the cache store (`file`), so the count is per server instance and approximate.
+Guards: `api`, `auth:sanctum` (the person must be signed in through `POST /api/auth/login`), then `role:` with the roles in `CHATBOT_ALLOWED_ROLES` (default `manager,admin`). Not signed in gets 401; another role gets 403. There is no access code and no shared acting user (`PROCUREMENT_ACTING_ROLE` is not used by the chatbot). The rate limit (`CHATBOT_RATE_LIMIT_PER_MINUTE`, default 20) is per person. Its storage is the cache store (`file`), so the count is per server instance and approximate.
 
-Expected problems are JSON `{message, code}`: `role_not_allowed` 403, `ai_unavailable` 503, `ai_unusable` 502, `unknown_tool` / `invalid_tool_args` 502, `too_much_data` 422. Anything unexpected (a bug, a database error inside a tool) is deliberately **not** converted: it stays a normal 500 and Laravel logs it with the stack trace.
+Expected problems are JSON `{message, code}` (401 and 403 from the sign-in or role check have only `{message}`): `role_not_allowed` 403, `ai_unavailable` 503, `ai_unusable` 502, `unknown_tool` / `invalid_tool_args` 502, `too_much_data` 422. Anything unexpected (a bug, a database error inside a tool) is deliberately **not** converted: it stays a normal 500 and Laravel logs it with the stack trace.
 
 ## Lookups (read-only)
 
@@ -41,7 +41,7 @@ One message = two model calls plus the lookup. Per call, Laravel waits at least 
 Implement `Contracts\ChatTool` (read-only, reuse existing services/models), then list the class in `config.php` → `tools`. Nothing else picks it up. To offer buttons, also implement `Contracts\SuggestsActions`.
 
 ## Tools only for some roles
-A tool that only some people may use (for example sales figures: owner/admin only) also implements `Contracts\RestrictsToRoles` and returns the roles allowed. `ToolRegistry::describe($role)` then leaves it out of what the AI is told, and `executeWithActions(..., $role)` refuses it again with 403 `tool_not_allowed`, so the AI cannot reach it even by naming it. A tool without it is open to everyone who may use the assistant (`chatbot.allowed_roles`). Today the role is the shared acting user's (`PROCUREMENT_ACTING_ROLE`); it becomes each person's own role once the chat route moves to the sign-in (Sanctum).
+A tool that only some people may use (for example sales figures: owner/admin only) also implements `Contracts\RestrictsToRoles` and returns the roles allowed. `ToolRegistry::describe($role)` then leaves it out of what the AI is told, and `executeWithActions(..., $role)` refuses it again with 403 `tool_not_allowed`, so the AI cannot reach it even by naming it. A tool without it is open to everyone who may use the assistant (`chatbot.allowed_roles`). The role is the signed-in person's own role (`users.role`).
 
 ## Not here (on purpose)
 No writes, no migrations, no `ai_chat_logs` (user-id mismatch: awaiting the DB owner). Logs carry request id, role and tool names only, never the question or the data. `ChatbotException` reports itself: 4xx as one info line, 5xx (AI service down/unusable) as an error with the full exception and its original cause.
