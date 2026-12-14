@@ -156,3 +156,49 @@ def test_fake_answers_have_the_expected_facts():
     assert "By status: delivered 1, pending_approval 2, sent 1." in reply
     assert "Their total value is 22,516.50." in reply
     assert "PO-2026-0004 for an unknown supplier is delivered." in reply
+
+
+# ------------------------------------------------------------------- stock
+
+STOCK = {"name": "get_stock", "description": "x", "parameters": {"type": "object", "properties": {"search": {}, "stock_status": {}, "limit": {}}}}
+STOCK_DATA = {
+    "counts": {"in_stock": 3, "low": 2, "out": 1, "unknown": 0, "total": 6}, "total": 2, "shown": 2,
+    "items": [
+        {"name": "Toor Dal", "sku": "SKU-TOO", "category": "Grocery", "unit": "pack", "current_stock": 4, "reorder_level": 15, "stock_status": "low"},
+        {"name": "Sunflower Oil", "sku": "SKU-SUN", "category": "Grocery", "unit": "bottle", "current_stock": None, "reorder_level": 10, "stock_status": "unknown"},
+    ],
+}
+
+
+def test_the_fake_router_understands_stock_questions():
+    cases = [
+        ("Which items are low on stock?", {"stock_status": "low"}),
+        ("list low stock items", {"stock_status": "low"}),
+        ("what is out of stock?", {"stock_status": "out"}),
+        ("what is the stock of Toor Dal?", {"search": "Toor Dal"}),
+    ]
+    for message, args in cases:
+        out = fake.plan({"message": message, "history": [], "tools": TOOLS + [STOCK]})
+        assert (out["tool"], out["args"], out["reply"]) == ("get_stock", args, None), message
+
+
+def test_stock_questions_are_declined_when_the_stock_tool_is_not_offered():
+    out = fake.plan({"message": "list low stock items", "history": [], "tools": TOOLS})
+    assert out["tool"] is None and "can't change anything" in out["reply"]
+
+
+def test_the_fake_stock_answer_uses_only_the_data():
+    reply = fake.compose({"tool": "get_stock", "data": STOCK_DATA, "message": "low stock", "history": []})["reply"]
+    assert reply.startswith("I found 2 products.")
+    assert "Of 6 active products, 3 are in stock, 2 are low and 1 are out." in reply
+    assert "Toor Dal has 4 left, reorder level 15." in reply
+    assert "Sunflower Oil has no stock figure recorded." in reply
+    empty = fake.compose({"tool": "get_stock", "data": {"counts": {}, "total": 0, "shown": 0, "items": []}, "message": "x", "history": []})["reply"]
+    assert empty == "I couldn't find any products that match."
+
+
+def test_a_grounded_stock_answer_keeps_the_real_numbers():
+    text, dropped = rules.finish_answer("Toor Dal has 4 left and the reorder level is 15.", "low stock", STOCK_DATA)
+    assert dropped == 0 and "4" in text and "15" in text
+    text, dropped = rules.finish_answer("Toor Dal has 400 left.", "low stock", STOCK_DATA)
+    assert dropped >= 1

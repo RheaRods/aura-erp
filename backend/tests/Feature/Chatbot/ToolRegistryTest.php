@@ -83,8 +83,8 @@ class ToolRegistryTest extends TestCase
     {
         $registry = app(ToolRegistry::class);
 
-        $this->assertSame(['get_suppliers', 'get_purchase_orders', 'open_page'], $registry->names());
-        $this->assertSame(array_map(fn (string $class) => (new $class)->name(), config('chatbot.tools')), $registry->names());
+        $this->assertSame(['get_suppliers', 'get_purchase_orders', 'get_stock', 'open_page'], $registry->names());
+        $this->assertSame(array_map(fn (string $class) => app($class)->name(), config('chatbot.tools')), $registry->names());
         foreach ($registry->describe() as $tool) {
             $this->assertNotSame('', $tool['description']);
             $this->assertSame('object', $tool['parameters']['type']);

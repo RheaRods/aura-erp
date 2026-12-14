@@ -3,6 +3,7 @@
 namespace App\Modules\Chatbot\Services;
 
 use App\Modules\Chatbot\Contracts\ChatTool;
+use App\Modules\Chatbot\Contracts\RestrictsToRoles;
 use App\Modules\Chatbot\Contracts\SuggestsActions;
 use App\Modules\Chatbot\Support\ChatbotException;
 use Illuminate\Support\Facades\Validator;
@@ -45,19 +46,36 @@ final class ToolRegistry
         return array_keys($this->tools);
     }
 
-    /** What the AI service is told it can choose from. @return list<array{name: string, description: string, parameters: array}> */
-    public function describe(): array
+    /**
+     * What the AI service is told it can choose from. With a role, tools that role may not use are left out,
+     * so the AI never even sees them. Without a role (tests, tooling) every tool is listed.
+     *
+     * @return list<array{name: string, description: string, parameters: array}>
+     */
+    public function describe(?string $role = null): array
     {
+        $visible = array_filter($this->tools, fn (ChatTool $t) => $this->mayUse($t, $role));
+
         return array_values(array_map(
             fn (ChatTool $t) => ['name' => $t->name(), 'description' => $t->description(), 'parameters' => $t->parameters()],
-            $this->tools,
+            $visible,
         ));
     }
 
-    /** @throws ChatbotException unknown tool or arguments that break the tool's rules */
-    public function execute(string $name, array $args): array
+    /** True when the tool is open to everyone, or the role is on its list. With no role given, nothing is hidden. */
+    private function mayUse(ChatTool $tool, ?string $role): bool
     {
-        return $this->executeWithActions($name, $args)['data'];
+        if ($role === null || ! $tool instanceof RestrictsToRoles) {
+            return true;
+        }
+
+        return in_array($role, $tool->allowedRoles(), true);
+    }
+
+    /** @throws ChatbotException unknown tool or arguments that break the tool's rules */
+    public function execute(string $name, array $args, ?string $role = null): array
+    {
+        return $this->executeWithActions($name, $args, $role)['data'];
     }
 
     /**
@@ -65,11 +83,15 @@ final class ToolRegistry
      *
      * @return array{data: array, actions: list<string>}
      *
-     * @throws ChatbotException unknown tool or arguments that break the tool's rules
+     * @throws ChatbotException unknown tool, a tool this role may not use, or arguments that break the tool's rules
      */
-    public function executeWithActions(string $name, array $args): array
+    public function executeWithActions(string $name, array $args, ?string $role = null): array
     {
         $tool = $this->tools[$name] ?? throw new ChatbotException('The assistant asked for something I am not allowed to look up.', 502, 'unknown_tool');
+
+        if (! $this->mayUse($tool, $role)) {
+            throw new ChatbotException('That information is only available to the owner (admin).', 403, 'tool_not_allowed');
+        }
 
         $validator = Validator::make($args, $tool->rules());
         if ($validator->fails()) {

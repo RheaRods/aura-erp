@@ -21,7 +21,7 @@ final class OpenPage implements ChatTool, SuggestsActions
     public function description(): string
     {
         return 'Show the manager a button that opens a page or tab of the store app. It looks nothing up. Use it when the manager asks '
-            .'to open, show, go to or find a page, or asks about something that has its own page but no lookup here (sales, stock, '
+            .'to open, show, go to or find a page, or asks about something that has its own page but no lookup here (sales, '
             .'accounts and invoices, forecasts, approvals, requests). Pages: '.implode(', ', array_map(
                 fn (string $k) => $k.' ('.PageCatalog::label($k).')', PageCatalog::keys(),
             )).'.';

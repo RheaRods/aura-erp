@@ -19,11 +19,12 @@ Expected problems are JSON `{message, code}`: `role_not_allowed` 403, `ai_unavai
 |---|---|---|
 | `get_suppliers` | suppliers, groups, delivery performance | name, city, rating, ordered before, delivery count, on-time %, quality-issue %, average delay, last delivery date; one supplier also its last 5 deliveries (date, delay, on time, quality issue) |
 | `get_purchase_orders` | purchase orders, counts per status, total value | PO number, status, supplier name, total amount, order and expected-delivery dates, supplier confirmation, request number, product, priority, line count, ordered and received quantity; one PO also its lines (item, quantity, received) |
+| `get_stock` | stock of a product, low and out-of-stock items, counts per status | product name, SKU, category, unit, current stock, reorder level, status (low / out / in stock / unknown), plus counts for all active products |
 
 Never sent: contact details (phone, email, address, coordinates, website), ids, prices per unit or quoted prices, who created or approved an order, cancellation reasons, supplier replies, emails, invoices.
-Reads use the existing models and the Suppliers / Purchase Orders pages' own rules (the pages keep their queries in the controllers, which are untouched). Every query is SELECT-only; `SupplierToolTest` / `PurchaseOrderToolTest` record the SQL and fail on anything else.
+`get_stock` reads through the Owner module's `InventoryReport` (via `Contracts\StockSource` / `Support\OwnerStockSource`), so "low", "out" and "unknown" mean the same as on the Owner console. Reads use the existing models and the Suppliers / Purchase Orders pages' own rules (the pages keep their queries in the controllers, which are untouched). Every query is SELECT-only; `SupplierToolTest` / `PurchaseOrderToolTest` record the SQL and fail on anything else.
 
-| `open_page` | Leads the manager to a page of the app (sales, stock, accounts, procurement tabs). Looks nothing up. | only the page name and a note |
+| `open_page` | Leads the manager to a page of the app (sales, accounts, procurement tabs). Looks nothing up. | only the page name and a note |
 
 ## Buttons
 A button comes from the lookup that ran, never from the AI's words. A lookup can implement `Contracts\SuggestsActions` and return keys of `Support\PageCatalog` (the only list of pages). Unknown keys are dropped, repeats removed, at most three kept, and the window ignores any page it does not know. Nothing happens until the manager presses a button. A button opens the page, not yet a tab inside Procurement (needs a small change in `ProcurementPage.jsx`, left for later). Actions that change data are a separate, confirm-first phase.
@@ -38,6 +39,9 @@ One message = two model calls plus the lookup. Per call, Laravel waits at least 
 
 ## Adding a tool
 Implement `Contracts\ChatTool` (read-only, reuse existing services/models), then list the class in `config.php` → `tools`. Nothing else picks it up. To offer buttons, also implement `Contracts\SuggestsActions`.
+
+## Tools only for some roles
+A tool that only some people may use (for example sales figures: owner/admin only) also implements `Contracts\RestrictsToRoles` and returns the roles allowed. `ToolRegistry::describe($role)` then leaves it out of what the AI is told, and `executeWithActions(..., $role)` refuses it again with 403 `tool_not_allowed`, so the AI cannot reach it even by naming it. A tool without it is open to everyone who may use the assistant (`chatbot.allowed_roles`). Today the role is the shared acting user's (`PROCUREMENT_ACTING_ROLE`); it becomes each person's own role once the chat route moves to the sign-in (Sanctum).
 
 ## Not here (on purpose)
 No writes, no migrations, no `ai_chat_logs` (user-id mismatch: awaiting the DB owner). Logs carry request id, role and tool names only, never the question or the data. `ChatbotException` reports itself: 4xx as one info line, 5xx (AI service down/unusable) as an error with the full exception and its original cause.

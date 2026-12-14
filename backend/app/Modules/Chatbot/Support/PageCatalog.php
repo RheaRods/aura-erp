@@ -15,7 +15,7 @@ final class PageCatalog
     /** key => [label, page, tab, chat] */
     private const PAGES = [
         'dashboard' => ['Dashboard', 'dashboard', null, false],
-        'inventory' => ['Inventory', 'inventory', null, false],
+        'inventory' => ['Inventory', 'inventory', null, true],
         'sales' => ['Sales & POS', 'sales', null, false],
         'accounts' => ['Accounts / Invoices', 'accounts', null, false],
         'procurement' => ['Procurement', 'procurement', null, false],

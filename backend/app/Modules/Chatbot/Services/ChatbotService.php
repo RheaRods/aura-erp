@@ -44,7 +44,7 @@ class ChatbotService
         }
 
         $plan = $this->agents->plan(
-            ['message' => $message, 'history' => $history, 'tools' => $this->tools->describe()],
+            ['message' => $message, 'history' => $history, 'tools' => $this->tools->describe($this->user->role())],
             $this->secondsLeft($deadline),
         )['result'];
 
@@ -53,7 +53,7 @@ class ChatbotService
         if ($plan['tool'] === null) {
             $reply = $plan['reply'];
         } else {
-            $done = $this->tools->executeWithActions($plan['tool'], $plan['args']);
+            $done = $this->tools->executeWithActions($plan['tool'], $plan['args'], $this->user->role());
             $data = $done['data'];
             $actions = PageCatalog::buttons($done['actions']);
             $this->requireSmallEnough($data);

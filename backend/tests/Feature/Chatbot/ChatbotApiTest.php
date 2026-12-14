@@ -86,7 +86,7 @@ class ChatbotApiTest extends TestCase
     {
         Http::fake(['*' => Http::response('', 500)]);
 
-        $this->getJson('/api/chatbot/status')->assertOk()->assertJson(['available' => false, 'tools' => ['get_suppliers', 'get_purchase_orders', 'open_page']]);
+        $this->getJson('/api/chatbot/status')->assertOk()->assertJson(['available' => false, 'tools' => ['get_suppliers', 'get_purchase_orders', 'get_stock', 'open_page']]);
     }
 
     // ------------------------------------------------------------ the gates

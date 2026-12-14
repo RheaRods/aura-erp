@@ -2,8 +2,10 @@
 
 namespace App\Modules\Chatbot;
 
+use App\Modules\Chatbot\Contracts\StockSource;
 use App\Modules\Chatbot\Services\ChatbotAgentsClient;
 use App\Modules\Chatbot\Services\ToolRegistry;
+use App\Modules\Chatbot\Support\OwnerStockSource;
 use App\Modules\Procurement\Middleware\RequireAccessCode;
 use App\Modules\Procurement\Support\ActingUser;
 use Illuminate\Cache\RateLimiting\Limit;
@@ -19,6 +21,7 @@ class ChatbotServiceProvider extends ServiceProvider
         $this->mergeConfigFrom(__DIR__.'/config.php', 'chatbot');
 
         $this->app->singleton(ChatbotAgentsClient::class, fn () => ChatbotAgentsClient::fromConfig());
+        $this->app->bind(StockSource::class, OwnerStockSource::class);
         $this->app->singleton(ToolRegistry::class, fn () => ToolRegistry::fromConfig());
     }
 
