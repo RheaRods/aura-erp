@@ -21,8 +21,8 @@ function sorry(err) {
   if (err?.name === 'AbortError') return 'That is taking too long. Please try again in a moment.';
   if (err?.isOffline) return "I can't reach the store system right now. Please check that it is running.";
   switch (err?.status) {
-    case 401: return 'Enter the access code to use the assistant, then ask again.';
-    case 403: return "Your account can't use the assistant.";
+    case 401: return 'Please sign in again to use the assistant.';
+    case 403: return err.message || "Your account can't use the assistant.";
     case 429: return 'That is a lot of questions at once. Please wait a minute and try again.';
     case 502:
     case 503: return 'The assistant is busy right now. Please try again in a moment.';

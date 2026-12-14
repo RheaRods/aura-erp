@@ -11,6 +11,6 @@ namespace App\Modules\Chatbot\Contracts;
  */
 interface RestrictsToRoles
 {
-    /** @return list<string> roles as used by ActingUser: buyer, manager, admin */
+    /** @return list<string> roles as stored in users.role: admin, manager, staff */
     public function allowedRoles(): array;
 }

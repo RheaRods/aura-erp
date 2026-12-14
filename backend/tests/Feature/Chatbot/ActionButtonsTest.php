@@ -2,6 +2,7 @@
 
 namespace Tests\Feature\Chatbot;
 
+use App\Modules\Auth\Models\AppUser;
 use App\Modules\Chatbot\Contracts\ChatTool;
 use App\Modules\Chatbot\Contracts\SuggestsActions;
 use App\Modules\Chatbot\Services\ToolRegistry;
@@ -11,6 +12,7 @@ use App\Modules\Chatbot\Tools\GetPurchaseOrders;
 use App\Modules\Chatbot\Tools\GetSuppliers;
 use App\Modules\Chatbot\Tools\OpenPage;
 use Illuminate\Support\Facades\Http;
+use Laravel\Sanctum\Sanctum;
 use Tests\TestCase;
 
 /** Buttons that open a page: they come from the tool that ran, never from the AI's words. No DB, no real AI. */
@@ -22,12 +24,18 @@ class ActionButtonsTest extends TestCase
     {
         parent::setUp();
         config([
-            'procurement.access_code' => null,
-            'procurement.acting_user.id' => '01a235df-8e3e-7ac4-9dbf-96809eea3f82',
-            'procurement.acting_user.role' => 'manager',
             'chatbot.agents.url' => 'http://agents.test',
             'chatbot.agents.token' => 'secret',
         ]);
+        $this->signInAs('manager');
+    }
+
+    /** Stands in for a real login: no database is touched. */
+    private function signInAs(string $role): void
+    {
+        $user = new AppUser(['name' => 'Test', 'email' => 'test@example.com', 'role' => $role]);
+        $user->user_id = 7;
+        Sanctum::actingAs($user, ['*']);
     }
 
     /** @param  list<string>  $keys */

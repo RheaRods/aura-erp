@@ -4,13 +4,12 @@ namespace App\Modules\Chatbot\Services;
 
 use App\Modules\Chatbot\Support\ChatbotException;
 use App\Modules\Chatbot\Support\PageCatalog;
-use App\Modules\Procurement\Support\ActingUser;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Str;
 
 /**
  * One chat turn, read-only:
- *   1. check the acting user's role
+ *   1. check the signed-in person's role
  *   2. ask the AI service which registered tool answers the question
  *   3. run that tool here in Laravel (validated arguments, no SQL from the AI)
  *   4. ask the AI service to put the real data into words
@@ -21,16 +20,16 @@ class ChatbotService
     public function __construct(
         private readonly ChatbotAgentsClient $agents,
         private readonly ToolRegistry $tools,
-        private readonly ActingUser $user,
     ) {}
 
     /**
      * @param  list<array{role: string, content: string}>  $history
+     * @param  string  $role  the signed-in person's role (admin, manager or staff)
      * @return array{reply: string, tools_used: list<string>, request_id: string, actions: list<array>}
      */
-    public function handle(string $message, array $history): array
+    public function handle(string $message, array $history, string $role): array
     {
-        $this->requireAllowedRole();
+        $this->requireAllowedRole($role);
 
         $requestId = substr(str_replace('-', '', (string) Str::uuid()), 0, 8);
         $history = array_values($history);
@@ -44,7 +43,7 @@ class ChatbotService
         }
 
         $plan = $this->agents->plan(
-            ['message' => $message, 'history' => $history, 'tools' => $this->tools->describe($this->user->role())],
+            ['message' => $message, 'history' => $history, 'tools' => $this->tools->describe($role)],
             $this->secondsLeft($deadline),
         )['result'];
 
@@ -53,7 +52,7 @@ class ChatbotService
         if ($plan['tool'] === null) {
             $reply = $plan['reply'];
         } else {
-            $done = $this->tools->executeWithActions($plan['tool'], $plan['args'], $this->user->role());
+            $done = $this->tools->executeWithActions($plan['tool'], $plan['args'], $role);
             $data = $done['data'];
             $actions = PageCatalog::buttons($done['actions']);
             $this->requireSmallEnough($data);
@@ -65,16 +64,16 @@ class ChatbotService
         }
 
         // Metadata only: never the question text or the data.
-        Log::info('chatbot.message', ['request_id' => $requestId, 'role' => $this->user->role(), 'tools' => $used]);
+        Log::info('chatbot.message', ['request_id' => $requestId, 'role' => $role, 'tools' => $used]);
 
         // "actions" are buttons that open a page. They come from the tool that ran (PageCatalog keys), never from the AI's words,
         // and nothing happens until the manager presses one. Actions that change data are a later, confirm-first phase.
         return ['reply' => $reply, 'tools_used' => $used, 'request_id' => $requestId, 'actions' => $actions];
     }
 
-    private function requireAllowedRole(): void
+    private function requireAllowedRole(string $role): void
     {
-        if (! $this->user->hasRole(...(array) config('chatbot.allowed_roles', []))) {
+        if (! in_array($role, (array) config('chatbot.allowed_roles', []), true)) {
             throw new ChatbotException('The assistant is available to managers and admins.', 403, 'role_not_allowed');
         }
     }

@@ -6,9 +6,8 @@
 return [
 
     /*
-    | Who may use the assistant (ActingUser roles, see Procurement\Support\ActingUser).
-    | Read-only in v1. Reuses the same acting user the Procurement module uses until
-    | the shared app login lands.
+    | Who may use the assistant: the role of the signed-in person (users.role: admin | manager | staff).
+    | The route checks it, and so does ChatbotService. Read-only.
     */
     'allowed_roles' => array_values(array_filter(array_map(
         'trim',
@@ -19,7 +18,7 @@ return [
     'max_message_chars' => 1000,
     'max_history_turns' => 8,
     'max_history_chars' => 2000,
-    // Messages per minute for the whole backend (shared acting user, see ChatbotServiceProvider).
+    // Messages per minute for each signed-in person (see ChatbotServiceProvider).
     'rate_limit_per_minute' => (int) env('CHATBOT_RATE_LIMIT_PER_MINUTE', 20),
 
     // A tool result bigger than this is refused instead of being sent to the AI service.

@@ -6,8 +6,6 @@ use App\Modules\Chatbot\Contracts\StockSource;
 use App\Modules\Chatbot\Services\ChatbotAgentsClient;
 use App\Modules\Chatbot\Services\ToolRegistry;
 use App\Modules\Chatbot\Support\OwnerStockSource;
-use App\Modules\Procurement\Middleware\RequireAccessCode;
-use App\Modules\Procurement\Support\ActingUser;
 use Illuminate\Cache\RateLimiting\Limit;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\RateLimiter;
@@ -27,21 +25,18 @@ class ChatbotServiceProvider extends ServiceProvider
 
     public function boot(): void
     {
-        // ONE shared bucket for now: ActingUser is the single user configured in .env,
-        // so everybody using this backend counts against the same limit. It protects the
-        // AI quota; it is not per person. It becomes per person only once individual
-        // login exists. The address fallback cannot be reached on /message today, because
-        // the required acting-user check runs (and returns 403) before this limiter.
+        // One bucket per signed-in person, so one busy user cannot use up everybody's questions.
+        // It protects the AI quota. (The address is only a fallback: the route needs a sign-in first.)
         RateLimiter::for('chatbot', function (Request $request) {
-            $user = app(ActingUser::class);
-
             return Limit::perMinute((int) config('chatbot.rate_limit_per_minute', 20))
-                ->by($user->isConfigured() ? 'chatbot:'.$user->id() : 'chatbot-ip:'.$request->ip());
+                ->by('chatbot:'.($request->user()?->getAuthIdentifier() ?? $request->ip()));
         });
 
-        // Same gate and acting-user resolution as Procurement (aliased in ProcurementServiceProvider).
+        // Each person signs in (Sanctum token from /api/auth/login); "role" comes from the Auth module.
+        // No access code and no shared acting user. If the list of allowed roles is ever empty, only admins get in.
+        $roles = array_values(array_filter((array) config('chatbot.allowed_roles', []))) ?: ['admin'];
         Route::prefix('api/chatbot')
-            ->middleware([RequireAccessCode::class, 'api', 'procurement.acting-user'])
+            ->middleware(['api', 'auth:sanctum', 'role:'.implode(',', $roles)])
             ->name('chatbot.')
             ->group(__DIR__.'/routes.php');
     }

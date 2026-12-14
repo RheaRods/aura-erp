@@ -2,30 +2,37 @@
 
 namespace Tests\Feature\Chatbot;
 
+use App\Modules\Auth\Models\AppUser;
 use App\Modules\Chatbot\Contracts\ChatTool;
 use App\Modules\Chatbot\Services\ToolRegistry;
 use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Log;
 use PHPUnit\Framework\Attributes\DataProvider;
+use Laravel\Sanctum\Sanctum;
 use Tests\TestCase;
 
 /** Phase 2A: the chatbot API in front of the agents service. No DB, no real AI: the agents service is faked. */
 class ChatbotApiTest extends TestCase
 {
     private const META = ['agent' => 'chatbot', 'model' => 'fake', 'fake' => true, 'generated_at' => '2026-12-05T06:00:00+00:00', 'duration_ms' => 5, 'dropped_statements' => 0];
-    private const USER = '01a235df-8e3e-7ac4-9dbf-96809eea3f82';
 
     protected function setUp(): void
     {
         parent::setUp();
         config([
-            'procurement.access_code' => null, // testing env needs none
-            'procurement.acting_user.id' => self::USER,
-            'procurement.acting_user.role' => 'manager',
             'chatbot.agents.url' => 'http://agents.test',
             'chatbot.agents.token' => 'secret',
         ]);
+        $this->signInAs('manager');
+    }
+
+    /** Stands in for a real login: no database is touched. */
+    private function signInAs(string $role): void
+    {
+        $user = new AppUser(['name' => 'Test', 'email' => 'test@example.com', 'role' => $role]);
+        $user->user_id = 7;
+        Sanctum::actingAs($user, ['*']);
     }
 
     private function tool(): ChatTool
@@ -79,7 +86,7 @@ class ChatbotApiTest extends TestCase
             ->assertJson(['available' => true, 'fake' => true, 'role' => 'manager', 'allowed' => true, 'tools' => ['echo_tool']]);
 
         $this->assertStringNotContainsString('secret', $r->getContent());
-        $this->assertStringNotContainsString(self::USER, $r->getContent());
+        $this->assertStringNotContainsString('test@example.com', $r->getContent());
     }
 
     public function test_status_works_when_the_agents_service_is_down(): void
@@ -91,32 +98,103 @@ class ChatbotApiTest extends TestCase
 
     // ------------------------------------------------------------ the gates
 
-    public function test_both_routes_ask_for_the_access_code_online(): void
+    public function test_both_routes_need_a_signed_in_person(): void
     {
-        config(['procurement.access_code' => 'correct-horse-battery']);
-        Http::fake(['agents.test/health' => Http::response(['status' => 'ok', 'fake' => true, 'model' => 'fake'])]);
+        $this->app['auth']->forgetGuards(); // nobody signed in
+        Http::fake();
 
         $this->getJson('/api/chatbot/status')->assertStatus(401);
         $this->postJson('/api/chatbot/message', ['message' => 'hi'])->assertStatus(401);
-        $this->getJson('/api/chatbot/status', ['X-Access-Code' => 'correct-horse-battery'])->assertOk();
+        Http::assertNothingSent();
     }
 
-    public function test_no_acting_user_means_forbidden(): void
+    public function test_the_shared_access_code_alone_no_longer_opens_the_chat(): void
     {
-        config(['procurement.acting_user.id' => '']);
+        config(['procurement.access_code' => 'correct-horse-battery']);
+        $this->app['auth']->forgetGuards();
+        Http::fake();
+
+        $this->getJson('/api/chatbot/status', ['X-Access-Code' => 'correct-horse-battery'])->assertStatus(401);
+        $this->postJson('/api/chatbot/message', ['message' => 'hi'], ['X-Access-Code' => 'correct-horse-battery'])->assertStatus(401);
+    }
+
+    public function test_the_acting_user_setting_no_longer_decides_who_may_chat(): void
+    {
+        config(['procurement.acting_user.id' => '', 'procurement.acting_user.role' => 'admin']);
+        $this->plan(['tool' => null, 'reply' => 'Hello.']);
+
+        $this->signInAs('manager');
+        $this->postJson('/api/chatbot/message', ['message' => 'hi'])->assertOk(); // works with no acting user configured
+    }
+
+    public function test_staff_may_not_use_the_assistant(): void
+    {
+        $this->signInAs('staff');
         Http::fake();
 
         $this->postJson('/api/chatbot/message', ['message' => 'hi'])->assertForbidden();
+        $this->getJson('/api/chatbot/status')->assertForbidden();
         Http::assertNothingSent();
     }
 
-    public function test_a_buyer_may_not_use_the_assistant(): void
+    public function test_an_admin_may_use_the_assistant(): void
     {
-        config(['procurement.acting_user.role' => 'staff']); // mapped to buyer
+        $this->signInAs('admin');
+        $this->plan(['tool' => null, 'reply' => 'Hello.']);
+
+        $this->postJson('/api/chatbot/message', ['message' => 'hi'])->assertOk()->assertJson(['reply' => 'Hello.']);
+    }
+
+    public function test_the_service_itself_refuses_a_role_that_is_not_allowed(): void
+    {
         Http::fake();
 
-        $this->postJson('/api/chatbot/message', ['message' => 'hi'])->assertForbidden()->assertJson(['code' => 'role_not_allowed']);
-        Http::assertNothingSent();
+        $this->expectException(\App\Modules\Chatbot\Support\ChatbotException::class);
+        app(\App\Modules\Chatbot\Services\ChatbotService::class)->handle('hi', [], 'staff');
+    }
+
+    // ------------------------------------------- each person's own role decides
+
+    public function test_a_manager_is_not_told_about_owner_only_tools_but_an_admin_is(): void
+    {
+        $adminOnly = new class implements ChatTool, \App\Modules\Chatbot\Contracts\RestrictsToRoles
+        {
+            public function name(): string { return 'owner_sales'; }
+            public function description(): string { return 'Sales figures, owner only.'; }
+            public function parameters(): array { return ['type' => 'object']; }
+            public function rules(): array { return []; }
+            public function run(array $args): array { return ['revenue' => 100]; }
+            public function allowedRoles(): array { return ['admin']; }
+        };
+        $this->app->instance(ToolRegistry::class, new ToolRegistry([$this->tool(), $adminOnly]));
+        $this->plan(['tool' => null, 'reply' => 'Hello.']);
+
+        $this->signInAs('manager');
+        $this->postJson('/api/chatbot/message', ['message' => 'hi'])->assertOk();
+        Http::assertSent(fn ($r) => str_ends_with($r->url(), '/chatbot/plan') && array_column($r['tools'], 'name') === ['echo_tool']);
+
+        $this->signInAs('admin');
+        $this->postJson('/api/chatbot/message', ['message' => 'hi'])->assertOk();
+        Http::assertSent(fn ($r) => str_ends_with($r->url(), '/chatbot/plan') && array_column($r['tools'], 'name') === ['echo_tool', 'owner_sales']);
+    }
+
+    public function test_a_manager_who_makes_the_ai_ask_for_an_owner_only_tool_is_refused(): void
+    {
+        $adminOnly = new class implements ChatTool, \App\Modules\Chatbot\Contracts\RestrictsToRoles
+        {
+            public function name(): string { return 'owner_sales'; }
+            public function description(): string { return 'Sales figures, owner only.'; }
+            public function parameters(): array { return ['type' => 'object']; }
+            public function rules(): array { return []; }
+            public function run(array $args): array { return ['revenue' => 100]; }
+            public function allowedRoles(): array { return ['admin']; }
+        };
+        $this->app->instance(ToolRegistry::class, new ToolRegistry([$adminOnly]));
+        $this->plan(['tool' => 'owner_sales', 'args' => [], 'reply' => null]);
+
+        $this->signInAs('manager');
+        $this->postJson('/api/chatbot/message', ['message' => 'sales?'])->assertForbidden()->assertJson(['code' => 'tool_not_allowed']);
+        Http::assertSentCount(1); // the answer step never ran, and no data was read
     }
 
     // ------------------------------------------------------------ validation
