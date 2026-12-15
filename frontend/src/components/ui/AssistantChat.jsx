@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { ArrowUp, ArrowUpRight, Check, Copy, Mic, RefreshCw, SquarePen, Square, Volume2, X } from 'lucide-react';
+import { ArrowUp, ArrowUpRight, AudioLines, Check, Copy, Mic, RefreshCw, SquarePen, Square, Volume2, X } from 'lucide-react';
 import { askAssistant } from '@/modules/chatbot/chatbotApi';
 
 // Questions the assistant can really answer today: suppliers and purchase orders.
@@ -55,6 +55,15 @@ function toHistory(messages) {
 const canSpeak = typeof window !== 'undefined' && 'speechSynthesis' in window;
 const Recognition = typeof window !== 'undefined' ? window.SpeechRecognition || window.webkitSpeechRecognition : null;
 
+// The chosen voice and speed are remembered in this browser only. Some browsers block storage, so every use is guarded.
+const VOICE_KEY = 'aura:voice';
+const loadVoice = () => {
+  try { return JSON.parse(window.localStorage.getItem(VOICE_KEY)) || {}; } catch { return {}; }
+};
+const saveVoice = (value) => {
+  try { window.localStorage.setItem(VOICE_KEY, JSON.stringify(value)); } catch { /* not saved, still works for this visit */ }
+};
+
 const timeOf = (at) => (at ? new Date(at).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }) : '');
 
 /** The bot's face. */
@@ -84,6 +93,10 @@ export function AssistantChat({ name }) {
   const [copied, setCopied] = useState(-1); // index of the message just copied
   const [speaking, setSpeaking] = useState(-1); // index of the message being read aloud
   const [listening, setListening] = useState(false);
+  const [voices, setVoices] = useState([]); // the voices this browser offers
+  const [voiceName, setVoiceName] = useState(() => loadVoice().name || '');
+  const [rate, setRate] = useState(() => loadVoice().rate || 1);
+  const [voiceOpen, setVoiceOpen] = useState(false);
   const recognizer = useRef(null);
   const chat = useRef(0); // goes up with every new chat, so a late answer isn't added to the next one
   const opener = useRef(null);
@@ -99,6 +112,31 @@ export function AssistantChat({ name }) {
     recognizer.current?.stop();
     recognizer.current = null;
     setListening(false);
+  };
+
+  // Browsers fill their voice list a moment after loading, so listen for it. English voices come first.
+  useEffect(() => {
+    if (!canSpeak) return undefined;
+    const load = () => {
+      const all = window.speechSynthesis.getVoices();
+      const english = all.filter((v) => v.lang?.toLowerCase().startsWith('en'));
+      setVoices(english.length ? english : all);
+    };
+    load();
+    window.speechSynthesis.addEventListener?.('voiceschanged', load);
+    return () => window.speechSynthesis.removeEventListener?.('voiceschanged', load);
+  }, []);
+
+  const chosenVoice = voices.find((v) => v.name === voiceName) || null;
+
+  const changeVoice = (name) => {
+    setVoiceName(name);
+    saveVoice({ name, rate });
+  };
+
+  const changeRate = (value) => {
+    setRate(value);
+    saveVoice({ name: voiceName, rate: value });
   };
 
   // Leaving the chat or the page stops the voice and the microphone.
@@ -181,9 +219,21 @@ export function AssistantChat({ name }) {
     if (speaking === i) return stopSpeaking();
     window.speechSynthesis.cancel();
     const say = new SpeechSynthesisUtterance(text);
+    if (chosenVoice) { say.voice = chosenVoice; say.lang = chosenVoice.lang; }
+    say.rate = rate;
     say.onend = () => setSpeaking((s) => (s === i ? -1 : s));
     say.onerror = say.onend;
     setSpeaking(i);
+    window.speechSynthesis.speak(say);
+  };
+
+  // Lets her hear the chosen voice and speed before using it on an answer.
+  const tryVoice = () => {
+    if (!canSpeak) return;
+    stopSpeaking();
+    const say = new SpeechSynthesisUtterance('Hello, I am Aura. I can look up your suppliers, orders and stock.');
+    if (chosenVoice) { say.voice = chosenVoice; say.lang = chosenVoice.lang; }
+    say.rate = rate;
     window.speechSynthesis.speak(say);
   };
 
@@ -265,9 +315,39 @@ export function AssistantChat({ name }) {
             <h2 className="text-xl font-bold tracking-tight leading-tight">Aura</h2>
             <p className="text-sm text-ink-300">Suppliers and purchase orders</p>
           </div>
+          {canSpeak && voices.length > 0 && (
+            <HeadButton label="Choose the voice" onClick={() => setVoiceOpen((o) => !o)}><AudioLines className="w-[18px] h-[18px]" /></HeadButton>
+          )}
           {messages.length > 0 && <HeadButton label="Start a new chat" onClick={startAgain}><SquarePen className="w-[18px] h-[18px]" /></HeadButton>}
           <HeadButton label="Close the chat" onClick={close}><X className="w-5 h-5" /></HeadButton>
         </header>
+
+        {voiceOpen && canSpeak && (
+          <div className="px-5 py-4 bg-page border-b border-ink-100 space-y-3 text-sm">
+            <label className="block">
+              <span className="font-semibold text-ink-700">Voice</span>
+              <select
+                value={chosenVoice ? voiceName : ''}
+                onChange={(e) => changeVoice(e.target.value)}
+                className="mt-1 w-full rounded-xl border border-ink-200 bg-white px-3 py-2 outline-none focus-visible:ring-2 focus-visible:ring-iris-300"
+              >
+                <option value="">Default voice</option>
+                {voices.map((v) => <option key={v.name} value={v.name}>{v.name} ({v.lang})</option>)}
+              </select>
+            </label>
+            <label className="block">
+              <span className="font-semibold text-ink-700">Speed: {rate.toFixed(1)}x</span>
+              <input
+                type="range" min="0.7" max="1.4" step="0.1" value={rate}
+                onChange={(e) => changeRate(Number(e.target.value))}
+                className="mt-1 w-full accent-iris-600"
+              />
+            </label>
+            <button type="button" onClick={tryVoice} className="inline-flex items-center gap-2 rounded-xl border border-iris-300 px-3 py-1.5 font-semibold text-iris-700 hover:bg-iris-50">
+              <Volume2 className="w-4 h-4" /> Try this voice
+            </button>
+          </div>
+        )}
 
         <div className="flex-1 flex flex-col gap-3 overflow-y-auto overscroll-contain px-5 py-6" role="log" aria-live="polite">
           {messages.length === 0 ? (
