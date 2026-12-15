@@ -7,6 +7,7 @@ use App\Modules\Chatbot\Requests\ChatMessageRequest;
 use App\Modules\Chatbot\Services\ChatbotAgentsClient;
 use App\Modules\Chatbot\Services\ChatbotService;
 use App\Modules\Chatbot\Services\ToolRegistry;
+use App\Modules\Chatbot\Support\ChatLog;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 
@@ -31,10 +32,15 @@ class ChatController extends Controller
     }
 
     /** POST /api/chatbot/message: one read-only chat turn. */
-    public function message(ChatMessageRequest $request, ChatbotService $service): JsonResponse
+    public function message(ChatMessageRequest $request, ChatbotService $service, ChatLog $log): JsonResponse
     {
         $v = $request->validated();
+        $user = $request->user();
 
-        return response()->json($service->handle($v['message'], $v['history'] ?? [], (string) $request->user()->role));
+        $result = $service->handle($v['message'], $v['history'] ?? [], (string) $user->role);
+        // Only answered questions are saved (a refusal or an error throws before this line). Never stops the reply.
+        $log->record($user->getAuthIdentifier(), $v['message'], $result);
+
+        return response()->json($result);
     }
 }
