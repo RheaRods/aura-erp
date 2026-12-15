@@ -21,6 +21,12 @@ return [
     // Messages per minute for each signed-in person (see ChatbotServiceProvider).
     'rate_limit_per_minute' => (int) env('CHATBOT_RATE_LIMIT_PER_MINUTE', 20),
 
+    /*
+    | Save each answered question in the existing ai_chat_logs table (user, question, answer, area).
+    | Off by default: turn it on (CHATBOT_LOG_CHATS=true) only on the environment whose database should get the rows.
+    */
+    'log_chats' => (bool) env('CHATBOT_LOG_CHATS', false),
+
     // A tool result bigger than this is refused instead of being sent to the AI service.
     'max_tool_data_bytes' => 50000,
 
