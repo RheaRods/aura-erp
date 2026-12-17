@@ -16,6 +16,7 @@ class ManageSuppliersTest extends TestCase
     private const LINKED = [
         'invoices', 'supplier_order_history', 'supplier_products', 'inventory_batches', 'procurement_requests', 'purchase_orders',
         'vendor_quotes', 'vendor_ai_scores', 'procurement_shortlists', 'po_dispatch_attempts', 'vendor_responses',
+        'vendor_discovery_candidates',
     ];
 
     protected function setUp(): void
