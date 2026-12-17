@@ -14,6 +14,7 @@ from fastapi.responses import JSONResponse
 
 from core.llm import AgentError, preload
 from core.security import require_token
+from chatbot.router import router as chatbot_router
 from core.settings import get_settings
 from procurement.router import router as procurement_router
 from vendor_discovery.router import router as vendor_discovery_router
@@ -53,4 +54,5 @@ def health() -> dict:
 
 
 app.include_router(procurement_router)
+app.include_router(chatbot_router)
 app.include_router(vendor_discovery_router)

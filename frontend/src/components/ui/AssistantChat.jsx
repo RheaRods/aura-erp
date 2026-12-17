@@ -1,20 +1,53 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { ArrowUp, SquarePen, X } from 'lucide-react';
+import { ArrowUp, ArrowUpRight, SquarePen, X } from 'lucide-react';
+import { askAssistant } from '@/modules/chatbot/chatbotApi';
 
+// Questions the assistant can really answer today: suppliers and purchase orders.
 const QUESTIONS = [
-  'What is waiting for my approval?',
-  'Which products are running low?',
-  'How were sales this week?',
+  'Which suppliers deliver on time?',
+  'How many purchase orders are in each status?',
   'Which orders are on their way?',
+  'Which suppliers have we ordered from before?',
 ];
 
-/**
- * INTERFACE ONLY: nothing is connected yet, so it always gives this one honest answer.
- * To connect it, let this send the messages to the backend and return the reply.
- */
-async function getAnswer() {
-  await new Promise((resolve) => setTimeout(resolve, 900));
-  return "I can't answer that yet. I'm not connected to your store's data, but this is where my answers will be.";
+const WAIT_MS = 80_000; // Laravel lets the assistant take up to 70 s
+
+// Pages the app has in its menu. A button for anything else is ignored, whatever the server sends.
+const PAGES = ['dashboard', 'inventory', 'procurement', 'sales', 'accounts'];
+
+/** Plain words for every way the call can fail, so the chat never stays stuck on "writing". */
+function sorry(err) {
+  if (err?.name === 'AbortError') return 'That is taking too long. Please try again in a moment.';
+  if (err?.isOffline) return "I can't reach the store system right now. Please check that it is running.";
+  switch (err?.status) {
+    case 401: return 'Enter the access code to use the assistant, then ask again.';
+    case 403: return "Your account can't use the assistant.";
+    case 429: return 'That is a lot of questions at once. Please wait a minute and try again.';
+    case 502:
+    case 503: return 'The assistant is busy right now. Please try again in a moment.';
+    case 422: return err.message || 'I could not use that question. Try asking it another way.';
+    default: return 'Something went wrong. Please try again.';
+  }
+}
+
+/** Sends the question (and the chat so far) to the backend. Never throws: a failure comes back as a sentence. */
+async function getAnswer(question, history) {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), WAIT_MS);
+  try {
+    const out = await askAssistant(question, { signal: controller.signal, history });
+    const actions = Array.isArray(out?.actions) ? out.actions.filter((a) => a?.type === 'open_page' && PAGES.includes(a.page) && a.label) : [];
+    return { text: out?.reply || 'I do not have an answer for that.', actions };
+  } catch (err) {
+    return { text: sorry(err), actions: [], failed: true };
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+/** Earlier turns for the backend, without the apologies for things that went wrong. */
+function toHistory(messages) {
+  return messages.filter((m) => !m.failed).map((m) => ({ role: m.from === 'me' ? 'user' : 'assistant', content: m.text }));
 }
 
 /** The bot's face. */
@@ -38,7 +71,7 @@ function Bot({ className = '' }) {
 /** A floating bot that opens a chat from the right. */
 export function AssistantChat({ name }) {
   const [open, setOpen] = useState(false);
-  const [messages, setMessages] = useState([]); // [{ from: 'me' | 'bot', text }]
+  const [messages, setMessages] = useState([]); // [{ from: 'me' | 'bot', text, actions?, failed? }]
   const [draft, setDraft] = useState('');
   const [thinking, setThinking] = useState(false);
   const chat = useRef(0); // goes up with every new chat, so a late answer isn't added to the next one
@@ -81,10 +114,17 @@ export function AssistantChat({ name }) {
     setDraft('');
     setThinking(true);
     input.current?.focus({ preventScroll: true });
-    const answer = await getAnswer(question);
+    const answer = await getAnswer(question, toHistory(messages));
     if (id !== chat.current) return;
-    setMessages((m) => [...m, { from: 'bot', text: answer }]);
+    setMessages((m) => [...m, { from: 'bot', ...answer }]);
     setThinking(false);
+  };
+
+  // A button opens that page of the app (App.jsx listens for this) and gets the chat out of the way.
+  const openPage = (action) => {
+    if (!PAGES.includes(action.page)) return;
+    window.dispatchEvent(new CustomEvent('aura:open-page', { detail: action.page }));
+    setOpen(false);
   };
 
   const startAgain = () => {
@@ -131,7 +171,7 @@ export function AssistantChat({ name }) {
           <span className="grid place-items-center w-12 h-12 flex-shrink-0 rounded-[18px] bg-gradient-to-br from-iris-500 to-iris-600"><Bot className="w-8 h-8" /></span>
           <div className="flex-1 min-w-0">
             <h2 className="text-xl font-bold tracking-tight leading-tight">Aura</h2>
-            <p className="text-sm text-ink-300">Store assistant, coming soon</p>
+            <p className="text-sm text-ink-300">Suppliers and purchase orders</p>
           </div>
           {messages.length > 0 && <HeadButton label="Start a new chat" onClick={startAgain}><SquarePen className="w-[18px] h-[18px]" /></HeadButton>}
           <HeadButton label="Close the chat" onClick={close}><X className="w-5 h-5" /></HeadButton>
@@ -154,14 +194,30 @@ export function AssistantChat({ name }) {
             </div>
           ) : (
             messages.map((m, i) => (
-              <p
-                key={i}
-                className={`rise max-w-[85%] px-4 py-3 whitespace-pre-wrap break-words ${
-                  m.from === 'me' ? 'self-end rounded-[22px] rounded-br-md bg-iris-600 text-white' : 'self-start rounded-[22px] rounded-bl-md bg-page'
-                }`}
-              >
-                <span className="sr-only">{m.from === 'me' ? 'You: ' : 'Aura: '}</span>{m.text}
-              </p>
+              <React.Fragment key={i}>
+                <p
+                  className={`rise max-w-[85%] px-4 py-3 whitespace-pre-wrap break-words ${
+                    m.from === 'me' ? 'self-end rounded-[22px] rounded-br-md bg-iris-600 text-white' : 'self-start rounded-[22px] rounded-bl-md bg-page'
+                  }`}
+                >
+                  <span className="sr-only">{m.from === 'me' ? 'You: ' : 'Aura: '}</span>{m.text}
+                </p>
+                {m.actions?.length > 0 && (
+                  <div className="rise self-start flex flex-wrap gap-2 -mt-1">
+                    {m.actions.map((a) => (
+                      <button
+                        key={`${a.page}-${a.tab}`}
+                        type="button"
+                        onClick={() => openPage(a)}
+                        className="inline-flex items-center gap-1.5 rounded-full border border-iris-300 bg-white px-4 py-2 text-sm font-semibold text-iris-700 hover:bg-page hover:border-iris-400 outline-none focus-visible:ring-2 focus-visible:ring-iris-400 transition-colors"
+                      >
+                        {a.label}
+                        <ArrowUpRight className="w-4 h-4" />
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </React.Fragment>
             ))
           )}
           {thinking && (
@@ -193,7 +249,7 @@ export function AssistantChat({ name }) {
                   send(draft);
                 }
               }}
-              placeholder="Ask about your store"
+              placeholder="Ask about suppliers or orders"
               aria-label="Your message"
               className="no-scrollbar flex-1 min-w-0 resize-none bg-transparent py-2.5 text-base leading-snug placeholder:text-ink-500 outline-none"
             />
