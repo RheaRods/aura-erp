@@ -33,6 +33,7 @@ final class SupplierWriter
         'vendor_ai_scores' => 'AI scores',
         'po_dispatch_attempts' => 'sent orders',
         'vendor_responses' => 'replies',
+        'vendor_discovery_candidates' => 'a web search result',
     ];
 
     public function __construct(private readonly AuditLogger $audit, private readonly ApprovalRules $rules) {}

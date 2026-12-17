@@ -64,6 +64,7 @@ export function TopHeader({ currentRoute, setIsMobileOpen }) {
       case 'inventory': return 'Inventory & Stock';
       case 'procurement': return 'Procurement & Purchase Orders';
       case 'owner': return 'Owner console';
+      case 'discovery': return 'Find New Suppliers';
       case 'sales': return 'Sales & POS Terminal';
       case 'accounts': return 'Accounts & Invoices';
       case 'settings': return 'System Settings';

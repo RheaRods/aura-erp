@@ -13,6 +13,7 @@ import { Users } from './pages/Users';
 import { useCurrentUser } from './lib/auth/CurrentUserContext';
 // Loaded only when the owner opens it, so the charts library stays out of everyone else's first download.
 const OwnerPage = lazy(() => import('./modules/owner/pages/OwnerPage').then((m) => ({ default: m.OwnerPage })));
+import { DiscoveryPage } from './modules/vendor-discovery';
 
 import { 
   initialInventory, 
@@ -118,6 +119,8 @@ export function App() {
               onAddPO={handleAddPO} 
             />
           )}
+
+          {currentRoute === 'discovery' && <DiscoveryPage />}
           
           {currentRoute === 'sales' && (
             <Sales 
