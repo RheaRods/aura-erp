@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { ArrowUp, ArrowUpRight, AudioLines, Check, Copy, Mic, RefreshCw, SquarePen, Square, Volume2, X } from 'lucide-react';
+import { ArrowUp, ArrowUpRight, AudioLines, Check, ChevronDown, ChevronUp, Copy, Mic, RefreshCw, SquarePen, Square, Volume2, X } from 'lucide-react';
 import { askAssistant } from '@/modules/chatbot/chatbotApi';
 import { lengthOf, pieces, reveal, stageAt, toBlocks } from './chatFormat';
 
@@ -87,16 +87,26 @@ function Bot({ className = '' }) {
 
 const reducedMotion = () => typeof window !== 'undefined' && !!window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
 
-/** The answer as short lines and bullets, numbers in bold. A fresh answer types itself out; "Show all" skips that. */
+/** The answer as short lines and bullets, numbers in bold. A fresh answer types itself out; a click on it shows the rest at once. */
 function Reply({ text, fresh, onDone, onTick }) {
-  const blocks = React.useMemo(() => toBlocks(text), [text]);
+  const all = React.useMemo(() => toBlocks(text), [text]);
+  // A list of more than four things shows the first three; "Show all" opens the rest right in the answer.
+  const list = React.useMemo(() => {
+    const start = all.findIndex((b) => b.type === 'li');
+    if (start < 0) return null;
+    let end = start;
+    while (end < all.length && all[end].type === 'li') end += 1;
+    return end - start > 4 ? { start, end, count: end - start } : null;
+  }, [all]);
+  const [open, setOpen] = useState(false);
+  const blocks = list && !open ? [...all.slice(0, list.start + 3), ...all.slice(list.end)] : all;
   const total = lengthOf(blocks);
   const [shown, setShown] = useState(() => (fresh && !reducedMotion() ? 0 : total));
   const typing = shown < total;
 
   useEffect(() => {
     if (!typing) return undefined;
-    const step = Math.max(2, Math.ceil(total / 160)); // a long answer still takes only about four seconds
+    const step = Math.max(2, Math.ceil(total / 130)); // a long answer still takes only about three to four seconds
     const timer = setInterval(() => setShown((n) => Math.min(total, n + step)), 25);
     return () => clearInterval(timer);
   }, [typing, total]);
@@ -109,6 +119,7 @@ function Reply({ text, fresh, onDone, onTick }) {
   const line = (b) => pieces(b.text).map((x, k) => (x.strong ? <strong key={k} className="font-semibold text-ink-900">{x.value}</strong> : x.value));
   const draw = (lines) => {
     const out = [];
+    let toggled = false;
     for (let i = 0; i < lines.length; ) {
       if (lines[i].type === 'li') {
         const start = i;
@@ -120,6 +131,24 @@ function Reply({ text, fresh, onDone, onTick }) {
             ))}
           </ul>,
         );
+        if (list && !typing && !toggled) {
+          toggled = true;
+          out.push(
+            <button
+              key="toggle"
+              type="button"
+              aria-expanded={open}
+              onClick={() => {
+                setOpen(!open);
+                setShown(Number.MAX_SAFE_INTEGER);
+              }}
+              className="mt-2 inline-flex items-center gap-1 text-sm font-semibold text-iris-700 hover:underline outline-none focus-visible:ring-2 focus-visible:ring-iris-400 rounded"
+            >
+              {open ? 'Show less' : `Show all ${list.count}`}
+              {open ? <ChevronUp className="w-4 h-4" /> : <ChevronDown className="w-4 h-4" />}
+            </button>,
+          );
+        }
       } else {
         out.push(<p key={i} className={i > 0 ? 'mt-2' : ''}>{line(lines[i])}</p>);
         i += 1;
@@ -127,19 +156,11 @@ function Reply({ text, fresh, onDone, onTick }) {
     }
     return out;
   };
+  // A click on the answer while it types shows the rest at once.
   return (
-    <>
-      {/* The whole answer sits in the box unseen, so the box keeps its final size and "Show all" stays where it is. */}
-      <div className="grid">
-        {typing && <div className="col-start-1 row-start-1 invisible" aria-hidden="true">{draw(blocks)}</div>}
-        <div className="col-start-1 row-start-1">{draw(reveal(blocks, shown))}</div>
-      </div>
-      {typing && (
-        <button type="button" onClick={() => setShown(total)} className="mt-2 text-xs font-semibold text-iris-700 hover:underline outline-none focus-visible:ring-2 focus-visible:ring-iris-400 rounded">
-          Show all
-        </button>
-      )}
-    </>
+    <div onClick={typing ? () => setShown(total) : undefined}>
+      {draw(reveal(blocks, shown))}
+    </div>
   );
 }
 
