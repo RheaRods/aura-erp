@@ -21,21 +21,59 @@ export function sentences(text) {
 }
 
 /**
+ * A sentence like "They are A, B, C and D." as { intro, items }, or null when it is not a clear list.
+ * Needs at least four short items that look like names, so ordinary sentences with a few commas are left alone.
+ */
+export function asList(sentence) {
+  const s = sentence.trim().replace(/[.!]$/, '');
+  const colon = s.indexOf(':');
+  const m = colon > 0 ? [null, s.slice(0, colon), s.slice(colon + 1)] : s.match(/^(.{0,60}?\b(?:are|include|includes|including))\s+(.+)$/i);
+  if (!m) return null;
+  const intro = m[1].trim();
+  let items = m[2].split(/,\s+(?:and\s+)?/).map((x) => x.trim()).filter(Boolean);
+  if (items.length >= 3 && !/,\s+and\s/.test(m[2])) {
+    const last = items[items.length - 1].split(/\s+and\s+/);
+    if (last.length === 2) items = [...items.slice(0, -1), ...last];
+  }
+  const names = items.filter((x) => /^[A-Z0-9]/.test(x)).length; // product and supplier names start with a capital
+  if (names * 2 < items.length || intro.split(/\s+/).length > 9 || items.length < 4 || items.some((x) => x.split(/\s+/).length > 8 || /[.?]\s/.test(x))) return null;
+  return { intro, items };
+}
+
+const ONLY_A_POINTER = /^(they|these|those|those items|these items) (are|include)$/i;
+
+/**
  * The blocks of an answer: [{ type: 'p' | 'li', text }].
- * Short answers stay as written. A longer one becomes a lead sentence, one bullet for each detail,
+ * A sentence that lists four or more things becomes a line and one bullet per thing.
+ * Otherwise a longer answer becomes a lead sentence, one bullet for each detail,
  * and a closing question (such as "Want me to narrow the search?") as its own line.
  */
 export function toBlocks(text) {
   const blocks = [];
   for (const paragraph of String(text || '').split(/\n+/).map((p) => p.trim()).filter(Boolean)) {
     const parts = sentences(paragraph);
+    const lists = parts.map(asList);
+    if (lists.some(Boolean)) {
+      parts.forEach((part, i) => {
+        const list = lists[i];
+        if (!list) {
+          blocks.push({ type: 'p', text: part });
+          return;
+        }
+        const before = blocks[blocks.length - 1];
+        if (ONLY_A_POINTER.test(list.intro) && before?.type === 'p') before.text = before.text.replace(/[.:]?$/, ':');
+        else blocks.push({ type: 'p', text: `${list.intro}:` });
+        list.items.forEach((item) => blocks.push({ type: 'li', text: item }));
+      });
+      continue;
+    }
     if (parts.length < 4) {
       blocks.push({ type: 'p', text: paragraph });
       continue;
     }
     const closing = parts[parts.length - 1].endsWith('?') ? parts.pop() : null;
     blocks.push({ type: 'p', text: parts[0] });
-    parts.slice(1).forEach((s) => blocks.push({ type: 'li', text: s }));
+    parts.slice(1).forEach((x) => blocks.push({ type: 'li', text: x }));
     if (closing) blocks.push({ type: 'p', text: closing });
   }
   return blocks;

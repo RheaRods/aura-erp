@@ -96,7 +96,7 @@ function Reply({ text, fresh, onDone, onTick }) {
 
   useEffect(() => {
     if (!typing) return undefined;
-    const step = Math.max(2, Math.ceil(total / 110)); // a long answer still takes only about three seconds
+    const step = Math.max(2, Math.ceil(total / 160)); // a long answer still takes only about four seconds
     const timer = setInterval(() => setShown((n) => Math.min(total, n + step)), 25);
     return () => clearInterval(timer);
   }, [typing, total]);
@@ -106,28 +106,34 @@ function Reply({ text, fresh, onDone, onTick }) {
     if (!typing && fresh) onDone?.();
   }, [shown]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const lines = reveal(blocks, shown);
   const line = (b) => pieces(b.text).map((x, k) => (x.strong ? <strong key={k} className="font-semibold text-ink-900">{x.value}</strong> : x.value));
-  const out = [];
-  for (let i = 0; i < lines.length; ) {
-    if (lines[i].type === 'li') {
-      const start = i;
-      while (i < lines.length && lines[i].type === 'li') i += 1;
-      out.push(
-        <ul key={start} className="mt-2 space-y-1.5">
-          {lines.slice(start, i).map((b, k) => (
-            <li key={k} className="flex gap-2"><span className="mt-2 w-1.5 h-1.5 flex-shrink-0 rounded-full bg-iris-400" aria-hidden="true" /><span>{line(b)}</span></li>
-          ))}
-        </ul>,
-      );
-    } else {
-      out.push(<p key={i} className={i > 0 ? 'mt-2' : ''}>{line(lines[i])}</p>);
-      i += 1;
+  const draw = (lines) => {
+    const out = [];
+    for (let i = 0; i < lines.length; ) {
+      if (lines[i].type === 'li') {
+        const start = i;
+        while (i < lines.length && lines[i].type === 'li') i += 1;
+        out.push(
+          <ul key={start} className="mt-2 space-y-1.5">
+            {lines.slice(start, i).map((b, k) => (
+              <li key={k} className="flex gap-2"><span className="mt-2 w-1.5 h-1.5 flex-shrink-0 rounded-full bg-iris-400" aria-hidden="true" /><span>{line(b)}</span></li>
+            ))}
+          </ul>,
+        );
+      } else {
+        out.push(<p key={i} className={i > 0 ? 'mt-2' : ''}>{line(lines[i])}</p>);
+        i += 1;
+      }
     }
-  }
+    return out;
+  };
   return (
     <>
-      {out}
+      {/* The whole answer sits in the box unseen, so the box keeps its final size and "Show all" stays where it is. */}
+      <div className="grid">
+        {typing && <div className="col-start-1 row-start-1 invisible" aria-hidden="true">{draw(blocks)}</div>}
+        <div className="col-start-1 row-start-1">{draw(reveal(blocks, shown))}</div>
+      </div>
       {typing && (
         <button type="button" onClick={() => setShown(total)} className="mt-2 text-xs font-semibold text-iris-700 hover:underline outline-none focus-visible:ring-2 focus-visible:ring-iris-400 rounded">
           Show all
