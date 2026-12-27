@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { ArrowUp, ArrowUpRight, AudioLines, Check, Copy, Mic, RefreshCw, SquarePen, Square, Volume2, X } from 'lucide-react';
+import { ArrowUp, ArrowUpRight, AudioLines, Check, ChevronDown, ChevronUp, Copy, Mic, RefreshCw, SquarePen, Square, Volume2, X } from 'lucide-react';
 import { askAssistant } from '@/modules/chatbot/chatbotApi';
+import { lengthOf, pieces, reveal, stageAt, toBlocks } from './chatFormat';
 
 // Questions the assistant can really answer today: suppliers and purchase orders.
 const QUESTIONS = [
@@ -81,6 +82,102 @@ function Bot({ className = '' }) {
         <rect x="27" y="23" width="4.5" height="7" rx="2.25" />
       </g>
     </svg>
+  );
+}
+
+const reducedMotion = () => typeof window !== 'undefined' && !!window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+
+/** The answer as short lines and bullets, numbers in bold. A fresh answer types itself out; a click on it shows the rest at once. */
+function Reply({ text, fresh, onDone, onTick }) {
+  const all = React.useMemo(() => toBlocks(text), [text]);
+  // A list of more than four things shows the first three; "Show all" opens the rest right in the answer.
+  const list = React.useMemo(() => {
+    const start = all.findIndex((b) => b.type === 'li');
+    if (start < 0) return null;
+    let end = start;
+    while (end < all.length && all[end].type === 'li') end += 1;
+    return end - start > 4 ? { start, end, count: end - start } : null;
+  }, [all]);
+  const [open, setOpen] = useState(false);
+  const blocks = list && !open ? [...all.slice(0, list.start + 3), ...all.slice(list.end)] : all;
+  const total = lengthOf(blocks);
+  const [shown, setShown] = useState(() => (fresh && !reducedMotion() ? 0 : total));
+  const typing = shown < total;
+
+  useEffect(() => {
+    if (!typing) return undefined;
+    const step = Math.max(2, Math.ceil(total / 130)); // a long answer still takes only about three to four seconds
+    const timer = setInterval(() => setShown((n) => Math.min(total, n + step)), 25);
+    return () => clearInterval(timer);
+  }, [typing, total]);
+
+  useEffect(() => {
+    onTick?.();
+    if (!typing && fresh) onDone?.();
+  }, [shown]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const line = (b) => pieces(b.text).map((x, k) => (x.strong ? <strong key={k} className="font-semibold text-ink-900">{x.value}</strong> : x.value));
+  const draw = (lines) => {
+    const out = [];
+    let toggled = false;
+    for (let i = 0; i < lines.length; ) {
+      if (lines[i].type === 'li') {
+        const start = i;
+        while (i < lines.length && lines[i].type === 'li') i += 1;
+        out.push(
+          <ul key={start} className="mt-2 space-y-1.5">
+            {lines.slice(start, i).map((b, k) => (
+              <li key={k} className="flex gap-2"><span className="mt-2 w-1.5 h-1.5 flex-shrink-0 rounded-full bg-iris-400" aria-hidden="true" /><span>{line(b)}</span></li>
+            ))}
+          </ul>,
+        );
+        if (list && !typing && !toggled) {
+          toggled = true;
+          out.push(
+            <button
+              key="toggle"
+              type="button"
+              aria-expanded={open}
+              onClick={() => {
+                setOpen(!open);
+                setShown(Number.MAX_SAFE_INTEGER);
+              }}
+              className="mt-2 inline-flex items-center gap-1 text-sm font-semibold text-iris-700 hover:underline outline-none focus-visible:ring-2 focus-visible:ring-iris-400 rounded"
+            >
+              {open ? 'Show less' : `Show all ${list.count}`}
+              {open ? <ChevronUp className="w-4 h-4" /> : <ChevronDown className="w-4 h-4" />}
+            </button>,
+          );
+        }
+      } else {
+        out.push(<p key={i} className={i > 0 ? 'mt-2' : ''}>{line(lines[i])}</p>);
+        i += 1;
+      }
+    }
+    return out;
+  };
+  // A click on the answer while it types shows the rest at once.
+  return (
+    <div onClick={typing ? () => setShown(total) : undefined}>
+      {draw(reveal(blocks, shown))}
+    </div>
+  );
+}
+
+/** Shown while Aura works: moving dots and what it is doing, by how long it has taken. */
+function Waiting() {
+  const [seconds, setSeconds] = useState(0);
+  useEffect(() => {
+    const timer = setInterval(() => setSeconds((n) => n + 1), 1000);
+    return () => clearInterval(timer);
+  }, []);
+  return (
+    <div className="rise self-start flex items-center gap-3 rounded-[22px] rounded-bl-md bg-page px-4 py-3.5">
+      <span className="flex gap-1.5" aria-hidden="true">
+        {[0, 1, 2].map((i) => <span key={i} className="w-2 h-2 rounded-full bg-iris-400 motion-safe:animate-bounce" style={{ animationDelay: `${i * 0.15}s` }} />)}
+      </span>
+      <span className="text-sm text-ink-600">{stageAt(seconds)}…</span>
+    </div>
   );
 }
 
@@ -166,6 +263,12 @@ export function AssistantChat({ name }) {
     if (list) list.scrollTop = list.scrollHeight;
   }, [messages, thinking]);
 
+  const keepInView = () => {
+    const list = end.current?.parentElement;
+    if (list) list.scrollTop = list.scrollHeight;
+  };
+  const typed = (i) => setMessages((m) => m.map((x, j) => (j === i && x.fresh ? { ...x, fresh: false } : x)));
+
   // The box grows with the text.
   useEffect(() => {
     const el = input.current;
@@ -184,7 +287,7 @@ export function AssistantChat({ name }) {
     input.current?.focus({ preventScroll: true });
     const answer = await getAnswer(question, toHistory(messages));
     if (id !== chat.current) return;
-    setMessages((m) => [...m, { from: 'bot', at: Date.now(), ...answer }]);
+    setMessages((m) => [...m, { from: 'bot', at: Date.now(), fresh: !answer.failed, ...answer }]);
     setThinking(false);
   };
 
@@ -200,7 +303,7 @@ export function AssistantChat({ name }) {
     setThinking(true);
     const answer = await getAnswer(question, toHistory(earlier));
     if (id !== chat.current) return;
-    setMessages((m) => [...m, { from: 'bot', at: Date.now(), ...answer }]);
+    setMessages((m) => [...m, { from: 'bot', at: Date.now(), fresh: !answer.failed, ...answer }]);
     setThinking(false);
   };
 
@@ -367,14 +470,15 @@ export function AssistantChat({ name }) {
           ) : (
             messages.map((m, i) => (
               <div key={i} className={`flex flex-col gap-1 max-w-[85%] ${m.from === 'me' ? 'self-end items-end' : 'self-start items-start'}`}>
-                <p
-                  className={`rise px-4 py-3 whitespace-pre-wrap break-words ${
-                    m.from === 'me' ? 'rounded-[22px] rounded-br-md bg-iris-600 text-white' : 'rounded-[22px] rounded-bl-md bg-page'
+                <div
+                  className={`rise px-4 py-3 break-words ${
+                    m.from === 'me' ? 'whitespace-pre-wrap rounded-[22px] rounded-br-md bg-iris-600 text-white' : 'rounded-[22px] rounded-bl-md bg-page'
                   }`}
                 >
-                  <span className="sr-only">{m.from === 'me' ? 'You: ' : 'Aura: '}</span>{m.text}
-                </p>
-                {m.actions?.length > 0 && (
+                  <span className="sr-only">{m.from === 'me' ? 'You: ' : 'Aura: '}</span>
+                  {m.from === 'me' ? m.text : <Reply text={m.text} fresh={!!m.fresh} onDone={() => typed(i)} onTick={keepInView} />}
+                </div>
+                {!m.fresh && m.actions?.length > 0 && (
                   <div className="rise flex flex-wrap gap-2">
                     {m.actions.map((a) => (
                       <button
@@ -389,7 +493,7 @@ export function AssistantChat({ name }) {
                     ))}
                   </div>
                 )}
-                <div className="flex items-center gap-0.5 px-1 text-xs text-ink-500">
+                <div className={`flex items-center gap-0.5 px-1 text-xs text-ink-500 ${m.fresh ? 'invisible' : ''}`}>
                   <time>{timeOf(m.at)}</time>
                   {m.from === 'bot' && !m.failed && (
                     <>
@@ -410,12 +514,7 @@ export function AssistantChat({ name }) {
               </div>
             ))
           )}
-          {thinking && (
-            <p className="rise self-start flex gap-1.5 rounded-[22px] rounded-bl-md bg-page px-4 py-4">
-              <span className="sr-only">Aura is writing</span>
-              {[0, 1, 2].map((i) => <span key={i} className="w-2 h-2 rounded-full bg-iris-400 motion-safe:animate-bounce" style={{ animationDelay: `${i * 0.15}s` }} />)}
-            </p>
-          )}
+          {thinking && <Waiting />}
           <span ref={end} />
         </div>
 
