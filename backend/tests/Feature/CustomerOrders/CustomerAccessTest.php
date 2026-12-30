@@ -62,7 +62,7 @@ class CustomerAccessTest extends CustomerTestCase
     {
         $checked = 0;
         foreach (Route::getRoutes()->getRoutes() as $route) {
-            if (! str_starts_with($route->uri(), 'api/customer/') || str_starts_with($route->uri(), 'api/customer/auth/') || $route->uri() === 'api/customer/me') {
+            if (! str_starts_with($route->uri(), 'api/customer/') || str_starts_with($route->uri(), 'api/customer/auth/') || $route->uri() === 'api/customer/me' || str_starts_with($route->uri(), 'api/customer/orders')) {
                 continue;
             }
             $this->assertSame(['GET', 'HEAD'], $route->methods(), $route->uri());

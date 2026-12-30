@@ -116,6 +116,75 @@ abstract class CustomerTestCase extends TestCase
 
     protected function asCustomer(?string $token = null): static
     {
+        // A real app sends each request on its own; in a test the guard would remember the last customer.
+        $this->app['auth']->forgetGuards();
+
         return $this->withHeader('Authorization', 'Bearer '.($token ?? $this->customerToken()));
+    }
+
+    /** The four B2C1 tables (the columns the module uses), as if the DB owner had run B2C1. */
+    protected function createOrderTables(): void
+    {
+        Schema::create('customer_orders', function (Blueprint $t) {
+            $t->increments('order_id');
+            $t->integer('customer_id');
+            $t->string('client_ref')->unique();
+            $t->string('status')->default('ordered');
+            $t->string('fulfilment_type')->default('delivery');
+            $t->string('payment_method');
+            $t->string('payment_status')->default('pending');
+            $t->timestamp('paid_at')->nullable();
+            $t->integer('payment_collected_by')->nullable();
+            $t->string('contact_name', 120)->nullable();
+            $t->string('contact_phone', 20);
+            $t->text('delivery_address')->nullable();
+            $t->decimal('total_amount', 12, 2);
+            $t->text('customer_note')->nullable();
+            $t->integer('decided_by')->nullable();
+            $t->timestamp('decided_at')->nullable();
+            $t->text('reject_reason')->nullable();
+            $t->integer('delivery_user_id')->nullable();
+            $t->text('delivery_note')->nullable();
+            $t->timestamp('created_at')->nullable();
+            $t->timestamp('updated_at')->nullable();
+        });
+        Schema::create('customer_order_items', function (Blueprint $t) {
+            $t->increments('order_item_id');
+            $t->integer('order_id');
+            $t->integer('product_id');
+            $t->string('product_name');
+            $t->string('unit_of_measure', 50)->nullable();
+            $t->decimal('unit_price', 12, 2);
+            $t->integer('quantity');
+            $t->decimal('line_total', 12, 2);
+            $t->timestamp('created_at')->nullable();
+            $t->unique(['order_id', 'product_id']);
+        });
+        Schema::create('stock_reservations', function (Blueprint $t) {
+            $t->increments('reservation_id');
+            $t->integer('order_id');
+            $t->integer('order_item_id')->unique();
+            $t->integer('product_id');
+            $t->integer('quantity');
+            $t->string('status')->default('active');
+            $t->timestamp('released_at')->nullable();
+            $t->text('release_reason')->nullable();
+            $t->integer('fulfilled_ledger_id')->nullable()->unique();
+            $t->timestamp('fulfilled_at')->nullable();
+            $t->timestamp('created_at')->nullable();
+            $t->timestamp('updated_at')->nullable();
+        });
+        Schema::create('customer_order_events', function (Blueprint $t) {
+            $t->bigIncrements('event_id');
+            $t->integer('order_id');
+            $t->string('event_type');
+            $t->string('from_status')->nullable();
+            $t->string('to_status')->nullable();
+            $t->string('actor_type');
+            $t->integer('actor_customer_id')->nullable();
+            $t->integer('actor_user_id')->nullable();
+            $t->text('note')->nullable();
+            $t->timestamp('created_at')->nullable();
+        });
     }
 }

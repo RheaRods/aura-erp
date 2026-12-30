@@ -3,6 +3,7 @@
 namespace App\Modules\CustomerOrders;
 
 use App\Modules\CustomerOrders\Middleware\RequireCustomer;
+use App\Modules\CustomerOrders\Middleware\RequireOrderTables;
 use App\Modules\CustomerOrders\Models\Customer;
 use Illuminate\Routing\Router;
 use Illuminate\Support\Facades\Route;
@@ -34,6 +35,7 @@ class CustomerOrdersServiceProvider extends ServiceProvider
     public function boot(Router $router): void
     {
         $router->aliasMiddleware('customer', RequireCustomer::class);
+        $router->aliasMiddleware('customer.orders-ready', RequireOrderTables::class);
 
         // Under /api/ like every other module: vercel.json sends /api/* to Laravel.
         Route::prefix('api/customer')
