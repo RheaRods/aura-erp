@@ -186,6 +186,18 @@ CREATE INDEX customer_order_events_order_idx ON public.customer_order_events (or
 COMMENT ON TABLE public.customer_order_events IS
     'Insert-only history of B2C orders. Owner: B2C module. Proposal B2C1.';
 
+-- -----------------------------------------------------------------------------
+-- 5. Row Level Security on, with no policies: the Supabase anon and authenticated keys
+--    can neither read nor change these tables (they hold customers' phone numbers and
+--    addresses). Laravel connects as the tables' owner, which RLS does not block, and
+--    the customer app only ever goes through Laravel. (Added when B2C1 was run on 30 Dec:
+--    the Supabase SQL Editor's "Run and enable RLS" did the same.)
+-- -----------------------------------------------------------------------------
+ALTER TABLE public.customer_orders       ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.customer_order_items  ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.stock_reservations    ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.customer_order_events ENABLE ROW LEVEL SECURITY;
+
 COMMIT;
 
 -- Check (read-only): should list the four new tables, each with 0 rows.

@@ -1,6 +1,6 @@
 # B2C1: customer orders, stock holds and order history. Review for the DB owner
 
-**Nothing here has been run.** Proposal from the B2C customer orders module (Aakanksha). Apply with **`docs/migrations/B2C1_apply.sql`** in the Supabase SQL Editor, and undo with **`B2C1_rollback.sql`**.
+**Run on the shared database on 30 December 2026** by Akancha, with Britnie's OK (DB owner), from the Supabase SQL Editor with "Run and enable RLS". The four tables exist, empty, with Row Level Security on. Proposal from the B2C customer orders module (Aakanksha). Apply with **`docs/migrations/B2C1_apply.sql`** in the Supabase SQL Editor, and undo with **`B2C1_rollback.sql`**.
 
 ## What it does
 
@@ -45,6 +45,12 @@ The database also refuses a rejection without a reason, an approval without the 
 | `item_master`, `stock_ledger`, `users` | **Read only** | Products and prices, stock, and the manager's or delivery person's name |
 
 Not touched at all: `sales_order`, `payments`, `inventory`, `blocked_stock`, `delivery_tracking`, `delivery_partners`, `invoices`, `invoice_line_items`, and every Procurement, forecasting and supplier table.
+
+## Row Level Security
+
+All four tables have RLS **on, with no policies**. Supabase's public anon and authenticated keys therefore cannot read or change them, so customers' phone numbers and addresses cannot be read straight from Supabase. Laravel connects as the tables' owner, which RLS does not block. The customer app only ever talks to Laravel.
+
+If Laravel ever gets "permission denied" on these tables, it is connecting as a different database user: tell Akancha.
 
 ## Links to other tables (foreign keys)
 
