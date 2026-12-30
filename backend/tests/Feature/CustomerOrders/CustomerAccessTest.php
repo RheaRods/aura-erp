@@ -58,11 +58,11 @@ class CustomerAccessTest extends CustomerTestCase
         $this->asCustomer()->getJson('/api/customer/categories')->assertOk();
     }
 
-    public function test_every_customer_catalog_route_is_read_only_and_needs_a_customer(): void
+    public function test_every_catalog_route_is_read_only_and_needs_a_customer(): void
     {
         $checked = 0;
         foreach (Route::getRoutes()->getRoutes() as $route) {
-            if (! str_starts_with($route->uri(), 'api/customer/') || ! str_contains($route->uri(), 'product') && ! str_contains($route->uri(), 'categor')) {
+            if (! str_starts_with($route->uri(), 'api/customer/') || str_starts_with($route->uri(), 'api/customer/auth/') || $route->uri() === 'api/customer/me') {
                 continue;
             }
             $this->assertSame(['GET', 'HEAD'], $route->methods(), $route->uri());
@@ -70,5 +70,17 @@ class CustomerAccessTest extends CustomerTestCase
             $checked++;
         }
         $this->assertSame(3, $checked);
+    }
+
+    public function test_only_the_two_sign_in_steps_are_open(): void
+    {
+        $open = [];
+        foreach (Route::getRoutes()->getRoutes() as $route) {
+            if (str_starts_with($route->uri(), 'api/customer/') && ! in_array('customer', $route->gatherMiddleware(), true)) {
+                $open[] = $route->uri();
+            }
+        }
+        sort($open);
+        $this->assertSame(['api/customer/auth/request-otp', 'api/customer/auth/verify-otp'], $open);
     }
 }

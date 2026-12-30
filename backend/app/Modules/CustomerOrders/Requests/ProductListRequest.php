@@ -2,19 +2,9 @@
 
 namespace App\Modules\CustomerOrders\Requests;
 
-use App\Modules\CustomerOrders\Support\ApiError;
-use Illuminate\Contracts\Validation\Validator;
-use Illuminate\Foundation\Http\FormRequest;
-use Illuminate\Http\Exceptions\HttpResponseException;
-
 /** ?search=&category=&page= for GET /api/customer/products */
-class ProductListRequest extends FormRequest
+class ProductListRequest extends ApiFormRequest
 {
-    public function authorize(): bool
-    {
-        return true; // RequireCustomer has already checked the token
-    }
-
     public function rules(): array
     {
         return [
@@ -31,12 +21,5 @@ class ProductListRequest extends FormRequest
             'category.max' => 'That category is not known.',
             'page.*' => 'That page does not exist.',
         ];
-    }
-
-    protected function failedValidation(Validator $validator): void
-    {
-        $field = (string) array_key_first($validator->errors()->messages());
-
-        throw new HttpResponseException(ApiError::field($field, $validator->errors()->first($field)));
     }
 }
